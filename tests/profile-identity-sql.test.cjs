@@ -54,8 +54,31 @@ test('backfills existing users, claims handles atomically, enforces reserved lis
     await db.exec('commit')
     assert.equal(aliceProfile.display_name, 'Alice Dev')
     assert.equal(aliceProfile.avatar_tone, 'indigo')
+    assert.equal(aliceProfile.avatar_url, '')
     assert.equal(aliceProfile.username, null)
     assert.equal(aliceProfile.discoverability, 'everyone')
+
+    // 1b. Update profile photo (avatar_url) and reject invalid scheme
+    await db.exec('begin')
+    await assert.rejects(
+      asUser(db, ALICE, () =>
+        db.query("select public.update_my_profile('Alice Dev', 'indigo', 'Full-stack', 'javascript:alert(1)')"),
+      ),
+      /INVALID_AVATAR_URL/,
+    )
+    await db.exec('rollback')
+
+    await db.exec('begin')
+    const updatedAvatar = await asUser(db, ALICE, async () =>
+      (
+        await db.query(
+          "select public.update_my_profile('Alice Dev', 'indigo', 'Full-stack', 'https://example.test/alice-avatar.webp') as profile",
+        )
+      ).rows[0].profile,
+    )
+    await db.exec('commit')
+    assert.equal(updatedAvatar.avatar_url, 'https://example.test/alice-avatar.webp')
+    assert.equal(updatedAvatar.bio, 'Full-stack')
 
     // 2. Reserved & invalid handles rejected
     await db.exec('begin')

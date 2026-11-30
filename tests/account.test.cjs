@@ -47,6 +47,10 @@ test('profile names and safe color defaults work for existing accounts',()=>{
   assert.equal(profile.accountInitials('Ada Lovelace'),'AL')
   assert.equal(profile.accountName({email:'owner@example.test'}),'owner')
   assert.equal(profile.validAvatarTone('anything'),'slate')
+  assert.equal(profile.isValidAvatarUrl('https://example.test/avatar.webp'),true)
+  assert.equal(profile.isValidAvatarUrl('data:image/webp;base64,UklGRg=='),true)
+  assert.equal(profile.isValidAvatarUrl('javascript:alert(1)'),false)
+  assert.equal(profile.validAvatarUrl('javascript:alert(1)'),'')
 })
 test('profile updates persist metadata without turning the entire page into a loading screen',async()=>{
   const f=await fixture()
@@ -150,6 +154,7 @@ function settingsFixture() {
     '@/stores/auth':{useAuthStore:()=>auth},'@/stores/profile':{useProfileStore:()=>({profile:null,async syncProfileMetadata(){return {success:true,code:''}}})},'@/stores/ui':{useUIStore:()=>({addToast(){}})},'@/lib/accountProfile':profile,
     './MfaSettings.vue':{default:{}},
     './SocialIdentitySettings.vue':{default:{}},
+    './ui/AvatarCropDialog.vue':{default:{}},
     'vue-i18n':{useI18n:()=>({t:key=>key,locale:vue.ref('tr')})}
   },{cancelAnimationFrame(){},requestAnimationFrame:()=>1,clearTimeout}).default
   const renderer=vue.createRenderer({createElement:()=>({}),createText:()=>({}),createComment:()=>({}),insert(){},remove(){},setText(){},setElementText(){},patchProp(){},parentNode(){},nextSibling(){}})

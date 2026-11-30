@@ -11,21 +11,24 @@ const source = ts.transpileModule(readFileSync('src/stores/voiceRooms.ts', 'utf8
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText
 
-function fixture() {
+function fixture({ role = 'listener', remotes = [] } = {}) {
   const media = Promise.withResolvers()
   const started = Promise.withResolvers()
-  const auth = vue.reactive({ user: { id: 'listener' } })
+  const identity = role === 'host' ? 'host' : role === 'moderator' ? 'moderator' : 'listener'
+  const auth = vue.reactive({ user: { id: identity } })
   let microphoneCalls = 0
   let lastRoom
+  const invocations = []
 
   class TestRoom extends EventEmitter {
     localParticipant = {
-      identity: 'listener', sid: 'session', name: 'Listener', attributes: {},
-      permissions: { canPublish: false }, isMicrophoneEnabled: false,
+      identity, sid: 'session', name: role === 'host' ? 'Host' : role === 'moderator' ? 'Moderator' : 'Listener',
+      attributes: role === 'host' ? { voiceHost: '1' } : role === 'moderator' ? { voiceModerator: '1' } : {},
+      permissions: { canPublish: role !== 'listener' }, isMicrophoneEnabled: false,
       audioTrackPublications: new Map(),
       async setMicrophoneEnabled() { microphoneCalls++ },
     }
-    remoteParticipants = new Map()
+    remoteParticipants = new Map(remotes.map((participant) => [participant.identity, participant]))
     canPlaybackAudio = true
     disconnected = false
     connect() { lastRoom = this; started.resolve(); return media.promise }
@@ -39,6 +42,7 @@ function fixture() {
     './ui': { useUIStore: () => ({ addToast() {} }) },
     '@/lib/voiceRoomPresentation': { buildPortraitAvatarSvg: () => '', getCategoryConfig: () => ({ label: 'General' }) },
     '@/lib/supabase': { supabase: { functions: { async invoke(_name, { body }) {
+      invocations.push(body)
       if (body.action === 'list') return { data: { rooms: [] } }
       return { data: { url: 'wss://test.livekit.cloud', token: 'test', code: 'test-room', title: 'Demo room' } }
     } } } },
@@ -52,6 +56,7 @@ function fixture() {
     store: exports.useVoiceRoomsStore(pinia.createPinia()), auth, media, started: started.promise,
     get microphoneCalls() { return microphoneCalls },
     get room() { return lastRoom },
+    invocations,
   }
 }
 
@@ -92,4 +97,51 @@ test('account changes and media failures cannot leave a connected-looking room',
   assert.equal(failed.store.connection, 'idle')
   assert.equal(failed.store.activeRoom, null)
   assert.match(failed.store.error, /Ses bağlantısı kurulamadı/)
+})
+
+test('hosts transfer an active room before leaving and only hosts can end it', async () => {
+  const moderator = {
+    identity: 'moderator', sid: 'moderator-session', name: 'Moderator',
+    attributes: { voiceModerator: '1' }, permissions: { canPublish: true },
+    isMicrophoneEnabled: false, isSpeaking: false,
+  }
+  const transferring = fixture({ role: 'host', remotes: [moderator] })
+  const joined = transferring.store.connect({ action: 'create', title: 'Demo room' })
+  await transferring.started
+  transferring.media.resolve()
+  assert.equal(await joined, true)
+  assert.equal(transferring.store.activeModerators.length, 1)
+  assert.equal(await transferring.store.leaveRoom('moderator', 'moderator-session'), true)
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(transferring.invocations.find((body) => body.action === 'leave'))),
+    { action: 'leave', code: 'test-room', target: 'moderator', sid: 'moderator-session' },
+  )
+
+  const ending = fixture({ role: 'host' })
+  const created = ending.store.connect({ action: 'create', title: 'Demo room' })
+  await ending.started
+  ending.media.resolve()
+  assert.equal(await created, true)
+  assert.equal(await ending.store.endRoom(), true)
+  assert.equal(ending.invocations.some((body) => body.action === 'end' && body.code === 'test-room'), true)
+
+  const listener = fixture()
+  const listenerJoin = listener.store.connect({ action: 'join', code: 'test-room' })
+  await listener.started
+  listener.media.resolve()
+  assert.equal(await listenerJoin, true)
+  assert.equal(await listener.store.endRoom(), false)
+  assert.equal(listener.invocations.some((body) => body.action === 'end'), false)
+})
+
+test('voice room lifecycle is server-authoritative and LiveKit webhooks are signature checked', () => {
+  const rooms = readFileSync('supabase/functions/voice-rooms/rooms.ts', 'utf8')
+  const webhook = readFileSync('supabase/functions/voice-room-webhook/index.ts', 'utf8')
+  const config = readFileSync('supabase/config.toml', 'utf8')
+  assert.match(rooms, /action === 'end'[\s\S]*!isHost[\s\S]*deleteRoom/)
+  assert.match(rooms, /SUCCESSOR_REQUIRED/)
+  assert.match(rooms, /updateRoomMetadata[\s\S]*voiceHost: '1'/)
+  assert.match(webhook, /WebhookReceiver/)
+  assert.match(webhook, /receiver\.receive\(rawBody, request\.headers\.get\('authorization'\)/)
+  assert.match(config, /\[functions\.voice-room-webhook\][\s\S]*verify_jwt = false/)
 })

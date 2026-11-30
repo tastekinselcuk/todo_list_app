@@ -26,5 +26,9 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.voice-rooms]
-# The handler verifies the Supabase user, MFA and pilot eligibility before issuing room grants.
+# The handler verifies the Supabase user and MFA before issuing room grants.
+verify_jwt = false
+
+[functions.voice-room-webhook]
+# LiveKit signs the raw request body; the handler verifies that signature itself.
 verify_jwt = false

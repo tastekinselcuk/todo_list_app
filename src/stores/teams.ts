@@ -2,7 +2,7 @@ import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from './auth'
-import { validAvatarTone, type AvatarTone } from '@/lib/accountProfile'
+import { validAvatarTone, validAvatarUrl, type AvatarTone } from '@/lib/accountProfile'
 
 export type TeamRole = 'owner' | 'admin' | 'member' | 'guest'
 export type TeamTaskStatus = 'todo' | 'doing' | 'done'
@@ -30,6 +30,7 @@ export interface TeamMember {
   username: string | null
   display_name: string
   avatar_tone: AvatarTone
+  avatar_url: string
   joined_at: string
   is_focusing?: boolean
   focus_label?: string
@@ -83,6 +84,7 @@ export interface DiscoverGroupEntry {
     username: string | null
     display_name: string
     avatar_tone: AvatarTone
+    avatar_url: string
   }
   created_at: string
 }
@@ -93,6 +95,7 @@ export interface GroupLeaderboardEntry {
   username: string | null
   display_name: string
   avatar_tone: AvatarTone
+  avatar_url: string
   focus_seconds: number
   is_focusing: boolean
   focus_label: string
@@ -151,6 +154,7 @@ export interface GroupJoinRequest {
   username: string | null
   display_name: string
   avatar_tone: AvatarTone
+  avatar_url: string
 }
 
 export interface CommunityGroupDetail {
@@ -276,6 +280,7 @@ const KNOWN_TEAM_ERRORS = [
   'REQUEST_NOT_FOUND',
   'REQUEST_ALREADY_HANDLED',
   'TEAM_ADMIN_REQUIRED',
+  'TEAM_OWNER_REQUIRED',
   'TEAM_ACCESS_DENIED',
   'CANNOT_REMOVE_OWNER',
   'MEMBER_NOT_FOUND',
@@ -314,6 +319,7 @@ function normalizeMember(m: Record<string, unknown>): TeamMember {
     username: typeof m.username === 'string' ? m.username : null,
     display_name: typeof m.display_name === 'string' ? m.display_name : '',
     avatar_tone: validAvatarTone(m.avatar_tone),
+    avatar_url: validAvatarUrl(m.avatar_url),
     joined_at: String(m.joined_at || ''),
     is_focusing: Boolean(m.is_focusing),
     focus_label: typeof m.focus_label === 'string' ? m.focus_label : '',
@@ -449,6 +455,7 @@ export const useTeamsStore = defineStore('teams', () => {
             username: typeof ownerRaw.username === 'string' ? ownerRaw.username : null,
             display_name: typeof ownerRaw.display_name === 'string' ? ownerRaw.display_name : '',
             avatar_tone: validAvatarTone(ownerRaw.avatar_tone),
+            avatar_url: validAvatarUrl(ownerRaw.avatar_url),
           },
           created_at: String(g.created_at || ''),
         }
@@ -487,6 +494,7 @@ export const useTeamsStore = defineStore('teams', () => {
           username: typeof entry.username === 'string' ? entry.username : null,
           display_name: typeof entry.display_name === 'string' ? entry.display_name : '',
           avatar_tone: validAvatarTone(entry.avatar_tone),
+          avatar_url: validAvatarUrl(entry.avatar_url),
           focus_seconds: Number(entry.focus_seconds || 0),
           is_focusing: Boolean(entry.is_focusing),
           focus_label: typeof entry.focus_label === 'string' ? entry.focus_label : '',
@@ -747,6 +755,33 @@ export const useTeamsStore = defineStore('teams', () => {
     }
   }
 
+  async function deleteGroup(teamId: string) {
+    busy.value = true
+    error.value = ''
+    try {
+      const res = await callRpc<{ deleted: boolean; team_id: string; member_count: number }>(
+        'delete_community_group',
+        { p_team_id: teamId },
+      )
+      teams.value = teams.value.filter((team) => team.id !== teamId)
+      discoverGroups.value = discoverGroups.value.filter((team) => team.id !== teamId)
+      if (selectedTeamId.value === teamId) {
+        selectedTeamId.value = teams.value[0]?.id ?? null
+      }
+      if (selectedGroupDetail.value?.id === teamId) {
+        selectedGroupDetail.value = null
+      }
+      joinRequests.value = []
+      return { success: true, deleted: Boolean(res?.deleted) }
+    } catch (err) {
+      const code = extractCode(err)
+      error.value = code
+      return { success: false, code, deleted: false }
+    } finally {
+      busy.value = false
+    }
+  }
+
   async function loadJoinRequests(teamId: string) {
     if (!auth.user?.id || unavailable.value) return
     try {
@@ -765,6 +800,7 @@ export const useTeamsStore = defineStore('teams', () => {
         username: typeof r.username === 'string' ? r.username : null,
         display_name: typeof r.display_name === 'string' ? r.display_name : '',
         avatar_tone: validAvatarTone(r.avatar_tone),
+        avatar_url: validAvatarUrl(r.avatar_url),
       }))
     } catch {
       joinRequests.value = []
@@ -1010,6 +1046,7 @@ export const useTeamsStore = defineStore('teams', () => {
     updateGroupSettings,
     joinOrRequestGroup,
     leaveGroup,
+    deleteGroup,
     loadJoinRequests,
     respondJoinRequest,
     shareResourceToGroup,

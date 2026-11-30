@@ -66,6 +66,7 @@
     <SharingDialog />
     <FocusRoomDialog />
     <VoiceRoomPanel />
+    <ProfilePhotoLightbox />
     
   </div>
   </MfaGate>
@@ -93,6 +94,7 @@ import { discardStoredInputDrafts } from '@/lib/storage'
 import SharingDialog from '@/components/SharingDialog.vue'
 import FocusRoomDialog from '@/features/pomodoro/components/FocusRoomDialog.vue'
 import VoiceRoomPanel from '@/components/ui/VoiceRoomPanel.vue'
+import ProfilePhotoLightbox from '@/components/ui/ProfilePhotoLightbox.vue'
 import MfaGate from '@/components/MfaGate.vue'
 
 const CommunityGroupsView=defineAsyncComponent(()=>import('@/views/CommunityGroupsView.vue'))

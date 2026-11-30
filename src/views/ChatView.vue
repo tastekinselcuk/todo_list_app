@@ -122,13 +122,13 @@
               </button>
             </div>
 
-            <!-- WhatsApp-Style Filter Pills -->
+            <!-- WhatsApp-Style Filter Pills with Overflow Dropdown & Custom Lists (Zero Scrollbar) -->
             <div
-              class="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar"
+              class="relative flex items-center gap-1.5 overflow-visible"
               role="tablist"
             >
               <button
-                v-for="flt in filterOptions"
+                v-for="flt in visiblePrimaryFilters"
                 :key="flt"
                 type="button"
                 role="tab"
@@ -142,7 +142,7 @@
                 "
                 @click="changeFilter(flt)"
               >
-                <span>{{ t(`chat.filters.${flt}`) }}</span>
+                <span class="truncate">{{ conversationFilterLabel(flt) }}</span>
                 <span
                   v-if="flt === 'unread' && chatStore.totalUnreadCount > 0"
                   class="inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold"
@@ -155,6 +155,99 @@
                   {{ chatStore.totalUnreadCount }}
                 </span>
               </button>
+
+              <!-- WhatsApp Overflow & Custom Lists Dropdown Trigger (▾) -->
+              <div class="relative shrink-0" data-chat-popover>
+                <button
+                  type="button"
+                  data-chat-filter-overflow-btn
+                  class="inline-flex h-7 w-7 items-center justify-center rounded-full border text-xs font-medium transition-all outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  :class="filterOverflowOpen
+                    ? 'border-primary bg-primary text-primary-foreground font-semibold shadow-2xs'
+                    : 'border-border/60 bg-muted/35 text-muted-foreground hover:border-border hover:bg-muted/65 hover:text-foreground'"
+                  :title="uiCopy.moreFiltersTitle"
+                  :aria-label="uiCopy.moreFiltersTitle"
+                  @click.stop="toggleFilterOverflowMenu"
+                >
+                  <ChevronDown
+                    class="h-3.5 w-3.5 shrink-0 transition-transform duration-150"
+                    :class="filterOverflowOpen && 'rotate-180'"
+                  />
+                </button>
+
+                <!-- WhatsApp Overflow Dropdown List -->
+                <div
+                  v-if="filterOverflowOpen"
+                  data-chat-popover
+                  data-chat-filter-overflow-menu
+                  class="absolute right-0 top-9 z-50 w-48 rounded-2xl border border-border/65 bg-card/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl"
+                  @click.stop
+                >
+                  <!-- Overflow Built-in Filters (Kişiler, Arşivlenmiş) -->
+                  <button
+                    v-for="ovFlt in overflowBuiltInFilters"
+                    :key="ovFlt"
+                    type="button"
+                    :data-chat-filter="ovFlt"
+                    class="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition-colors hover:bg-muted/65"
+                    :class="chatStore.filter === ovFlt ? 'bg-primary/10 font-semibold text-primary' : 'text-foreground'"
+                    @click="selectOverflowFilter(ovFlt)"
+                  >
+                    <span class="truncate">{{ conversationFilterLabel(ovFlt) }}</span>
+                    <Check v-if="chatStore.filter === ovFlt" class="h-3.5 w-3.5 shrink-0 text-primary" />
+                  </button>
+
+                  <div
+                    v-if="overflowCustomLists.length > 0"
+                    class="my-1 border-t border-border/50"
+                  />
+
+                  <!-- User Custom Lists -->
+                  <div
+                    v-for="customList in overflowCustomLists"
+                    :key="customList.id"
+                    class="group/list flex items-center justify-between gap-1 rounded-xl px-2.5 py-1.5 transition-colors hover:bg-muted/65"
+                    :class="chatStore.filter === `list:${customList.id}` ? 'bg-primary/10 text-primary font-semibold' : 'text-foreground'"
+                  >
+                    <button
+                      type="button"
+                      :data-chat-custom-list="customList.id"
+                      class="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      @click="selectOverflowFilter(`list:${customList.id}`)"
+                    >
+                      <span class="truncate">{{ customList.name }}</span>
+                      <span
+                        v-if="customList.conversation_count > 0"
+                        class="shrink-0 rounded-full bg-muted px-1.5 py-0.2 text-[10px] font-medium text-muted-foreground"
+                      >
+                        {{ customList.conversation_count }}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      class="shrink-0 rounded-md p-1 text-muted-foreground/70 opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover/list:opacity-100 focus-visible:opacity-100"
+                      :title="uiCopy.deleteListAction"
+                      :aria-label="uiCopy.deleteListAction"
+                      @click.stop="handleDeleteCustomList(customList)"
+                    >
+                      <Trash2 class="h-3 w-3" />
+                    </button>
+                  </div>
+
+                  <div class="my-1 border-t border-border/50" />
+
+                  <!-- + Yeni liste -->
+                  <button
+                    type="button"
+                    data-new-custom-list-btn
+                    class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left font-medium text-foreground transition-colors hover:bg-muted/65"
+                    @click="openNewCustomListModal()"
+                  >
+                    <Plus class="h-3.5 w-3.5 shrink-0 text-primary" />
+                    <span>{{ uiCopy.newListAction }}</span>
+                  </button>
+                </div>
+              </div>
             </div>
           </template>
 
@@ -219,10 +312,11 @@
                 />
                 <span
                   v-else
-                  class="flex h-11 w-11 items-center justify-center rounded-full text-xs font-semibold"
-                  :class="avatarClasses[conv.avatar_tone]"
+                  class="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full text-xs font-semibold"
+                  :class="conv.avatar_url ? 'bg-muted' : avatarClasses[conv.avatar_tone]"
                 >
-                  {{ accountInitials(conv.title) }}
+                  <img v-if="conv.avatar_url" :src="conv.avatar_url" :alt="conv.title" class="h-full w-full object-cover" />
+                  <template v-else>{{ accountInitials(conv.title) }}</template>
                 </span>
                 <span
                   v-if="(conv.kind === 'dm' && conv.is_peer_focusing) || (conv.kind === 'team' && conv.live_focus_count > 0)"
@@ -235,7 +329,9 @@
                   <div class="flex min-w-0 items-center gap-1.5">
                     <p class="truncate text-[13px] font-semibold leading-5 tracking-tight">{{ conv.title }}</p>
                     <Pin v-if="conv.pinned" class="h-3 w-3 shrink-0 text-primary/80" />
+                    <Heart v-if="conv.favorited" class="h-3 w-3 shrink-0 fill-rose-500 text-rose-500" />
                     <BellOff v-if="conv.muted" class="h-3 w-3 shrink-0 text-muted-foreground/70" />
+                    <Ban v-if="conv.kind === 'dm' && conv.is_peer_blocked" class="h-3 w-3 shrink-0 text-destructive" />
                   </div>
                   <!-- Show timestamp ONLY if there is an actual message (no fake creation timestamps) -->
                   <span v-if="conv.last_message_at" class="shrink-0 text-[11px] leading-5 tabular-nums text-muted-foreground">
@@ -289,38 +385,191 @@
                 </div>
               </div>
 
-              <!-- WhatsApp Conversation Dropdown Menu -->
+              <!-- WhatsApp Conversation Dropdown Menu (Distinct for Person vs Group) -->
               <div
                 v-if="openConvMenuId === conv.id"
                 data-chat-popover
-                class="absolute right-3 top-12 z-40 w-44 rounded-2xl border border-border/65 bg-card/95 p-1.5 text-xs shadow-xl backdrop-blur-xl"
+                data-conversation-menu
+                class="absolute right-3 top-12 z-40 w-52 rounded-2xl border border-border/65 bg-card/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl"
                 @click.stop
               >
+                <!-- 1. Sohbeti arşivle / Arşivden çıkar -->
                 <button
                   type="button"
-                  class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/60"
-                  @click="runConvAction('pin', conv)"
+                  data-conv-action="archive"
+                  class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/65"
+                  @click="runConvAction('archive', conv)"
                 >
-                  <Pin class="h-3.5 w-3.5 text-muted-foreground" />
-                  <span>{{ conv.pinned ? t('chat.unpinConversation') : t('chat.pinConversation') }}</span>
+                  <Archive class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <span>{{ conv.archived ? uiCopy.unarchiveConvAction : uiCopy.archiveConvAction }}</span>
                 </button>
+
+                <!-- 2. Bildirimleri sessize al / Sesi aç -->
                 <button
                   type="button"
-                  class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/60"
+                  data-conv-action="mute"
+                  class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/65"
                   @click="runConvAction('mute', conv)"
                 >
-                  <BellOff v-if="!conv.muted" class="h-3.5 w-3.5 text-muted-foreground" />
-                  <Bell v-else class="h-3.5 w-3.5 text-muted-foreground" />
-                  <span>{{ conv.muted ? t('chat.unmuteConversation') : t('chat.muteConversation') }}</span>
+                  <BellOff v-if="!conv.muted" class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <Bell v-else class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <span>{{ conv.muted ? uiCopy.unmuteConvAction : uiCopy.muteConvAction }}</span>
                 </button>
+
+                <!-- 3. Sohbeti sabitle / Sabitlemeyi kaldır -->
                 <button
-                  v-if="conv.unread_count > 0"
                   type="button"
-                  class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/60"
-                  @click="runConvAction('read', conv)"
+                  data-conv-action="pin"
+                  class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/65"
+                  @click="runConvAction('pin', conv)"
                 >
-                  <CheckCheck class="h-3.5 w-3.5 text-sky-500" />
-                  <span>{{ uiCopy.markReadAction }}</span>
+                  <Pin class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <span>{{ conv.pinned ? uiCopy.unpinConvAction : uiCopy.pinConvAction }}</span>
+                </button>
+
+                <!-- 4. Okunmadı olarak işaretle / Okundu olarak işaretle -->
+                <button
+                  type="button"
+                  data-conv-action="unread-toggle"
+                  class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/65"
+                  @click="runConvAction(conv.unread_count > 0 ? 'read' : 'unread', conv)"
+                >
+                  <CheckCheck v-if="conv.unread_count > 0" class="h-3.5 w-3.5 shrink-0 text-sky-500" />
+                  <MessageSquareDot v-else class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <span>{{ conv.unread_count > 0 ? uiCopy.markReadAction : uiCopy.markUnreadAction }}</span>
+                </button>
+
+                <!-- 5. Favoriler'e ekle / Favoriler'den çıkar -->
+                <button
+                  type="button"
+                  data-conv-action="favorite"
+                  class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/65"
+                  @click="runConvAction('favorite', conv)"
+                >
+                  <Heart
+                    class="h-3.5 w-3.5 shrink-0"
+                    :class="conv.favorited ? 'fill-rose-500 text-rose-500' : 'text-muted-foreground'"
+                  />
+                  <span>{{ conv.favorited ? uiCopy.unfavoriteConvAction : uiCopy.favoriteConvAction }}</span>
+                </button>
+
+                <!-- 5b. Listeye ekle ▸ (WhatsApp Custom List Submenu) -->
+                <div class="relative">
+                  <button
+                    type="button"
+                    data-conv-action="add-to-list"
+                    class="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/65"
+                    @click.stop="listSubmenuForConvId = listSubmenuForConvId === conv.id ? null : conv.id"
+                  >
+                    <span class="inline-flex items-center gap-2.5">
+                      <ListPlus class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                      <span>{{ uiCopy.addToListAction }}</span>
+                    </span>
+                    <ChevronRight
+                      class="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-150"
+                      :class="listSubmenuForConvId === conv.id && 'rotate-90'"
+                    />
+                  </button>
+
+                  <div
+                    v-if="listSubmenuForConvId === conv.id"
+                    class="mt-1 space-y-0.5 rounded-xl border border-border/55 bg-muted/35 p-1"
+                  >
+                    <button
+                      v-for="customList in chatStore.customLists"
+                      :key="customList.id"
+                      type="button"
+                      class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] text-foreground transition-colors hover:bg-card/85"
+                      @click.stop="handleToggleConvInCustomList(customList, conv)"
+                    >
+                      <span class="truncate">{{ customList.name }}</span>
+                      <Check
+                        v-if="conv.custom_list_ids?.includes(customList.id)"
+                        class="h-3.5 w-3.5 shrink-0 text-primary"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] font-medium text-primary transition-colors hover:bg-card/85"
+                      @click.stop="openNewCustomListModal(conv.id)"
+                    >
+                      <Plus class="h-3 w-3 shrink-0" />
+                      <span>{{ uiCopy.newListAction }}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- 6. Group-only quick workspace navigation -->
+                <button
+                  v-if="conv.kind === 'team' && conv.team_id"
+                  type="button"
+                  data-conv-action="group-info"
+                  class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/65"
+                  @click="runConvAction('group-info', conv)"
+                >
+                  <Users class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <span>{{ uiCopy.groupInfoAction }}</span>
+                </button>
+
+                <div class="my-1 border-t border-border/50" />
+
+                <!-- 7A. Person-only: Engelle / Engeli kaldır -->
+                <button
+                  v-if="conv.kind === 'dm'"
+                  type="button"
+                  data-conv-action="block"
+                  class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-destructive/10"
+                  :class="conv.is_peer_blocked ? 'text-foreground' : 'text-destructive'"
+                  @click="runConvAction('block', conv)"
+                >
+                  <Ban class="h-3.5 w-3.5 shrink-0" />
+                  <span>{{ conv.is_peer_blocked ? uiCopy.unblockPeerAction : uiCopy.blockPeerAction }}</span>
+                </button>
+
+                <!-- 8. Sohbeti temizle (Both Person & Group) -->
+                <button
+                  type="button"
+                  data-conv-action="clear"
+                  class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/65"
+                  @click="runConvAction('clear', conv)"
+                >
+                  <MinusCircle class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <span>{{ uiCopy.clearConvAction }}</span>
+                </button>
+
+                <!-- 9A. Person-only: Sohbeti sil -->
+                <button
+                  v-if="conv.kind === 'dm'"
+                  type="button"
+                  data-conv-action="delete"
+                  class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-destructive transition-colors hover:bg-destructive/10"
+                  @click="runConvAction('delete', conv)"
+                >
+                  <Trash2 class="h-3.5 w-3.5 shrink-0" />
+                  <span>{{ uiCopy.deleteConvAction }}</span>
+                </button>
+
+                <!-- 9B. Group-only: Gruptan çık -->
+                <button
+                  v-else-if="conv.kind === 'team' && isConversationGroupOwner(conv)"
+                  type="button"
+                  data-conv-action="delete-group"
+                  class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-destructive transition-colors hover:bg-destructive/10"
+                  @click="runConvAction('delete-group', conv)"
+                >
+                  <Trash2 class="h-3.5 w-3.5 shrink-0" />
+                  <span>{{ uiCopy.deleteGroupAction }}</span>
+                </button>
+
+                <button
+                  v-else-if="conv.kind === 'team'"
+                  type="button"
+                  data-conv-action="leave-group"
+                  class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-destructive transition-colors hover:bg-destructive/10"
+                  @click="runConvAction('leave-group', conv)"
+                >
+                  <LogOut class="h-3.5 w-3.5 shrink-0" />
+                  <span>{{ uiCopy.leaveGroupAction }}</span>
                 </button>
               </div>
             </div>
@@ -493,7 +742,14 @@
           <!-- Clean Active Chat Header (Distinct Actions, Zero Duplicate Pins) -->
           <header class="chat-detail-header flex min-h-[64px] shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/50 bg-card/95 px-5 py-3 backdrop-blur-md">
             <div class="flex min-w-0 items-center gap-3">
-              <div class="relative shrink-0">
+              <button
+                type="button"
+                data-chat-header-avatar
+                class="relative shrink-0 outline-none transition-transform"
+                :class="selectedConv.avatar_url ? 'cursor-zoom-in hover:scale-105' : 'cursor-default'"
+                :title="selectedConv.avatar_url ? 'Profil fotoğrafını büyüt' : undefined"
+                @click="selectedConv.avatar_url && openProfilePhotoPreview({ url: selectedConv.avatar_url, name: selectedConv.title, subtitle: selectedConv.kind === 'dm' && selectedConv.peer_username ? `@${selectedConv.peer_username}` : '' })"
+              >
                 <GroupAvatar
                   v-if="selectedConv.kind === 'team'"
                   :name="selectedConv.title"
@@ -503,16 +759,17 @@
                 />
                 <span
                   v-else
-                  class="flex h-10 w-10 items-center justify-center rounded-full text-xs font-semibold"
-                  :class="avatarClasses[selectedConv.avatar_tone]"
+                  class="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full text-xs font-semibold"
+                  :class="selectedConv.avatar_url ? 'bg-muted' : avatarClasses[selectedConv.avatar_tone]"
                 >
-                  {{ accountInitials(selectedConv.title) }}
+                  <img v-if="selectedConv.avatar_url" :src="selectedConv.avatar_url" :alt="selectedConv.title" class="h-full w-full object-cover" />
+                  <template v-else>{{ accountInitials(selectedConv.title) }}</template>
                 </span>
                 <span
                   v-if="(selectedConv.kind === 'dm' && selectedConv.is_peer_focusing) || (selectedConv.kind === 'team' && selectedConv.live_focus_count > 0)"
                   class="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-card bg-emerald-500"
                 />
-              </div>
+              </button>
 
               <div class="min-w-0">
                 <div class="flex items-center gap-2">
@@ -629,6 +886,176 @@
                 <span>{{ t('chat.openGroupWorkspace') }}</span>
                 <ArrowUpRight class="h-3.5 w-3.5" />
               </button>
+
+              <!-- Active Chat Header More Actions Menu Trigger -->
+              <div class="relative" data-chat-popover>
+                <button
+                  type="button"
+                  data-header-conv-menu-btn
+                  class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                  :class="headerConvMenuOpen && 'bg-muted/70 text-foreground'"
+                  :title="uiCopy.conversationMenuTitle"
+                  :aria-label="uiCopy.conversationMenuTitle"
+                  @click.stop="toggleHeaderConvMenu"
+                >
+                  <MoreVertical class="h-4 w-4" />
+                </button>
+
+                <div
+                  v-if="headerConvMenuOpen"
+                  data-chat-popover
+                  class="absolute right-0 top-10 z-40 w-52 rounded-2xl border border-border/65 bg-card/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl"
+                  @click.stop
+                >
+                  <button
+                    type="button"
+                    class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/65"
+                    @click="runConvAction('archive', selectedConv)"
+                  >
+                    <Archive class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    <span>{{ selectedConv.archived ? uiCopy.unarchiveConvAction : uiCopy.archiveConvAction }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/65"
+                    @click="runConvAction('mute', selectedConv)"
+                  >
+                    <BellOff v-if="!selectedConv.muted" class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    <Bell v-else class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    <span>{{ selectedConv.muted ? uiCopy.unmuteConvAction : uiCopy.muteConvAction }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/65"
+                    @click="runConvAction('pin', selectedConv)"
+                  >
+                    <Pin class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    <span>{{ selectedConv.pinned ? uiCopy.unpinConvAction : uiCopy.pinConvAction }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/65"
+                    @click="runConvAction(selectedConv.unread_count > 0 ? 'read' : 'unread', selectedConv)"
+                  >
+                    <CheckCheck v-if="selectedConv.unread_count > 0" class="h-3.5 w-3.5 shrink-0 text-sky-500" />
+                    <MessageSquareDot v-else class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    <span>{{ selectedConv.unread_count > 0 ? uiCopy.markReadAction : uiCopy.markUnreadAction }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/65"
+                    @click="runConvAction('favorite', selectedConv)"
+                  >
+                    <Heart
+                      class="h-3.5 w-3.5 shrink-0"
+                      :class="selectedConv.favorited ? 'fill-rose-500 text-rose-500' : 'text-muted-foreground'"
+                    />
+                    <span>{{ selectedConv.favorited ? uiCopy.unfavoriteConvAction : uiCopy.favoriteConvAction }}</span>
+                  </button>
+
+                  <!-- Listeye ekle ▸ (Header Menu) -->
+                  <div class="relative">
+                    <button
+                      type="button"
+                      class="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/65"
+                      @click.stop="listSubmenuForConvId = listSubmenuForConvId === selectedConv.id ? null : selectedConv.id"
+                    >
+                      <span class="inline-flex items-center gap-2.5">
+                        <ListPlus class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <span>{{ uiCopy.addToListAction }}</span>
+                      </span>
+                      <ChevronRight
+                        class="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-150"
+                        :class="listSubmenuForConvId === selectedConv.id && 'rotate-90'"
+                      />
+                    </button>
+
+                    <div
+                      v-if="listSubmenuForConvId === selectedConv.id"
+                      class="mt-1 space-y-0.5 rounded-xl border border-border/55 bg-muted/35 p-1"
+                    >
+                      <button
+                        v-for="customList in chatStore.customLists"
+                        :key="customList.id"
+                        type="button"
+                        class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] text-foreground transition-colors hover:bg-card/85"
+                        @click.stop="handleToggleConvInCustomList(customList, selectedConv)"
+                      >
+                        <span class="truncate">{{ customList.name }}</span>
+                        <Check
+                          v-if="selectedConv.custom_list_ids?.includes(customList.id)"
+                          class="h-3.5 w-3.5 shrink-0 text-primary"
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] font-medium text-primary transition-colors hover:bg-card/85"
+                        @click.stop="openNewCustomListModal(selectedConv.id)"
+                      >
+                        <Plus class="h-3 w-3 shrink-0" />
+                        <span>{{ uiCopy.newListAction }}</span>
+                      </button>
+                    </div>
+                  </div>
+                  <button
+                    v-if="selectedConv.kind === 'team' && selectedConv.team_id"
+                    type="button"
+                    class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/65"
+                    @click="runConvAction('group-info', selectedConv)"
+                  >
+                    <Users class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    <span>{{ uiCopy.groupInfoAction }}</span>
+                  </button>
+
+                  <div class="my-1 border-t border-border/50" />
+
+                  <button
+                    v-if="selectedConv.kind === 'dm'"
+                    type="button"
+                    class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-destructive/10"
+                    :class="selectedConv.is_peer_blocked ? 'text-foreground' : 'text-destructive'"
+                    @click="runConvAction('block', selectedConv)"
+                  >
+                    <Ban class="h-3.5 w-3.5 shrink-0" />
+                    <span>{{ selectedConv.is_peer_blocked ? uiCopy.unblockPeerAction : uiCopy.blockPeerAction }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/65"
+                    @click="runConvAction('clear', selectedConv)"
+                  >
+                    <MinusCircle class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    <span>{{ uiCopy.clearConvAction }}</span>
+                  </button>
+                  <button
+                    v-if="selectedConv.kind === 'dm'"
+                    type="button"
+                    class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-destructive transition-colors hover:bg-destructive/10"
+                    @click="runConvAction('delete', selectedConv)"
+                  >
+                    <Trash2 class="h-3.5 w-3.5 shrink-0" />
+                    <span>{{ uiCopy.deleteConvAction }}</span>
+                  </button>
+                  <button
+                    v-else-if="selectedConv.kind === 'team' && isConversationGroupOwner(selectedConv)"
+                    type="button"
+                    class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-destructive transition-colors hover:bg-destructive/10"
+                    @click="runConvAction('delete-group', selectedConv)"
+                  >
+                    <Trash2 class="h-3.5 w-3.5 shrink-0" />
+                    <span>{{ uiCopy.deleteGroupAction }}</span>
+                  </button>
+                  <button
+                    v-else-if="selectedConv.kind === 'team'"
+                    type="button"
+                    class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-destructive transition-colors hover:bg-destructive/10"
+                    @click="runConvAction('leave-group', selectedConv)"
+                  >
+                    <LogOut class="h-3.5 w-3.5 shrink-0" />
+                    <span>{{ uiCopy.leaveGroupAction }}</span>
+                  </button>
+                </div>
+              </div>
             </div>
           </header>
 
@@ -683,23 +1110,12 @@
                 <!-- Message Row: Right Aligned for Self, Left Aligned for Incoming -->
                 <article
                   :data-message-id="msg.id"
-                  class="group relative flex items-end gap-2"
+                  class="group relative flex items-end"
                   :class="[
                     isOwnMessage(msg) ? 'justify-end' : 'justify-start',
                     isContinuationMessage(msg, idx) && !shouldShowDateDivider(msg, idx) ? 'mt-1' : 'mt-3.5 first:mt-0',
                   ]"
                 >
-                  <!-- Left Avatar Gutter for Incoming Messages -->
-                  <div v-if="!isOwnMessage(msg)" class="w-8 shrink-0">
-                    <span
-                      v-if="!isContinuationMessage(msg, idx) || shouldShowDateDivider(msg, idx)"
-                      class="flex h-8 w-8 items-center justify-center rounded-full text-[10px] font-semibold shadow-2xs"
-                      :class="avatarClasses[msg.sender_avatar_tone]"
-                    >
-                      {{ accountInitials(msg.sender_display_name || msg.sender_username || '?') }}
-                    </span>
-                  </div>
-
                   <!-- Bubble + Minimal Side Emoji Trigger + Corner Detail Menu -->
                   <div
                     class="relative flex max-w-[85%] flex-col sm:max-w-[75%]"
@@ -1160,20 +1576,29 @@
             <div v-else class="flex h-full min-h-[240px] items-center justify-center p-4">
               <div class="w-full max-w-md rounded-3xl border border-border/55 bg-card/90 p-6 text-center shadow-sm backdrop-blur-md">
                 <div class="mx-auto mb-3 flex justify-center">
-                  <GroupAvatar
-                    v-if="selectedConv.kind === 'team'"
-                    :name="selectedConv.title"
-                    :tone="selectedConv.avatar_tone"
-                    :url="selectedConv.avatar_url"
-                    size="xl"
-                  />
-                  <span
-                    v-else
-                    class="flex h-16 w-16 items-center justify-center rounded-full text-base font-semibold"
-                    :class="avatarClasses[selectedConv.avatar_tone]"
+                  <button
+                    type="button"
+                    class="outline-none transition-transform"
+                    :class="selectedConv.avatar_url ? 'cursor-zoom-in hover:scale-105' : 'cursor-default'"
+                    :title="selectedConv.avatar_url ? 'Profil fotoğrafını büyüt' : undefined"
+                    @click="selectedConv.avatar_url && openProfilePhotoPreview({ url: selectedConv.avatar_url, name: selectedConv.title, subtitle: selectedConv.kind === 'dm' && selectedConv.peer_username ? `@${selectedConv.peer_username}` : '' })"
                   >
-                    {{ accountInitials(selectedConv.title) }}
-                  </span>
+                    <GroupAvatar
+                      v-if="selectedConv.kind === 'team'"
+                      :name="selectedConv.title"
+                      :tone="selectedConv.avatar_tone"
+                      :url="selectedConv.avatar_url"
+                      size="xl"
+                    />
+                    <span
+                      v-else
+                      class="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full text-base font-semibold"
+                      :class="selectedConv.avatar_url ? 'bg-muted' : avatarClasses[selectedConv.avatar_tone]"
+                    >
+                      <img v-if="selectedConv.avatar_url" :src="selectedConv.avatar_url" :alt="selectedConv.title" class="h-full w-full object-cover" />
+                      <template v-else>{{ accountInitials(selectedConv.title) }}</template>
+                    </span>
+                  </button>
                 </div>
 
                 <h3 class="text-sm font-semibold tracking-tight text-foreground">{{ selectedConv.title }}</h3>
@@ -1464,13 +1889,21 @@
       <header class="chat-detail-header flex min-h-[64px] shrink-0 items-center justify-between gap-3 border-b border-border/50 bg-card/95 px-5 py-3 backdrop-blur-md">
         <div class="flex min-w-0 items-center gap-3">
           <template v-if="selectedCommunityDetail">
-            <GroupAvatar
-              :name="selectedCommunityDetail.name"
-              :tone="selectedCommunityDetail.avatar_tone"
-              :url="selectedCommunityDetail.avatar_url"
-              size="md"
-              class="!h-10 !w-10 !rounded-xl shrink-0"
-            />
+            <button
+              type="button"
+              class="shrink-0 outline-none transition-transform"
+              :class="selectedCommunityDetail.avatar_url ? 'cursor-zoom-in hover:scale-105' : 'cursor-default'"
+              :title="selectedCommunityDetail.avatar_url ? 'Fotoğrafı büyüt' : undefined"
+              @click="selectedCommunityDetail.avatar_url && openProfilePhotoPreview({ url: selectedCommunityDetail.avatar_url, name: selectedCommunityDetail.name, subtitle: selectedCommunityDetail.group_code ? `#${selectedCommunityDetail.group_code}` : '' })"
+            >
+              <GroupAvatar
+                :name="selectedCommunityDetail.name"
+                :tone="selectedCommunityDetail.avatar_tone"
+                :url="selectedCommunityDetail.avatar_url"
+                size="md"
+                class="!h-10 !w-10 !rounded-xl shrink-0"
+              />
+            </button>
             <div class="min-w-0">
               <div class="flex items-center gap-2">
                 <h2 class="truncate text-sm font-semibold tracking-tight text-foreground">{{ selectedCommunityDetail.name }}</h2>
@@ -1569,13 +2002,21 @@
             <div class="border-b border-border/40 p-4.5 sm:p-6">
               <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div class="flex min-w-0 items-center gap-4">
-                  <GroupAvatar
-                    :name="selectedCommunityDetail.name"
-                    :tone="selectedCommunityDetail.avatar_tone"
-                    :url="selectedCommunityDetail.avatar_url"
-                    size="lg"
-                    class="!h-16 !w-16 !rounded-2xl shadow-sm shrink-0"
-                  />
+                  <button
+                    type="button"
+                    class="shrink-0 outline-none transition-transform"
+                    :class="selectedCommunityDetail.avatar_url ? 'cursor-zoom-in hover:scale-105' : 'cursor-default'"
+                    :title="selectedCommunityDetail.avatar_url ? 'Fotoğrafı büyüt' : undefined"
+                    @click="selectedCommunityDetail.avatar_url && openProfilePhotoPreview({ url: selectedCommunityDetail.avatar_url, name: selectedCommunityDetail.name, subtitle: selectedCommunityDetail.group_code ? `#${selectedCommunityDetail.group_code}` : '' })"
+                  >
+                    <GroupAvatar
+                      :name="selectedCommunityDetail.name"
+                      :tone="selectedCommunityDetail.avatar_tone"
+                      :url="selectedCommunityDetail.avatar_url"
+                      size="lg"
+                      class="!h-16 !w-16 !rounded-2xl shadow-sm shrink-0"
+                    />
+                  </button>
                   <div class="min-w-0 space-y-1.5">
                     <div class="flex flex-wrap items-center gap-2">
                       <h1 class="truncate text-lg font-bold tracking-tight text-foreground sm:text-xl">
@@ -1767,10 +2208,12 @@
                         class="group flex items-center gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.04] p-3 text-xs transition-all hover:border-emerald-500/40 hover:bg-emerald-500/[0.08]"
                       >
                         <span
-                          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-semibold shadow-xs"
-                          :class="avatarClasses[member.avatar_tone]"
+                          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-semibold shadow-xs overflow-hidden"
+                          :class="[avatarClasses[member.avatar_tone], member.avatar_url ? 'cursor-zoom-in' : '']"
+                          @click.stop="member.avatar_url && openProfilePhotoPreview({ url: member.avatar_url, name: member.display_name || (member.username ? '@' + member.username : 'Member'), subtitle: member.focus_label })"
                         >
-                          {{ accountInitials(member.display_name || member.username || '?') }}
+                          <img v-if="member.avatar_url" :src="member.avatar_url" :alt="member.display_name || member.username || ''" class="h-full w-full object-cover" />
+                          <template v-else>{{ accountInitials(member.display_name || member.username || '?') }}</template>
                         </span>
                         <div class="min-w-0 flex-1">
                           <div class="flex items-center gap-1.5">
@@ -1847,10 +2290,12 @@
                           </span>
 
                           <span
-                            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold"
-                            :class="avatarClasses[entry.avatar_tone]"
+                            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold overflow-hidden"
+                            :class="[avatarClasses[entry.avatar_tone], entry.avatar_url ? 'cursor-zoom-in' : '']"
+                            @click.stop="entry.avatar_url && openProfilePhotoPreview({ url: entry.avatar_url, name: entry.display_name || (entry.username ? '@' + entry.username : 'Member'), subtitle: entry.username ? '@' + entry.username : '' })"
                           >
-                            {{ accountInitials(entry.display_name || entry.username || '?') }}
+                            <img v-if="entry.avatar_url" :src="entry.avatar_url" :alt="entry.display_name || entry.username || ''" class="h-full w-full object-cover" />
+                            <template v-else>{{ accountInitials(entry.display_name || entry.username || '?') }}</template>
                           </span>
 
                           <div class="min-w-0">
@@ -1999,10 +2444,12 @@
                   >
                     <div class="flex items-center gap-2.5">
                       <span
-                        class="flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-semibold"
-                        :class="avatarClasses[member.avatar_tone]"
+                        class="flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-semibold overflow-hidden"
+                        :class="[avatarClasses[member.avatar_tone], member.avatar_url ? 'cursor-zoom-in' : '']"
+                        @click.stop="member.avatar_url && openProfilePhotoPreview({ url: member.avatar_url, name: member.display_name || (member.username ? '@' + member.username : 'Member'), subtitle: member.username ? '@' + member.username : '' })"
                       >
-                        {{ accountInitials(member.display_name || member.username || '?') }}
+                        <img v-if="member.avatar_url" :src="member.avatar_url" :alt="member.display_name || member.username || ''" class="h-full w-full object-cover" />
+                        <template v-else>{{ accountInitials(member.display_name || member.username || '?') }}</template>
                       </span>
                       <div>
                         <p class="font-medium text-foreground">{{ member.display_name || member.username }}</p>
@@ -2432,15 +2879,137 @@
         <p v-else class="py-5 text-center text-xs text-muted-foreground">{{ t('chat.noConversations') }}</p>
       </div>
     </div>
+
+    <!-- CREATE CUSTOM LIST MODAL (WhatsApp "+ Yeni liste") -->
+    <div
+      v-if="newCustomListModalOpen"
+      class="fixed inset-0 z-[90] flex items-center justify-center bg-background/60 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="uiCopy.newListModalTitle"
+      @click.self="newCustomListModalOpen = false"
+    >
+      <form
+        class="w-full max-w-md space-y-4 rounded-2xl border border-border/65 bg-card/95 p-5 shadow-2xl backdrop-blur-xl"
+        @submit.prevent="submitCreateCustomList"
+      >
+        <header class="flex items-center justify-between border-b border-border/40 pb-3">
+          <div class="flex items-center gap-2">
+            <ListPlus class="h-4 w-4 text-primary" />
+            <h2 class="text-sm font-semibold tracking-tight text-foreground">{{ uiCopy.newListModalTitle }}</h2>
+          </div>
+          <button
+            type="button"
+            class="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+            :aria-label="t('common.close')"
+            @click="newCustomListModalOpen = false"
+          >
+            <X class="h-4 w-4" />
+          </button>
+        </header>
+
+        <div class="space-y-1.5">
+          <label class="block text-xs font-medium text-foreground">{{ uiCopy.listNameLabel }}</label>
+          <input
+            ref="newCustomListInputEl"
+            v-model="newCustomListName"
+            type="text"
+            maxlength="40"
+            required
+            class="w-full rounded-xl border border-border/60 bg-background/80 px-3 py-2 text-xs text-foreground outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/10"
+            :placeholder="uiCopy.listNamePlaceholder"
+          />
+          <p class="text-[11px] text-muted-foreground">{{ uiCopy.listNameHint }}</p>
+        </div>
+
+        <div v-if="chatStore.conversations.length > 0" class="space-y-1.5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-medium text-foreground">{{ uiCopy.selectChatsForListLabel }}</span>
+            <span class="text-[11px] text-muted-foreground">
+              {{ newCustomListSelectedIds.length }} {{ uiCopy.selectedChatsSuffix }}
+            </span>
+          </div>
+          <div class="max-h-52 divide-y divide-border/35 overflow-y-auto rounded-xl border border-border/45 bg-background/40">
+            <button
+              v-for="conv in chatStore.conversations"
+              :key="conv.id"
+              type="button"
+              class="flex w-full items-center justify-between gap-2.5 px-3 py-2 text-left text-xs transition-colors hover:bg-muted/45"
+              @click="toggleNewListConversationSelection(conv.id)"
+            >
+              <div class="flex min-w-0 items-center gap-2.5">
+                <GroupAvatar
+                  v-if="conv.kind === 'team'"
+                  :name="conv.title"
+                  :tone="conv.avatar_tone"
+                  :url="conv.avatar_url"
+                  size="sm"
+                />
+                <span
+                  v-else
+                  class="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full text-[10px] font-semibold"
+                  :class="conv.avatar_url ? 'bg-muted' : avatarClasses[conv.avatar_tone]"
+                >
+                  <img v-if="conv.avatar_url" :src="conv.avatar_url" :alt="conv.title" class="h-full w-full object-cover" />
+                  <template v-else>{{ accountInitials(conv.title) }}</template>
+                </span>
+                <div class="min-w-0">
+                  <p class="truncate font-medium text-foreground">{{ conv.title }}</p>
+                  <p class="truncate text-[10px] text-muted-foreground">
+                    {{
+                      conv.kind === 'team'
+                        ? t('chat.groupMembersCount', { members: conv.member_count })
+                        : conv.peer_username
+                          ? `@${conv.peer_username}`
+                          : uiCopy.directChannelLabel
+                    }}
+                  </p>
+                </div>
+              </div>
+              <span
+                class="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-md border transition-colors"
+                :class="
+                  newCustomListSelectedIds.includes(conv.id)
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-border/70 bg-background/60'
+                "
+              >
+                <Check v-if="newCustomListSelectedIds.includes(conv.id)" class="h-3 w-3" />
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <footer class="flex items-center justify-end gap-2 border-t border-border/40 pt-3">
+          <button
+            type="button"
+            class="rounded-xl border border-border/60 px-4 py-2 text-xs font-medium text-muted-foreground hover:bg-muted/50"
+            @click="newCustomListModalOpen = false"
+          >
+            {{ t('common.cancel') }}
+          </button>
+          <button
+            type="submit"
+            class="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-2xs transition-all hover:opacity-90 disabled:opacity-45"
+            :disabled="chatStore.busy || !newCustomListName.trim()"
+          >
+            <Plus class="h-3.5 w-3.5" />
+            <span>{{ uiCopy.createListSubmit }}</span>
+          </button>
+        </footer>
+      </form>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
+  Archive,
   ArrowLeft,
   ArrowUpRight,
   AtSign,
+  Ban,
   Bell,
   BellOff,
   Calendar,
@@ -2448,6 +3017,7 @@ import {
   CheckCheck,
   CheckSquare,
   ChevronDown,
+  ChevronRight,
   Clock,
   Compass,
   Copy,
@@ -2456,11 +3026,17 @@ import {
   Flame,
   FolderKanban,
   Forward,
+  Heart,
   Info,
+  ListPlus,
   Lock,
+  LogOut,
   MessageSquare,
+  MessageSquareDot,
   MessageSquarePlus,
   MessagesSquare,
+  MinusCircle,
+  MoreVertical,
   Pencil,
   Pin,
   Plus,
@@ -2483,12 +3059,15 @@ import {
   CHAT_ALL_REACTIONS,
   CHAT_QUICK_REACTIONS,
   useChatStore,
+  type ChatBuiltInFilter,
   type ChatContextKind,
   type ChatConversation,
   type ChatConversationFilter,
+  type ChatCustomList,
   type ChatEmoji,
   type ChatMessage,
 } from '@/stores/chat'
+import { useProfileStore, type ProfileSearchHit } from '@/stores/profile'
 import { useSocialStore } from '@/stores/social'
 import {
   useTeamsStore,
@@ -2497,8 +3076,7 @@ import {
   type GroupVisibility,
 } from '@/stores/teams'
 import { useUIStore } from '@/stores/ui'
-import { accountInitials, avatarClasses, type AvatarTone } from '@/lib/accountProfile'
-import type { ProfileSearchHit } from '@/stores/profile'
+import { accountInitials, avatarClasses, openProfilePhotoPreview, type AvatarTone } from '@/lib/accountProfile'
 import GroupAvatar from '@/components/ui/GroupAvatar.vue'
 import UserSearchPicker from '@/components/ui/UserSearchPicker.vue'
 
@@ -2507,12 +3085,50 @@ defineEmits<{ 'enter-workspace': [module: string] }>()
 const { t, locale } = useI18n()
 const auth = useAuthStore()
 const chatStore = useChatStore()
+const profileStore = useProfileStore()
 const socialStore = useSocialStore()
 const teamsStore = useTeamsStore()
 const focusRooms = useFocusRoomsStore()
 const ui = useUIStore()
 
-const filterOptions: ChatConversationFilter[] = ['all', 'unread', 'dm', 'team']
+const defaultPrimaryFilters: ChatBuiltInFilter[] = ['all', 'unread', 'favorites', 'team']
+const defaultOverflowFilters: ChatBuiltInFilter[] = ['dm', 'archived']
+
+const filterOverflowOpen = ref(false)
+const listSubmenuForConvId = ref<string | null>(null)
+const newCustomListModalOpen = ref(false)
+const newCustomListName = ref('')
+const newCustomListSelectedIds = ref<string[]>([])
+const newCustomListInputEl = ref<HTMLInputElement>()
+
+const isDropdownConversationFilter = computed(() =>
+  defaultOverflowFilters.includes(chatStore.filter as ChatBuiltInFilter) || chatStore.filter.startsWith('list:'),
+)
+
+const visiblePrimaryFilters = computed<ChatConversationFilter[]>(() => {
+  if (!isDropdownConversationFilter.value) return defaultPrimaryFilters
+  return [...defaultPrimaryFilters.slice(0, -1), chatStore.filter]
+})
+
+const overflowBuiltInFilters = computed<ChatBuiltInFilter[]>(() => {
+  if (!isDropdownConversationFilter.value) return defaultOverflowFilters
+  return [
+    defaultPrimaryFilters[defaultPrimaryFilters.length - 1]!,
+    ...defaultOverflowFilters.filter((flt) => flt !== chatStore.filter),
+  ]
+})
+
+const overflowCustomLists = computed(() =>
+  chatStore.customLists.filter((list) => chatStore.filter !== `list:${list.id}`),
+)
+
+function conversationFilterLabel(flt: ChatConversationFilter): string {
+  if (flt.startsWith('list:')) {
+    const id = flt.slice(5)
+    return chatStore.customLists.find((list) => list.id === id)?.name || t('chat.filters.all')
+  }
+  return t(`chat.filters.${flt}`)
+}
 
 const conversationSearchInput = ref('')
 const messageSearchInput = ref('')
@@ -2531,6 +3147,7 @@ const openReactionMenuFor = ref<string | null>(null)
 const expandedReactionsFor = ref<string | null>(null)
 const openMessageMenuFor = ref<string | null>(null)
 const openConvMenuId = ref<string | null>(null)
+const headerConvMenuOpen = ref(false)
 const seenByMessageId = ref<string | null>(null)
 const composerEmojiOpen = ref(false)
 const mentionPickerOpen = ref(false)
@@ -2618,8 +3235,62 @@ const uiCopy = computed(() =>
         copyMenuAction: 'Kopyala',
         copiedToast: 'Mesaj kopyalandı',
         conversationMenuTitle: 'Sohbet seçenekleri',
-        markReadAction: 'Okundu işaretle',
+        archiveConvAction: 'Sohbeti arşivle',
+        unarchiveConvAction: 'Arşivden çıkar',
+        muteConvAction: 'Bildirimleri sessize al',
+        unmuteConvAction: 'Bildirim sesini aç',
+        pinConvAction: 'Sohbeti sabitle',
+        unpinConvAction: 'Sabitlemeyi kaldır',
+        markReadAction: 'Okundu olarak işaretle',
+        markUnreadAction: 'Okunmadı olarak işaretle',
+        favoriteConvAction: 'Favoriler\'e ekle',
+        unfavoriteConvAction: 'Favoriler\'den çıkar',
+        groupInfoAction: 'Grup bilgisi',
+        blockPeerAction: 'Engelle',
+        unblockPeerAction: 'Engeli kaldır',
+        clearConvAction: 'Sohbeti temizle',
+        deleteConvAction: 'Sohbeti sil',
+        deleteGroupAction: 'Grubu sil',
+        leaveGroupAction: 'Gruptan çık',
         markedReadToast: 'Okundu olarak işaretlendi',
+        markedUnreadToast: 'Okunmadı olarak işaretlendi',
+        archivedToast: 'Sohbet arşivlendi',
+        unarchivedToast: 'Sohbet arşivden çıkarıldı',
+        favoritedToast: 'Favorilere eklendi',
+        unfavoritedToast: 'Favorilerden çıkarıldı',
+        clearedConvToast: 'Sohbet geçmişi temizlendi',
+        deletedConvToast: 'Sohbet silindi',
+        deletedGroupToast: 'Grup ve grup sohbeti silindi',
+        blockedPeerToast: 'Kullanıcı engellendi',
+        unblockedPeerToast: 'Kullanıcının engeli kaldırıldı',
+        leftGroupToast: 'Gruptan ayrıldınız',
+        clearConvConfirmTitle: 'Sohbeti temizle',
+        clearConvConfirmBody: 'Bu sohbetteki tüm mesaj geçmişiniz sizin için temizlenecek. Devam etmek istiyor musunuz?',
+        deleteConvConfirmTitle: 'Sohbeti sil',
+        deleteConvConfirmBody: 'Bu sohbet ve içindeki mesaj geçmişi sohbet listenizden kaldırılacak. Devam etmek istiyor musunuz?',
+        blockPeerConfirmTitle: 'Kullanıcıyı engelle',
+        blockPeerConfirmBody: 'Bu kullanıcıyı engellediğinizde birbirinize doğrudan mesaj gönderemezsiniz. Engellemek istiyor musunuz?',
+        leaveGroupConfirmTitle: 'Gruptan çık',
+        leaveGroupConfirmBody: 'Bu çalışma grubundan ve grup sohbetinden ayrılmak istediğinize emin misiniz?',
+        deleteGroupConfirmTitle: 'Grubu sil',
+        deleteGroupConfirmBody: 'Bu grup; sohbeti, üyelikleri ve paylaşılan grup verileriyle birlikte kalıcı olarak silinecek. Bu işlem geri alınamaz.',
+        moreFiltersTitle: 'Diğer listeler ve filtreler',
+        addToListAction: 'Listeye ekle',
+        newListAction: 'Yeni liste',
+        newListModalTitle: 'Yeni liste oluştur',
+        listNameLabel: 'Liste adı',
+        listNamePlaceholder: 'Örn. İş, Aile, Çalışma Grubu...',
+        listNameHint: 'Oluşturduğunuz her liste, Sohbetler sekmesinin üst kısmında bir filtre haline gelir.',
+        selectChatsForListLabel: 'Dahil edilen sohbetler',
+        selectedChatsSuffix: 'sohbet seçildi',
+        createListSubmit: 'Liste oluştur',
+        deleteListAction: 'Listeyi sil',
+        deleteListConfirmTitle: 'Listeyi sil',
+        deleteListConfirmBody: (name: string) => `“${name}” listesini silmek istiyor musunuz? Sohbetleriniz silinmez.`,
+        listCreatedToast: (name: string) => `“${name}” listesi oluşturuldu`,
+        listDeletedToast: 'Liste silindi',
+        addedToListToast: (name: string) => `“${name}” listesine eklendi`,
+        removedFromListToast: (name: string) => `“${name}” listesinden çıkarıldı`,
         starredFilterLabel: 'Yıldızlı mesajlar',
         showAllMessages: 'Tümünü göster',
         messageMenuTitle: 'Mesaj seçenekleri',
@@ -2700,8 +3371,62 @@ const uiCopy = computed(() =>
         copyMenuAction: 'Copy',
         copiedToast: 'Message copied',
         conversationMenuTitle: 'Chat options',
+        archiveConvAction: 'Archive chat',
+        unarchiveConvAction: 'Unarchive chat',
+        muteConvAction: 'Mute notifications',
+        unmuteConvAction: 'Unmute notifications',
+        pinConvAction: 'Pin chat',
+        unpinConvAction: 'Unpin chat',
         markReadAction: 'Mark as read',
+        markUnreadAction: 'Mark as unread',
+        favoriteConvAction: 'Add to Favorites',
+        unfavoriteConvAction: 'Remove from Favorites',
+        groupInfoAction: 'Group info',
+        blockPeerAction: 'Block',
+        unblockPeerAction: 'Unblock',
+        clearConvAction: 'Clear chat',
+        deleteConvAction: 'Delete chat',
+        deleteGroupAction: 'Delete group',
+        leaveGroupAction: 'Exit group',
         markedReadToast: 'Marked as read',
+        markedUnreadToast: 'Marked as unread',
+        archivedToast: 'Chat archived',
+        unarchivedToast: 'Chat unarchived',
+        favoritedToast: 'Added to Favorites',
+        unfavoritedToast: 'Removed from Favorites',
+        clearedConvToast: 'Chat history cleared',
+        deletedConvToast: 'Chat deleted',
+        deletedGroupToast: 'Group and group chat deleted',
+        blockedPeerToast: 'User blocked',
+        unblockedPeerToast: 'User unblocked',
+        leftGroupToast: 'Left the group',
+        clearConvConfirmTitle: 'Clear chat',
+        clearConvConfirmBody: 'All messages in this chat will be cleared for you. Do you want to continue?',
+        deleteConvConfirmTitle: 'Delete chat',
+        deleteConvConfirmBody: 'This chat and its message history will be removed from your chat list. Do you want to continue?',
+        blockPeerConfirmTitle: 'Block user',
+        blockPeerConfirmBody: 'Blocked users will no longer be able to send you direct messages. Block this user?',
+        leaveGroupConfirmTitle: 'Exit group',
+        leaveGroupConfirmBody: 'Are you sure you want to leave this study group and its group chat?',
+        deleteGroupConfirmTitle: 'Delete group',
+        deleteGroupConfirmBody: 'This group, its chat, memberships, and shared group data will be permanently deleted. This action cannot be undone.',
+        moreFiltersTitle: 'More lists & filters',
+        addToListAction: 'Add to list',
+        newListAction: 'New list',
+        newListModalTitle: 'Create new list',
+        listNameLabel: 'List name',
+        listNamePlaceholder: 'e.g. Work, Family, Study...',
+        listNameHint: 'Any list you create becomes a filter at the top of your Chats tab.',
+        selectChatsForListLabel: 'Included chats',
+        selectedChatsSuffix: 'selected',
+        createListSubmit: 'Create list',
+        deleteListAction: 'Delete list',
+        deleteListConfirmTitle: 'Delete list',
+        deleteListConfirmBody: (name: string) => `Delete the “${name}” list? Your chats will not be deleted.`,
+        listCreatedToast: (name: string) => `Created list “${name}”`,
+        listDeletedToast: 'List deleted',
+        addedToListToast: (name: string) => `Added to “${name}”`,
+        removedFromListToast: (name: string) => `Removed from “${name}”`,
         starredFilterLabel: 'Starred messages',
         showAllMessages: 'Show all',
         messageMenuTitle: 'Message options',
@@ -3239,6 +3964,9 @@ function closeAllChatPopovers() {
   expandedReactionsFor.value = null
   openMessageMenuFor.value = null
   openConvMenuId.value = null
+  headerConvMenuOpen.value = false
+  filterOverflowOpen.value = false
+  listSubmenuForConvId.value = null
   seenByMessageId.value = null
   composerEmojiOpen.value = false
   mentionPickerOpen.value = false
@@ -3260,11 +3988,17 @@ function onDocumentKeyDown(event: KeyboardEvent) {
     newDmModalOpen.value = false
     return
   }
+  if (newCustomListModalOpen.value) {
+    newCustomListModalOpen.value = false
+    return
+  }
   const hadOpenOverlay =
     openReactionMenuFor.value !== null ||
     expandedReactionsFor.value !== null ||
     openMessageMenuFor.value !== null ||
     openConvMenuId.value !== null ||
+    headerConvMenuOpen.value ||
+    filterOverflowOpen.value ||
     seenByMessageId.value !== null ||
     composerEmojiOpen.value ||
     mentionPickerOpen.value ||
@@ -3292,9 +4026,117 @@ function toggleConvMenu(convId: string) {
   }
 }
 
-async function runConvAction(action: 'pin' | 'mute' | 'read', conv: ChatConversation) {
+function toggleHeaderConvMenu() {
+  const closing = headerConvMenuOpen.value
+  closeAllChatPopovers()
+  if (!closing) {
+    headerConvMenuOpen.value = true
+  }
+}
+
+function toggleFilterOverflowMenu() {
+  const closing = filterOverflowOpen.value
+  closeAllChatPopovers()
+  if (!closing) {
+    filterOverflowOpen.value = true
+  }
+}
+
+function selectOverflowFilter(flt: ChatConversationFilter) {
+  filterOverflowOpen.value = false
+  changeFilter(flt)
+}
+
+async function openNewCustomListModal(preselectedConvId?: string) {
+  closeAllChatPopovers()
+  newCustomListName.value = ''
+  newCustomListSelectedIds.value = preselectedConvId ? [preselectedConvId] : []
+  newCustomListModalOpen.value = true
+  await nextTick()
+  newCustomListInputEl.value?.focus()
+}
+
+function toggleNewListConversationSelection(convId: string) {
+  if (newCustomListSelectedIds.value.includes(convId)) {
+    newCustomListSelectedIds.value = newCustomListSelectedIds.value.filter((id) => id !== convId)
+  } else {
+    newCustomListSelectedIds.value = [...newCustomListSelectedIds.value, convId]
+  }
+}
+
+async function submitCreateCustomList() {
+  const name = newCustomListName.value.trim()
+  if (!name || chatStore.busy) return
+  const res = await chatStore.createCustomList(name, newCustomListSelectedIds.value)
+  if (res.success && res.list) {
+    newCustomListModalOpen.value = false
+    ui.addToast(uiCopy.value.listCreatedToast(res.list.name), 'success')
+    changeFilter(`list:${res.list.id}`)
+  } else {
+    showErrorToast(res.code)
+  }
+}
+
+async function handleDeleteCustomList(list: ChatCustomList) {
+  filterOverflowOpen.value = false
+  const ok = await ui.showConfirm(
+    uiCopy.value.deleteListConfirmTitle,
+    uiCopy.value.deleteListConfirmBody(list.name),
+    uiCopy.value.deleteListAction,
+    t('common.cancel'),
+  )
+  if (!ok) return
+  const res = await chatStore.deleteCustomList(list.id)
+  if (res.success) {
+    ui.addToast(uiCopy.value.listDeletedToast, 'info')
+  } else {
+    showErrorToast(res.code)
+  }
+}
+
+async function handleToggleConvInCustomList(list: ChatCustomList, conv: ChatConversation) {
+  const res = await chatStore.toggleConversationInList(list.id, conv.id)
+  if (res.success) {
+    ui.addToast(
+      res.added ? uiCopy.value.addedToListToast(list.name) : uiCopy.value.removedFromListToast(list.name),
+      'info',
+    )
+  } else {
+    showErrorToast(res.code)
+  }
+}
+
+type ConversationMenuAction =
+  | 'archive'
+  | 'mute'
+  | 'pin'
+  | 'read'
+  | 'unread'
+  | 'favorite'
+  | 'group-info'
+  | 'block'
+  | 'clear'
+  | 'delete'
+  | 'delete-group'
+  | 'leave-group'
+
+function isConversationGroupOwner(conv: ChatConversation): boolean {
+  if (conv.kind !== 'team' || !conv.team_id) return false
+  return teamsStore.teams.some((team) => team.id === conv.team_id && team.my_role === 'owner')
+}
+
+async function runConvAction(action: ConversationMenuAction, conv: ChatConversation) {
   openConvMenuId.value = null
-  if (action === 'pin') {
+  headerConvMenuOpen.value = false
+  if (action === 'archive') {
+    const nextArchived = !conv.archived
+    const res = await chatStore.updateConversationState(conv.id, { archived: nextArchived })
+    if (res.success) {
+      ui.addToast(nextArchived ? uiCopy.value.archivedToast : uiCopy.value.unarchivedToast, 'info')
+    } else {
+      showErrorToast(res.code)
+    }
+  } else if (action === 'pin') {
     await toggleSpecificConversationPin(conv)
   } else if (action === 'mute') {
     const res = await chatStore.updateConversationState(conv.id, { muted: !conv.muted })
@@ -3302,6 +4144,120 @@ async function runConvAction(action: 'pin' | 'mute' | 'read', conv: ChatConversa
   } else if (action === 'read') {
     await chatStore.markRead(conv.id)
     ui.addToast(uiCopy.value.markedReadToast, 'success')
+  } else if (action === 'unread') {
+    const res = await chatStore.updateConversationState(conv.id, { markedUnread: true })
+    if (res.success) {
+      if (chatStore.selectedConversationId === conv.id) {
+        chatStore.selectedConversationId = null
+      }
+      ui.addToast(uiCopy.value.markedUnreadToast, 'info')
+    } else {
+      showErrorToast(res.code)
+    }
+  } else if (action === 'favorite') {
+    const nextFav = !conv.favorited
+    const res = await chatStore.updateConversationState(conv.id, { favorited: nextFav })
+    if (res.success) {
+      ui.addToast(nextFav ? uiCopy.value.favoritedToast : uiCopy.value.unfavoritedToast, 'success')
+    } else {
+      showErrorToast(res.code)
+    }
+  } else if (action === 'group-info') {
+    if (conv.team_id) {
+      activeMainTab.value = 'communities'
+      await selectCommunity(conv.team_id)
+    }
+  } else if (action === 'block') {
+    if (conv.kind !== 'dm' || !conv.peer_user_id) return
+    if (conv.is_peer_blocked) {
+      const res = await profileStore.unblockUser(conv.peer_user_id)
+      if (res.success) {
+        await chatStore.loadConversations(conversationSearchInput.value, chatStore.filter)
+        ui.addToast(uiCopy.value.unblockedPeerToast, 'info')
+      } else {
+        showErrorToast(res.code)
+      }
+    } else {
+      const ok = await ui.showConfirm(
+        uiCopy.value.blockPeerConfirmTitle,
+        uiCopy.value.blockPeerConfirmBody,
+        uiCopy.value.blockPeerAction,
+        t('common.cancel'),
+      )
+      if (!ok) return
+      const res = await profileStore.blockUser(conv.peer_user_id)
+      if (res.success) {
+        await chatStore.loadConversations(conversationSearchInput.value, chatStore.filter)
+        ui.addToast(uiCopy.value.blockedPeerToast, 'info')
+      } else {
+        showErrorToast(res.code)
+      }
+    }
+  } else if (action === 'clear') {
+    const ok = await ui.showConfirm(
+      uiCopy.value.clearConvConfirmTitle,
+      uiCopy.value.clearConvConfirmBody,
+      uiCopy.value.clearConvAction,
+      t('common.cancel'),
+    )
+    if (!ok) return
+    const res = await chatStore.clearConversation(conv.id)
+    if (res.success) {
+      ui.addToast(uiCopy.value.clearedConvToast, 'info')
+    } else {
+      showErrorToast(res.code)
+    }
+  } else if (action === 'delete') {
+    const ok = await ui.showConfirm(
+      uiCopy.value.deleteConvConfirmTitle,
+      uiCopy.value.deleteConvConfirmBody,
+      uiCopy.value.deleteConvAction,
+      t('common.cancel'),
+    )
+    if (!ok) return
+    const res = await chatStore.deleteConversation(conv.id)
+    if (res.success) {
+      ui.addToast(uiCopy.value.deletedConvToast, 'info')
+    } else {
+      showErrorToast(res.code)
+    }
+  } else if (action === 'delete-group') {
+    if (conv.kind !== 'team' || !conv.team_id || !isConversationGroupOwner(conv)) return
+    const ok = await ui.showConfirm(
+      uiCopy.value.deleteGroupConfirmTitle,
+      uiCopy.value.deleteGroupConfirmBody,
+      uiCopy.value.deleteGroupAction,
+      t('common.cancel'),
+    )
+    if (!ok) return
+    const deleteRes = await teamsStore.deleteGroup(conv.team_id)
+    if (deleteRes.success) {
+      if (chatStore.selectedConversationId === conv.id) {
+        chatStore.selectedConversationId = null
+        chatStore.messages = []
+      }
+      await chatStore.loadConversations(conversationSearchInput.value, chatStore.filter)
+      ui.addToast(uiCopy.value.deletedGroupToast, 'info')
+    } else {
+      showErrorToast(deleteRes.code)
+    }
+  } else if (action === 'leave-group') {
+    if (conv.kind !== 'team' || !conv.team_id) return
+    const ok = await ui.showConfirm(
+      uiCopy.value.leaveGroupConfirmTitle,
+      uiCopy.value.leaveGroupConfirmBody,
+      uiCopy.value.leaveGroupAction,
+      t('common.cancel'),
+    )
+    if (!ok) return
+    const leaveRes = await teamsStore.leaveGroup(conv.team_id)
+    if (leaveRes.success) {
+      await chatStore.deleteConversation(conv.id)
+      await chatStore.loadConversations(conversationSearchInput.value, chatStore.filter)
+      ui.addToast(uiCopy.value.leftGroupToast, 'info')
+    } else {
+      showErrorToast(leaveRes.code)
+    }
   }
 }
 
@@ -3518,16 +4474,20 @@ async function handleSendMessage() {
   const text = composerText.value.trim()
   if (!conv || !text || chatStore.sending) return
   closeAllChatPopovers()
+  const prevText = composerText.value
+  const prevReply = replyTarget.value
+  composerText.value = ''
+  replyTarget.value = null
   const res = await chatStore.sendMessage({
     conversationId: conv.id,
     body: text,
-    replyToId: replyTarget.value?.id || null,
+    replyToId: prevReply?.id || null,
   })
   if (res.success) {
-    composerText.value = ''
-    replyTarget.value = null
     await scrollToBottom()
   } else {
+    composerText.value = prevText
+    replyTarget.value = prevReply
     showErrorToast(res.code)
   }
 }
@@ -3726,14 +4686,25 @@ watch(
   { immediate: true },
 )
 
+function onRealtimeMessage(event: Event) {
+  const detail = (event as CustomEvent<{ conversationId?: string }>).detail
+  if (!detail?.conversationId || detail.conversationId === chatStore.selectedConversationId) {
+    void scrollToBottom()
+  }
+}
+
 onMounted(async () => {
   loadStarredMessages()
   if (typeof document !== 'undefined') {
     document.addEventListener('pointerdown', onDocumentPointerDown)
     document.addEventListener('keydown', onDocumentKeyDown)
   }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('chat-realtime-message', onRealtimeMessage)
+  }
   await Promise.all([
     chatStore.loadConversations(),
+    chatStore.loadCustomLists?.() || Promise.resolve(),
     socialStore.load(),
     teamsStore.loadTeams?.() || Promise.resolve(),
     teamsStore.loadDiscoverGroups?.() || Promise.resolve(),
@@ -3747,6 +4718,9 @@ onBeforeUnmount(() => {
   if (typeof document !== 'undefined') {
     document.removeEventListener('pointerdown', onDocumentPointerDown)
     document.removeEventListener('keydown', onDocumentKeyDown)
+  }
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('chat-realtime-message', onRealtimeMessage)
   }
   if (convSearchTimer) clearTimeout(convSearchTimer)
   if (highlightTimer) clearTimeout(highlightTimer)

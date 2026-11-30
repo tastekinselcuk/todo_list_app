@@ -5,7 +5,16 @@
       <section ref="sectionRef" class="account-card profile-card">
         <header class="account-card-header flex-wrap">
           <div class="flex min-w-0 items-center gap-3">
-            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-xs font-semibold text-primary">{{ initials }}</span>
+            <button
+              type="button"
+              class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl text-xs font-semibold ring-1 ring-border/50 transition-transform"
+              :class="[avatarUrl ? 'bg-muted cursor-zoom-in hover:scale-105' : avatarClasses[tone]]"
+              :title="avatarUrl ? 'Fotoğrafı büyüt' : undefined"
+              @click="previewMyPhoto"
+            >
+              <img v-if="avatarUrl" :src="avatarUrl" :alt="displayName || accountName(auth.user)" class="h-full w-full object-cover" />
+              <template v-else>{{ initials }}</template>
+            </button>
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <h2 id="account-heading" class="truncate text-sm font-semibold text-foreground">{{ displayName.trim() || accountName(auth.user) }}</h2>
@@ -16,6 +25,97 @@
           </div>
           <span class="text-[11px] text-muted-foreground">{{ t('account.scope') }}</span>
         </header>
+
+        <!-- Profile Photo & Avatar Tone Row -->
+        <div class="border-b border-border/40 px-4 py-3.5">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div class="flex items-center gap-3">
+              <button
+                type="button"
+                data-preview-profile-photo
+                class="group relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full text-sm font-semibold ring-2 ring-border/60 shadow-2xs transition-transform"
+                :class="[avatarUrl ? 'bg-muted cursor-zoom-in hover:scale-105' : avatarClasses[tone]]"
+                :title="avatarUrl ? 'Profil fotoğrafını büyüt' : undefined"
+                @click="previewMyPhoto"
+              >
+                <img v-if="avatarUrl" :src="avatarUrl" :alt="displayName || accountName(auth.user)" class="h-full w-full object-cover" />
+                <template v-else>{{ initials }}</template>
+              </button>
+              <div class="space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-xs font-medium text-foreground">{{ t('account.avatarPhoto') }}</span>
+                  <div class="flex items-center gap-1" :aria-label="t('account.avatarColor')">
+                    <button
+                      v-for="tOpt in avatarTones"
+                      :key="tOpt"
+                      type="button"
+                      class="h-4 w-4 rounded-full border transition-transform"
+                      :class="[
+                        avatarClasses[tOpt],
+                        tone === tOpt ? 'scale-110 ring-2 ring-primary/60' : 'border-border/60 opacity-75 hover:opacity-100',
+                      ]"
+                      :title="t('account.tones.' + tOpt)"
+                      :aria-label="t('account.tones.' + tOpt)"
+                      :disabled="auth.accountBusy"
+                      @click="tone = tOpt"
+                    />
+                  </div>
+                </div>
+                <p class="text-[11px] text-muted-foreground">{{ t('account.photoHint') }}</p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <label
+                data-upload-profile-photo
+                class="account-secondary cursor-pointer"
+                :class="{ 'opacity-45 pointer-events-none': auth.accountBusy || avatarBusy }"
+              >
+                <Loader2 v-if="avatarBusy" class="h-3.5 w-3.5 animate-spin" />
+                <Camera v-else class="h-3.5 w-3.5 text-muted-foreground" />
+                <span>{{ t('account.uploadPhoto') }}</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  class="sr-only"
+                  :disabled="auth.accountBusy || avatarBusy"
+                  @change="handleAvatarFile"
+                />
+              </label>
+
+              <button
+                v-if="avatarUrl"
+                type="button"
+                data-edit-profile-photo
+                class="account-secondary text-foreground"
+                :disabled="auth.accountBusy || avatarBusy"
+                @click="openCropForExisting"
+              >
+                <Crop class="h-3.5 w-3.5 text-muted-foreground" />
+                <span>Kadrajla</span>
+              </button>
+
+              <button
+                v-if="avatarUrl"
+                type="button"
+                data-remove-profile-photo
+                class="account-secondary text-muted-foreground hover:!text-destructive"
+                :disabled="auth.accountBusy || avatarBusy"
+                @click="removeAvatarPhoto"
+              >
+                <X class="h-3.5 w-3.5" />
+                <span>{{ t('account.removePhoto') }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <AvatarCropDialog
+          :open="cropModalOpen"
+          :image-src="cropSourceUrl"
+          @apply="handleCropApply"
+          @cancel="closeCropModal"
+        />
 
         <div class="grid grid-cols-1 items-start gap-5 p-4 sm:grid-cols-2">
           <!-- Display name column -->
@@ -130,20 +230,29 @@
 <script setup lang="ts">
 import MfaSettings from './MfaSettings.vue'
 import SocialIdentitySettings from './SocialIdentitySettings.vue'
+import AvatarCropDialog from './ui/AvatarCropDialog.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { BadgeCheck, Check, Copy, KeyRound, Loader2, LogOut, Mail, ShieldCheck } from 'lucide-vue-next'
+import { BadgeCheck, Camera, Check, Copy, Crop, KeyRound, Loader2, LogOut, Mail, ShieldCheck, X } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useProfileStore } from '@/stores/profile'
 import { useUIStore } from '@/stores/ui'
-import { accountInitials, accountName, validAvatarTone } from '@/lib/accountProfile'
+import { accountInitials, accountName, avatarClasses, avatarTones, isValidAvatarUrl, openProfilePhotoPreview, validAvatarTone, validAvatarUrl } from '@/lib/accountProfile'
+import { removeOwnedProfileAvatar, removeUploadedProfileAvatar, uploadProfileAvatar } from '@/lib/profileAvatars'
 const props = withDefaults(defineProps<{ focusRequest?: number; section?: 'profile' | 'security' | 'all' }>(), { focusRequest: 0, section: 'all' })
 const emit = defineEmits<{ logout: [scope: 'local' | 'global'] }>()
 const auth = useAuthStore(), profileStore = useProfileStore(), ui = useUIStore(), { t, locale } = useI18n()
 const sectionRef = ref<HTMLElement>(), nameInput = ref<HTMLInputElement>()
 const displayName = ref(accountName(auth.user)), tone = ref(validAvatarTone(auth.user?.avatarTone))
+const avatarUrl = ref(validAvatarUrl(profileStore.profile?.avatar_url || auth.user?.avatarUrl))
+const avatarBusy = ref(false)
+const profileWriteInFlight = ref(false)
+const cropModalOpen = ref(false)
+const cropSourceUrl = ref('')
 const initials = computed(() => accountInitials(displayName.value || accountName(auth.user)))
-const profileChanged = computed(() => displayName.value.trim() !== accountName(auth.user))
+const savedAvatarUrl = computed(() => validAvatarUrl(profileStore.profile?.avatar_url || auth.user?.avatarUrl))
+const avatarChanged = computed(() => avatarUrl.value !== savedAvatarUrl.value || tone.value !== validAvatarTone(auth.user?.avatarTone))
+const profileChanged = computed(() => displayName.value.trim() !== accountName(auth.user) || avatarChanged.value)
 const editor = ref<'email' | 'password' | null>(null), pending = ref('')
 const email = ref(''), emailPassword = ref('')
 const emailChanged = computed(() => email.value.trim().toLowerCase() !== auth.user?.email.toLowerCase() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim()))
@@ -163,18 +272,136 @@ function toggleEditor(value: 'email' | 'password') {
   feedback[value] = undefined
 }
 function message(key: string, result: { success: boolean; message?: string }, successKey: string) {
-  const codes = ['CURRENT_PASSWORD_REQUIRED', 'CURRENT_PASSWORD_INCORRECT', 'INVALID_NAME', 'INVALID_EMAIL', 'PASSWORD_TOO_SHORT', 'PASSWORD_UNCHANGED', 'SESSION_CHANGED', 'PASSWORD_POLICY', 'EMAIL_TAKEN', 'RATE_LIMIT', 'REAUTHENTICATION_REQUIRED', 'INVALID_CODE']
+  const codes = ['CURRENT_PASSWORD_REQUIRED', 'CURRENT_PASSWORD_INCORRECT', 'INVALID_NAME', 'INVALID_AVATAR_URL', 'INVALID_EMAIL', 'PASSWORD_TOO_SHORT', 'PASSWORD_UNCHANGED', 'SESSION_CHANGED', 'PASSWORD_POLICY', 'EMAIL_TAKEN', 'RATE_LIMIT', 'REAUTHENTICATION_REQUIRED', 'INVALID_CODE']
   const errorKey = codes.includes(result.message || '') ? result.message : 'SAVE_FAILED'
   feedback[key] = { error: !result.success, text: t(result.success ? successKey : 'account.errors.' + errorKey) }
 }
 async function saveProfile() {
   if (!profileChanged.value || !displayName.value.trim() || auth.accountBusy) return
+  if (!isValidAvatarUrl(avatarUrl.value)) {
+    message('profile', { success: false, message: 'INVALID_AVATAR_URL' }, 'account.profileSaved')
+    return
+  }
+  const previousAvatarUrl = savedAvatarUrl.value
+  const requestedAvatarUrl = avatarUrl.value
+  let persistentAvatarUrl = requestedAvatarUrl
+  let uploadedPath = ''
   pending.value = 'profile'
+  profileWriteInFlight.value = true
   try {
+    if (requestedAvatarUrl.startsWith('data:image/')) {
+      const uploaded = await uploadProfileAvatar(requestedAvatarUrl, auth.user!.id)
+      persistentAvatarUrl = uploaded.url
+      uploadedPath = uploaded.path
+    }
     const result = await auth.updateProfile(displayName.value, tone.value)
-    if (result.success) void profileStore.syncProfileMetadata(displayName.value, tone.value)
+    if (!result.success) {
+      if (uploadedPath) await removeUploadedProfileAvatar(uploadedPath)
+      avatarUrl.value = previousAvatarUrl
+      message('profile', result, 'account.profileSaved')
+      return
+    }
+    const profileResult = await profileStore.syncProfileMetadata(displayName.value, tone.value, undefined, persistentAvatarUrl)
+    if (!profileResult.success) {
+      if (uploadedPath) await removeUploadedProfileAvatar(uploadedPath)
+      avatarUrl.value = previousAvatarUrl
+      message('profile', { success: false, message: profileResult.code }, 'account.profileSaved')
+      return
+    }
+    avatarUrl.value = persistentAvatarUrl
+    if (previousAvatarUrl && previousAvatarUrl !== persistentAvatarUrl) {
+      void removeOwnedProfileAvatar(previousAvatarUrl, auth.user!.id)
+    }
     message('profile', result, 'account.profileSaved')
-  } finally { pending.value = '' }
+  } catch (error) {
+    if (uploadedPath) await removeUploadedProfileAvatar(uploadedPath)
+    avatarUrl.value = previousAvatarUrl
+    message('profile', { success: false, message: (error as Error).message }, 'account.profileSaved')
+  } finally {
+    profileWriteInFlight.value = false
+    pending.value = ''
+  }
+}
+function closeCropModal() {
+  if (cropSourceUrl.value.startsWith('blob:')) {
+    URL.revokeObjectURL(cropSourceUrl.value)
+  }
+  cropSourceUrl.value = ''
+  cropModalOpen.value = false
+}
+async function handleAvatarFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || avatarBusy.value || auth.accountBusy) return
+  if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type) || !file.size || file.size > 5 * 1024 * 1024) {
+    message('profile', { success: false, message: 'INVALID_AVATAR_URL' }, 'account.profileSaved')
+    return
+  }
+  feedback.profile = undefined
+  closeCropModal()
+  cropSourceUrl.value = URL.createObjectURL(file)
+  cropModalOpen.value = true
+}
+function openCropForExisting() {
+  if (!avatarUrl.value || auth.accountBusy || avatarBusy.value) return
+  closeCropModal()
+  cropSourceUrl.value = avatarUrl.value
+  cropModalOpen.value = true
+}
+async function handleCropApply(croppedDataUrl: string) {
+  closeCropModal()
+  avatarBusy.value = true
+  try {
+    avatarUrl.value = croppedDataUrl
+    if (!displayName.value.trim()) displayName.value = accountName(auth.user)
+    if (displayName.value.trim()) await saveProfile()
+  } finally {
+    avatarBusy.value = false
+  }
+}
+function previewMyPhoto() {
+  if (!avatarUrl.value) return
+  openProfilePhotoPreview({
+    url: avatarUrl.value,
+    name: displayName.value.trim() || accountName(auth.user),
+    subtitle: profileStore.profile?.username ? `@${profileStore.profile.username}` : auth.user?.email,
+  })
+}
+async function removeAvatarPhoto() {
+  if (!avatarUrl.value || auth.accountBusy || avatarBusy.value) return
+  avatarUrl.value = ''
+  if (!displayName.value.trim()) displayName.value = accountName(auth.user)
+  if (displayName.value.trim()) await saveProfile()
+}
+async function migrateLegacyAvatar() {
+  const uid = auth.user?.id
+  const legacyUrl = savedAvatarUrl.value
+  if (!uid || !legacyUrl.startsWith('data:image/') || avatarBusy.value || profileWriteInFlight.value) return
+  avatarBusy.value = true
+  profileWriteInFlight.value = true
+  let uploadedPath = ''
+  try {
+    const uploaded = await uploadProfileAvatar(legacyUrl, uid)
+    uploadedPath = uploaded.path
+    const result = await profileStore.syncProfileMetadata(
+      profileStore.profile?.display_name || displayName.value || accountName(auth.user),
+      profileStore.profile?.avatar_tone || tone.value,
+      undefined,
+      uploaded.url,
+    )
+    if (!result.success) {
+      await removeUploadedProfileAvatar(uploaded.path)
+      return
+    }
+    avatarUrl.value = uploaded.url
+  } catch {
+    if (uploadedPath) await removeUploadedProfileAvatar(uploadedPath)
+    avatarUrl.value = legacyUrl
+  } finally {
+    profileWriteInFlight.value = false
+    avatarBusy.value = false
+  }
 }
 async function saveEmail() {
   if (!emailChanged.value || !emailPassword.value || auth.accountBusy) return
@@ -219,9 +446,15 @@ async function focusAccount() {
   })
 }
 watch(() => props.focusRequest, focusAccount)
-watch(() => auth.user?.id, () => { clearPasswords(); editor.value = null; displayName.value = accountName(auth.user); tone.value = validAvatarTone(auth.user?.avatarTone) })
-onMounted(focusAccount)
-onBeforeUnmount(() => { disposed = true; clearPasswords(); cancelAnimationFrame(focusFrame); clearTimeout(copyTimer) })
+watch(() => savedAvatarUrl.value, (nextUrl) => { if (!profileWriteInFlight.value && !avatarBusy.value) avatarUrl.value = nextUrl })
+watch(() => auth.user?.id, () => { clearPasswords(); editor.value = null; displayName.value = accountName(auth.user); tone.value = validAvatarTone(auth.user?.avatarTone); avatarUrl.value = savedAvatarUrl.value })
+onMounted(async () => {
+  focusAccount()
+  await profileStore.load(true)
+  if (!profileWriteInFlight.value && !avatarBusy.value) avatarUrl.value = savedAvatarUrl.value
+  await migrateLegacyAvatar()
+})
+onBeforeUnmount(() => { disposed = true; closeCropModal(); clearPasswords(); cancelAnimationFrame(focusFrame); clearTimeout(copyTimer) })
 </script>
 
 <style scoped>

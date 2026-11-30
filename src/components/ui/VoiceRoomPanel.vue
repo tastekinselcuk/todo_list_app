@@ -39,11 +39,6 @@
                 >
                   {{ voiceRooms.activeRoom.categoryLabel }}
                 </span>
-                <span
-                  class="inline-flex items-center rounded-full bg-muted/70 px-2.5 py-0.5 text-[10px] font-semibold text-muted-foreground"
-                >
-                  Rolün: {{ roleDisplayLabel(voiceRooms.myRole) }}
-                </span>
               </div>
 
               <h2 class="truncate text-lg font-bold tracking-tight text-foreground sm:text-xl">
@@ -142,12 +137,7 @@
 
         <!-- MAIN SCROLLABLE BODY -->
         <div class="flex-1 overflow-y-auto px-5 py-4 sm:px-7 sm:py-5 space-y-5">
-          <div v-if="voiceRooms.myRole === 'host' || voiceRooms.needsAudioGesture || voiceRooms.error" class="flex flex-wrap items-end justify-between gap-2">
-            <label v-if="voiceRooms.myRole === 'host'" class="flex min-w-0 max-w-full items-center gap-2 rounded-xl border border-border/60 px-2.5 py-1.5 text-xs text-muted-foreground">
-              <span class="shrink-0">Oda Kodu</span>
-              <input ref="roomCodeInput" readonly :value="voiceRooms.activeRoom.code" class="w-44 min-w-0 bg-transparent font-mono text-[11px] text-foreground sm:w-64" />
-              <button type="button" aria-label="Oda kodunu kopyala" class="rounded-lg p-1 hover:bg-muted" @click="copyCode"><Copy class="h-3.5 w-3.5" /></button>
-            </label>
+          <div v-if="voiceRooms.needsAudioGesture || voiceRooms.error" class="flex flex-wrap items-center justify-between gap-2">
             <button v-if="voiceRooms.needsAudioGesture" type="button" class="rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary" @click="voiceRooms.enableAudio()">Sesi Başlat</button>
             <p v-if="voiceRooms.error" role="alert" class="w-full text-xs text-destructive">{{ voiceRooms.error }}</p>
           </div>
@@ -178,7 +168,7 @@
                 <!-- Avatar Circle with Speaking Ring & Role/Mic Badges -->
                 <div class="relative">
                   <div
-                    class="relative h-16 w-16 sm:h-[72px] sm:w-[72px] rounded-full p-0.5 transition-all duration-200 group-hover:scale-103"
+                    class="relative flex h-16 w-16 sm:h-[72px] sm:w-[72px] items-center justify-center rounded-full bg-primary/10 text-sm sm:text-base font-bold text-primary p-0.5 transition-all duration-200 group-hover:scale-103 overflow-hidden"
                     :class="
                       speaker.isSpeaking && !speaker.isMuted
                         ? 'ring-3 ring-violet-500/80 shadow-[0_0_20px_rgba(139,92,246,0.45)]'
@@ -188,10 +178,12 @@
                     "
                   >
                     <img
+                      v-if="speaker.avatarUrl"
                       :src="speaker.avatarUrl"
                       :alt="speaker.name"
                       class="h-full w-full rounded-full object-cover"
                     />
+                    <span v-else>{{ accountInitials(speaker.name) }}</span>
                   </div>
 
                   <!-- Bottom-Right Primary Status Badge -->
@@ -282,11 +274,21 @@
             >
               <div class="flex flex-wrap items-center justify-between gap-3">
                 <div class="flex items-center gap-3 min-w-0">
-                  <img
-                    :src="voiceRooms.selectedParticipant.avatarUrl"
-                    :alt="voiceRooms.selectedParticipant.name"
-                    class="h-11 w-11 shrink-0 rounded-full object-cover ring-2 ring-border"
-                  />
+                  <button
+                    type="button"
+                    class="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-bold text-primary ring-2 ring-border transition-transform"
+                    :class="voiceRooms.selectedParticipant.avatarUrl ? 'hover:scale-105 cursor-zoom-in' : 'cursor-default'"
+                    :title="voiceRooms.selectedParticipant.avatarUrl ? 'Profil fotoğrafını büyüt' : ''"
+                    @click="voiceRooms.selectedParticipant.avatarUrl && openProfilePhotoPreview({ url: voiceRooms.selectedParticipant.avatarUrl, name: voiceRooms.selectedParticipant.name, subtitle: roleDisplayLabel(voiceRooms.selectedParticipant.role) })"
+                  >
+                    <img
+                      v-if="voiceRooms.selectedParticipant.avatarUrl"
+                      :src="voiceRooms.selectedParticipant.avatarUrl"
+                      :alt="voiceRooms.selectedParticipant.name"
+                      class="h-full w-full object-cover"
+                    />
+                    <span v-else>{{ accountInitials(voiceRooms.selectedParticipant.name) }}</span>
+                  </button>
                   <div class="min-w-0">
                     <div class="flex flex-wrap items-center gap-1.5">
                       <span class="text-xs sm:text-sm font-bold text-foreground">
@@ -426,7 +428,7 @@
               >
                 <div class="relative">
                   <div
-                    class="h-13 w-13 sm:h-14 sm:w-14 rounded-full p-0.5 transition-transform duration-150 group-hover:scale-105"
+                    class="flex h-13 w-13 sm:h-14 sm:w-14 items-center justify-center rounded-full bg-muted/80 text-xs sm:text-sm font-bold text-foreground p-0.5 transition-transform duration-150 group-hover:scale-105 overflow-hidden"
                     :class="
                       listener.handRaised
                         ? 'ring-2 ring-violet-500'
@@ -436,10 +438,12 @@
                     "
                   >
                     <img
+                      v-if="listener.avatarUrl"
                       :src="listener.avatarUrl"
                       :alt="listener.name"
                       class="h-full w-full rounded-full object-cover"
                     />
+                    <span v-else>{{ accountInitials(listener.name) }}</span>
                   </div>
 
                   <!-- Raised Hand Badge (Top Right of Listener Avatar) -->
@@ -508,7 +512,10 @@
                 class="flex flex-wrap items-center justify-between gap-2 text-xs"
               >
                 <div class="flex items-center gap-2">
-                  <img :src="reqUser.avatarUrl" :alt="reqUser.name" class="h-7 w-7 rounded-full object-cover" />
+                  <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[10px] font-bold text-primary overflow-hidden">
+                    <img v-if="reqUser.avatarUrl" :src="reqUser.avatarUrl" :alt="reqUser.name" class="h-full w-full object-cover" />
+                    <span v-else>{{ accountInitials(reqUser.name) }}</span>
+                  </div>
                   <span class="font-semibold text-foreground">{{ reqUser.name }}</span>
                   <span class="text-[11px] text-muted-foreground">söz almak istiyor</span>
                 </div>
@@ -586,13 +593,14 @@
             </div>
           </Transition>
 
-          <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
+          <div class="grid grid-cols-2 gap-2.5 sm:gap-3" :class="voiceRooms.myRole === 'host' ? 'sm:grid-cols-5' : 'sm:grid-cols-4'">
             <!-- 1. Raise Hand (Listener) OR Step Down to Listener (Speaker) OR Requests (Host) -->
             <button
-              v-if="voiceRooms.isListener && voiceRooms.activeRoom.mode === 'speaker'"
+              v-if="voiceRooms.isListener"
               type="button"
               data-voice-raise-hand
-              class="inline-flex h-11 items-center justify-center gap-2 rounded-2xl border px-4 text-xs sm:text-sm font-semibold transition-all active:scale-98"
+              :disabled="voiceRooms.activeRoom.mode !== 'speaker'"
+              class="inline-flex h-11 items-center justify-center gap-2 rounded-2xl border px-4 text-xs sm:text-sm font-semibold transition-all active:scale-98 disabled:opacity-50"
               :class="
                 voiceRooms.isMyHandRaised
                   ? 'border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
@@ -616,13 +624,13 @@
             </button>
 
             <button
-              v-else-if="voiceRooms.canManageRoomSpeakers && voiceRooms.activeRoom.mode === 'speaker'"
+              v-else
               type="button"
               class="inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-violet-500/25 bg-violet-500/15 px-4 text-xs sm:text-sm font-semibold text-violet-700 dark:text-violet-300 transition-all hover:bg-violet-500/25"
               @click="requestsExpanded = !requestsExpanded"
             >
               <Hand class="h-4 w-4" />
-              <span>Talepler ({{ voiceRooms.handRaiseRequests.length }})</span>
+              <span>{{ voiceRooms.handRaiseRequests.length > 0 ? `Talepler (${voiceRooms.handRaiseRequests.length})` : 'El Kaldır' }}</span>
             </button>
 
             <!-- 2. Microphone Toggle + Audio Output Menu Split Pill -->
@@ -671,7 +679,19 @@
               <span>Küçült</span>
             </button>
 
-            <!-- 4. Leave Room Pill -->
+            <!-- 4. End Room Pill (host only) -->
+            <button
+              v-if="voiceRooms.myRole === 'host'"
+              type="button"
+              data-voice-end
+              class="inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-rose-500/35 bg-card px-3 text-xs font-semibold text-rose-600 dark:text-rose-400 transition-all hover:bg-rose-500/10 active:scale-98"
+              @click="openEndRoomDialog"
+            >
+              <Power class="h-4 w-4" />
+              <span>Odayı Kapat</span>
+            </button>
+
+            <!-- 5. Leave Room Pill -->
             <button
               type="button"
               data-voice-leave
@@ -699,16 +719,17 @@
       <!-- Active Speaker Avatar with Live Pulse -->
       <button
         type="button"
-        class="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full ring-2 ring-violet-500/70 transition-transform hover:scale-105"
+        class="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary ring-2 ring-violet-500/70 transition-transform hover:scale-105 overflow-hidden"
         title="Odayı Büyüt"
         @click="voiceRooms.expandRoom()"
       >
         <img
-          v-if="voiceRooms.activeSpeaker"
+          v-if="voiceRooms.activeSpeaker?.avatarUrl"
           :src="voiceRooms.activeSpeaker.avatarUrl"
           :alt="voiceRooms.activeSpeaker.name"
           class="h-full w-full rounded-full object-cover"
         />
+        <span v-else-if="voiceRooms.activeSpeaker">{{ accountInitials(voiceRooms.activeSpeaker.name) }}</span>
         <Radio v-else class="h-4.5 w-4.5 text-primary" />
         <span class="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-card bg-emerald-500" />
       </button>
@@ -777,6 +798,17 @@
 
         <!-- Leave Room Quick Button -->
         <button
+          v-if="voiceRooms.myRole === 'host'"
+          type="button"
+          class="inline-flex h-8.5 w-8.5 items-center justify-center rounded-full border border-rose-500/25 bg-card text-rose-600 transition-colors hover:bg-rose-500/10"
+          title="Odayı Herkes İçin Kapat"
+          aria-label="Odayı Herkes İçin Kapat"
+          @click="openEndRoomDialog"
+        >
+          <Power class="h-3.5 w-3.5" />
+        </button>
+
+        <button
           type="button"
           class="inline-flex h-8.5 w-8.5 items-center justify-center rounded-full bg-rose-500/15 text-rose-600 transition-colors hover:bg-rose-500/25"
           title="Odadan Ayrıl"
@@ -787,6 +819,80 @@
         </button>
       </div>
     </aside>
+  </Transition>
+
+  <Transition name="fade-slide">
+    <div
+      v-if="lifecycleDialog"
+      class="fixed inset-0 z-[70] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
+      @click.self="closeLifecycleDialog"
+      @keydown.esc.stop.prevent="closeLifecycleDialog"
+    >
+      <section
+        role="dialog"
+        aria-modal="true"
+        :aria-labelledby="lifecycleDialog === 'end' ? 'voice-end-title' : 'voice-leave-title'"
+        class="w-full max-w-md rounded-[24px] border border-border/70 bg-card p-5 text-foreground shadow-2xl sm:p-6"
+      >
+        <div class="flex items-start gap-3">
+          <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
+            <Power v-if="lifecycleWillEnd" class="h-5 w-5" />
+            <LogOut v-else class="h-5 w-5" />
+          </div>
+          <div class="min-w-0 flex-1">
+            <h3 :id="lifecycleDialog === 'end' ? 'voice-end-title' : 'voice-leave-title'" class="text-base font-bold">
+              {{ lifecycleTitle }}
+            </h3>
+            <p class="mt-1 text-sm leading-5 text-muted-foreground">{{ lifecycleDescription }}</p>
+          </div>
+          <button type="button" class="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Kapat" @click="closeLifecycleDialog">
+            <X class="h-4 w-4" />
+          </button>
+        </div>
+
+        <div v-if="lifecycleDialog === 'leave' && voiceRooms.activeModerators.length" class="mt-5 space-y-2">
+          <p class="text-xs font-semibold text-muted-foreground">Yönetimi devralacak moderatör</p>
+          <button
+            v-for="moderator in voiceRooms.activeModerators"
+            :key="moderator.id"
+            type="button"
+            class="flex w-full items-center gap-3 rounded-2xl border px-3 py-2.5 text-left transition-colors"
+            :class="successorId === moderator.id ? 'border-primary/45 bg-primary/8' : 'border-border/70 hover:bg-muted/60'"
+            @click="successorId = moderator.id"
+          >
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-bold text-primary">
+              <img v-if="moderator.avatarUrl" :src="moderator.avatarUrl" :alt="moderator.name" class="h-full w-full object-cover" />
+              <span v-else>{{ accountInitials(moderator.name) }}</span>
+            </span>
+            <span class="min-w-0 flex-1">
+              <span class="block truncate text-sm font-semibold">{{ moderator.name }}</span>
+              <span class="block text-xs text-muted-foreground">Moderatör</span>
+            </span>
+            <span class="flex h-5 w-5 items-center justify-center rounded-full border" :class="successorId === moderator.id ? 'border-primary bg-primary text-primary-foreground' : 'border-border'">
+              <Check v-if="successorId === moderator.id" class="h-3 w-3" />
+            </span>
+          </button>
+        </div>
+
+        <p v-if="voiceRooms.error" role="alert" class="mt-4 rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive">{{ voiceRooms.error }}</p>
+
+        <div class="mt-6 flex justify-end gap-2">
+          <button type="button" :disabled="voiceRooms.actionPending" class="h-10 rounded-xl bg-muted px-4 text-sm font-semibold text-foreground hover:bg-muted/80 disabled:opacity-60" @click="closeLifecycleDialog">
+            Vazgeç
+          </button>
+          <button
+            type="button"
+            :disabled="voiceRooms.actionPending || (!lifecycleWillEnd && !successorId)"
+            class="inline-flex h-10 items-center gap-2 rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
+            @click="confirmLifecycleAction"
+          >
+            <Power v-if="lifecycleWillEnd" class="h-4 w-4" />
+            <LogOut v-else class="h-4 w-4" />
+            {{ lifecycleConfirmLabel }}
+          </button>
+        </div>
+      </section>
+    </div>
   </Transition>
   </Teleport>
 </template>
@@ -799,7 +905,6 @@ import {
   Check,
   ChevronDown,
   Compass,
-  Copy,
   Crown,
   Globe,
   Hand,
@@ -810,6 +915,7 @@ import {
   MicOff,
   Minus,
   Palette,
+  Power,
   Radio,
   Rocket,
   ShieldCheck,
@@ -823,13 +929,15 @@ import {
 import { useVoiceRoomsStore } from '@/stores/voiceRooms'
 import type { GroupCategory } from '@/stores/teams'
 import { useUIStore } from '@/stores/ui'
+import { accountInitials, openProfilePhotoPreview } from '@/lib/accountProfile'
 
 const voiceRooms = useVoiceRoomsStore()
 const ui = useUIStore()
 
 const requestsExpanded = ref(false)
 const volumePopoverOpen = ref(false)
-const roomCodeInput = ref<HTMLInputElement | null>(null)
+const lifecycleDialog = ref<'leave' | 'end' | null>(null)
+const successorId = ref('')
 const roomWindow = ref<HTMLElement | null>(null)
 watch(roomWindow, (element) => element?.focus({ preventScroll: true }), { flush: 'post' })
 
@@ -841,6 +949,26 @@ const displayedListeners = computed(() => {
 const extraListenersCount = computed(() => {
   return Math.max(0, voiceRooms.totalListenerCount - displayedListeners.value.length)
 })
+
+const lifecycleWillEnd = computed(() => {
+  return lifecycleDialog.value === 'end' || voiceRooms.totalParticipantCount <= 1 || voiceRooms.activeModerators.length === 0
+})
+
+const lifecycleTitle = computed(() => {
+  if (lifecycleDialog.value === 'end') return 'Odayı herkes için kapat?'
+  if (voiceRooms.totalParticipantCount <= 1) return 'Odayı sonlandırıp çık?'
+  if (!voiceRooms.activeModerators.length) return 'Aktif bir moderatör gerekiyor'
+  return 'Yönetimi devredip çık?'
+})
+
+const lifecycleDescription = computed(() => {
+  if (lifecycleDialog.value === 'end') return 'Oturum sonlandırılacak ve odadaki tüm katılımcılar çıkarılacak.'
+  if (voiceRooms.totalParticipantCount <= 1) return 'Odada başka kimse olmadığı için ayrılman bu sesli oturumu kapatacak.'
+  if (!voiceRooms.activeModerators.length) return 'Odanın devam etmesi için önce bir konuşmacıyı moderatör yapmalısın. Dilersen odayı herkes için kapatabilirsin.'
+  return 'Sen ayrıldıktan sonra seçtiğin moderatör oda sahibi olacak ve oturum kesintisiz devam edecek.'
+})
+
+const lifecycleConfirmLabel = computed(() => lifecycleWillEnd.value ? 'Odayı kapat' : 'Devret ve çık')
 
 const canDemoteSelected = computed(() => {
   const target = voiceRooms.selectedParticipant
@@ -880,17 +1008,6 @@ function categoryIcon(cat: GroupCategory) {
   }
 }
 
-async function copyCode() {
-  if (!voiceRooms.activeRoom) return
-  try {
-    await navigator.clipboard.writeText(voiceRooms.activeRoom.code)
-    ui.addToast('Oda kodu kopyalandı.', 'success')
-  } catch {
-    roomCodeInput.value?.focus()
-    roomCodeInput.value?.select()
-  }
-}
-
 function handleToggleHand() {
   return voiceRooms.control({ action: 'hand', raised: !voiceRooms.isMyHandRaised })
 }
@@ -925,11 +1042,44 @@ function handleMoveToListener(id: string) {
   return id === voiceRooms.currentUserId ? handleStepDownToListener() : moderate('demote', id)
 }
 
-function handleLeaveRoom() {
+async function handleLeaveRoom() {
   volumePopoverOpen.value = false
   requestsExpanded.value = false
   voiceRooms.error = ''
-  voiceRooms.leaveRoom()
-  ui.addToast('Sesli odadan ayrıldınız.', 'info')
+  if (voiceRooms.myRole === 'host') {
+    successorId.value = voiceRooms.activeModerators[0]?.id || ''
+    lifecycleDialog.value = 'leave'
+    return
+  }
+  if (await voiceRooms.leaveRoom()) ui.addToast('Sesli odadan ayrıldınız.', 'info')
+}
+
+function openEndRoomDialog() {
+  voiceRooms.error = ''
+  successorId.value = ''
+  lifecycleDialog.value = 'end'
+}
+
+function closeLifecycleDialog() {
+  if (voiceRooms.actionPending) return
+  lifecycleDialog.value = null
+  successorId.value = ''
+  voiceRooms.error = ''
+}
+
+async function confirmLifecycleAction() {
+  const shouldEnd = lifecycleWillEnd.value
+  let completed = false
+  if (shouldEnd) {
+    completed = await voiceRooms.endRoom()
+  } else {
+    const successor = voiceRooms.activeModerators.find((moderator) => moderator.id === successorId.value)
+    if (!successor) return
+    completed = await voiceRooms.leaveRoom(successor.id, successor.sid)
+  }
+  if (!completed) return
+  lifecycleDialog.value = null
+  successorId.value = ''
+  ui.addToast(shouldEnd ? 'Sesli oda kapatıldı.' : 'Yönetim devredildi ve odadan ayrıldınız.', 'info')
 }
 </script>

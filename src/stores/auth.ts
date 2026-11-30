@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { supabase, createReauthenticationClient, authSessionStorage, getLoginProviders, type LoginProvider } from '@/lib/supabase'
 import type { User } from '@supabase/supabase-js'
-import { validAvatarTone, type AvatarTone } from '@/lib/accountProfile'
+import { isValidAvatarUrl, validAvatarTone, validAvatarUrl, type AvatarTone } from '@/lib/accountProfile'
 
 export interface AuthUser {
   id: string
@@ -10,6 +10,7 @@ export interface AuthUser {
   createdAt: string
   displayName: string
   avatarTone: AvatarTone
+  avatarUrl: string
   emailVerified: boolean
   pendingEmail: string
   lastSignInAt: string
@@ -18,7 +19,9 @@ export interface AuthUser {
 function mapUser(value: User): AuthUser {
   return { id: value.id, email: value.email || '', createdAt: value.created_at,
     displayName: String(value.user_metadata?.full_name || value.user_metadata?.name || ''),
-    avatarTone: validAvatarTone(value.user_metadata?.avatar_tone), emailVerified: Boolean(value.email_confirmed_at),
+    avatarTone: validAvatarTone(value.user_metadata?.avatar_tone),
+    avatarUrl: validAvatarUrl(value.user_metadata?.avatar_url || value.user_metadata?.picture),
+    emailVerified: Boolean(value.email_confirmed_at),
     pendingEmail: value.new_email || '', lastSignInAt: value.last_sign_in_at || '' }
 }
 
@@ -243,10 +246,22 @@ export const useAuthStore = defineStore('auth', () => {
       try { await client.auth.signOut({ scope: 'local' }) } catch { /* No persistent session. */ }
     }
   }
-  const updateProfile = (displayName: string, avatarTone: AvatarTone) => updateAccount(async () => {
+  const updateProfile = (displayName: string, avatarTone: AvatarTone, avatarUrl?: string) => updateAccount(async () => {
     if (!displayName.trim() || displayName.trim().length > 80) throw new Error('INVALID_NAME')
-    const { data, error } = await supabase.auth.updateUser({ data: { full_name: displayName.trim(), avatar_tone: validAvatarTone(avatarTone) } })
+    if (avatarUrl !== undefined && !isValidAvatarUrl(avatarUrl)) throw new Error('INVALID_AVATAR_URL')
+    const dataPayload: Record<string, unknown> = {
+      full_name: displayName.trim(),
+      avatar_tone: validAvatarTone(avatarTone),
+    }
+    // Profile photos are stored in public.profiles by the profile store. Keeping
+    // base64 images in Auth metadata would embed them in the JWT and can make
+    // authenticated Edge Function requests exceed gateway header limits.
+    const { data, error } = await supabase.auth.updateUser({ data: dataPayload })
     if (error) throw error
+    if (avatarUrl !== undefined && typeof supabase.auth.refreshSession === 'function') {
+      const refreshed = await supabase.auth.refreshSession()
+      if (!refreshed.error && refreshed.data.user) return refreshed.data.user
+    }
     return data.user
   })
   const updateEmail = (email: string, password: string) => updateAccount(async id => {

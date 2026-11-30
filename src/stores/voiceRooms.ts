@@ -1,8 +1,8 @@
-﻿import { computed, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import type { Participant, RemoteAudioTrack, Room } from 'livekit-client'
 import { supabase } from '@/lib/supabase'
-import { buildPortraitAvatarSvg, getCategoryConfig } from '@/lib/voiceRoomPresentation'
+import { getCategoryConfig } from '@/lib/voiceRoomPresentation'
 import { useAuthStore } from './auth'
 import type { GroupCategory } from './teams'
 import { useUIStore } from './ui'
@@ -23,14 +23,15 @@ interface RoomTicket extends RoomDetails {
 interface RoomSummary extends RoomDetails {
   code: string
   hostName: string
+  hostAvatarUrl?: string
   hostOnline: boolean
   participantCount: number
   speakerCount: number
   speakerNames: string[]
+  speakerAvatars?: string[]
 }
 
 const errors: Record<string, string> = {
-  PILOT_ONLY: 'Sesli oda demosu şu anda yalnızca pilot hesaplara açık.',
   MEDIA_NOT_CONFIGURED: 'Sesli oda sunucusu henüz yapılandırılmadı.',
   VOICE_BACKEND_UNAVAILABLE: 'Sesli oda sunucusuna ulaşılamadı. Biraz sonra tekrar dene.',
   SIGN_IN_REQUIRED: 'Sesli odaya girmek için oturumunu doğrula.',
@@ -45,6 +46,8 @@ const errors: Record<string, string> = {
   NO_REQUEST: 'Katılımcının bekleyen söz isteği yok.',
   NO_INVITE: 'Konuşmacı daveti artık geçerli değil.',
   SPEAKER_REQUIRED: 'Bu işlem için önce konuşmacı olmalısın.',
+  SUCCESSOR_REQUIRED: 'Odadan ayrılmadan önce aktif bir moderatör atamalısın.',
+  SUCCESSOR_CHANGED: 'Seçilen moderatör artık odada değil. Başka bir moderatör seç.',
   NOT_A_LISTENER: 'Bu katılımcının zaten konuşma izni var.',
   FORBIDDEN: 'Bu işlem için oda yetkin yok.',
 }
@@ -63,18 +66,23 @@ async function request<T>(body: Record<string, unknown>): Promise<T> {
   return result.data as T
 }
 
-function viewOf(participant: Participant) {
+function viewOf(participant: Participant, localIdentity?: string, localAvatarUrl?: string) {
   const host = participant.attributes.voiceHost === '1'
   const canSpeak = participant.permissions?.canPublish === true
   const micOpen = participant.isMicrophoneEnabled
   const name = participant.name || 'Katılımcı'
+  const customAvatar =
+    (localIdentity && participant.identity === localIdentity && localAvatarUrl) ||
+    participant.attributes.voiceAvatar ||
+    ''
   return {
     id: participant.identity,
     user_id: participant.identity,
     sid: participant.sid,
     name,
     role: host ? 'host' : canSpeak && participant.attributes.voiceModerator === '1' ? 'moderator' : canSpeak ? 'speaker' : 'listener',
-    avatarUrl: buildPortraitAvatarSvg(name),
+    avatarUrl: customAvatar,
+    customAvatarUrl: customAvatar,
     micOpen,
     speaking: micOpen && participant.isSpeaking,
     isMuted: !micOpen,
@@ -104,6 +112,7 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
   const showAllListeners = ref(false)
   let session: Room | null = null
   let attempt = 0
+  let disconnectIntent: 'leave' | 'end' | null = null
   const audioElements = new Map<RemoteAudioTrack, HTMLMediaElement>()
 
   const me = computed(() => participants.value.find((participant) => participant.id === localIdentity.value))
@@ -112,12 +121,20 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
     if (!roomDetails.value) return null
     const details = roomDetails.value
     const category = getCategoryConfig(details.category)
-    return { ...details, categoryLabel: category.label, categoryBadgeClass: category.badgeClass, avatarClass: category.avatarClass, hostName: host.value?.name || 'Ev Sahibi' }
+    return {
+      ...details,
+      categoryLabel: category.label,
+      categoryBadgeClass: category.badgeClass,
+      avatarClass: category.avatarClass,
+      hostName: host.value?.name || 'Ev Sahibi',
+      hostAvatarUrl: host.value?.customAvatarUrl || '',
+    }
   })
   const busy = computed(() => connection.value === 'connecting')
   const speakersAndHost = computed(() => participants.value.filter((participant) => participant.role !== 'listener'))
   const listeners = computed(() => participants.value.filter((participant) => participant.role === 'listener' && (listenerFilter.value === 'all' || participant.handRaised)))
   const handRaiseRequests = computed(() => participants.value.filter((participant) => participant.handRaised))
+  const activeModerators = computed(() => participants.value.filter((participant) => participant.role === 'moderator'))
   const activeSpeaker = computed(() => participants.value.find((participant) => participant.speaking))
   const selectedParticipant = computed(() => participants.value.find((participant) => participant.id === selectedParticipantId.value))
   const canManageRoomModerators = computed(() => me.value?.role === 'host')
@@ -142,9 +159,10 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
   function sync(room: Room) {
     if (room !== session) return
     localIdentity.value = room.localParticipant.identity
+    const myAvatarUrl = (auth.user as { avatarUrl?: string } | null)?.avatarUrl || ''
     participants.value = [room.localParticipant, ...room.remoteParticipants.values()]
       .filter((participant) => participant.identity && participant.sid)
-      .map(viewOf)
+      .map((participant) => viewOf(participant, room.localParticipant.identity, myAvatarUrl))
     needsAudioGesture.value = !room.canPlaybackAudio
   }
 
@@ -181,11 +199,48 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
     return disconnected
   }
 
-  async function leaveRoom() {
+  async function leaveRoom(successorId?: string, successorSid?: string) {
     const code = roomDetails.value?.code
+    if (!code) return false
+    const role = me.value?.role
+    if (role === 'host' || role === 'moderator') {
+      if (actionPending.value || connection.value !== 'connected') return false
+      actionPending.value = true
+      disconnectIntent = 'leave'
+      try {
+        await request({ action: 'leave', code, ...(successorId ? { target: successorId, sid: successorSid } : {}) })
+      } catch (failure) {
+        disconnectIntent = null
+        error.value = failure instanceof Error ? failure.message : errors.VOICE_BACKEND_UNAVAILABLE
+        actionPending.value = false
+        return false
+      }
+    }
     ownedRooms.value = ownedRooms.value.filter((room) => room.code !== code)
     await clearSession()
+    disconnectIntent = null
     if (code) void loadRooms()
+    return true
+  }
+
+  async function endRoom() {
+    const code = roomDetails.value?.code
+    if (!code || me.value?.role !== 'host' || actionPending.value || connection.value !== 'connected') return false
+    actionPending.value = true
+    disconnectIntent = 'end'
+    try {
+      await request({ action: 'end', code })
+    } catch (failure) {
+      disconnectIntent = null
+      error.value = failure instanceof Error ? failure.message : errors.VOICE_BACKEND_UNAVAILABLE
+      actionPending.value = false
+      return false
+    }
+    ownedRooms.value = ownedRooms.value.filter((room) => room.code !== code)
+    await clearSession()
+    disconnectIntent = null
+    void loadRooms()
+    return true
   }
 
   function minimizeRoom() {
@@ -200,8 +255,7 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
         isMinimized.value = false
         return true
       }
-      error.value = 'Yeni odaya geçmeden önce açık odadan ayrıl.'
-      return false
+      await clearSession()
     }
     error.value = ''
     connection.value = 'connecting'
@@ -257,9 +311,18 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
       room.on(sdk.RoomEvent.MediaDevicesError, () => {
         if (session === room) error.value = 'Mikrofon kullanılamadı. İzni ve ses cihazını kontrol et.'
       })
-      room.on(sdk.RoomEvent.Disconnected, () => {
+      room.on(sdk.RoomEvent.Disconnected, (reason) => {
         if (session !== room || !activeRoom.value) return
+        const expected = disconnectIntent
+        disconnectIntent = null
         clearSession()
+        if (expected) return
+        if (reason === sdk.DisconnectReason.ROOM_DELETED) {
+          error.value = ''
+          ui.addToast('Sesli oda yönetici tarafından kapatıldı.', 'info')
+          void loadRooms()
+          return
+        }
         error.value = 'Sesli oda bağlantısı kesildi. Oda koduyla yeniden katılabilirsin.'
         ui.addToast(error.value, 'error')
       })
@@ -275,6 +338,7 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
       roomDetails.value = { code: ticket.code, title: ticket.title, category: ticket.category ?? 'general', description: ticket.description ?? '', mode: ticket.mode ?? 'speaker' }
       connection.value = 'connected'
       update()
+      void loadRooms()
       return true
     } catch (failure) {
       if (pending !== attempt) return false
@@ -343,6 +407,13 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
     }
   }
 
+  watch(
+    () => (auth.user as { avatarUrl?: string } | null)?.avatarUrl,
+    () => {
+      if (session) sync(session)
+    },
+  )
+
   watch(() => auth.user?.id, () => {
     clearSession()
     error.value = ''
@@ -353,7 +424,7 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
 
   return {
     activeRoom, connection, participants, me, isMinimized, error, busy, micPending, ownedRooms, loadRooms,
-    activeSpeaker, speakersAndHost, listeners, handRaiseRequests, selectedParticipant, selectedParticipantId,
+    activeSpeaker, speakersAndHost, listeners, handRaiseRequests, activeModerators, selectedParticipant, selectedParticipantId,
     listenerFilter, showAllListeners, canManageRoomModerators, canManageRoomSpeakers, canUseMic, myPendingInvitation,
     totalParticipantCount: computed(() => participants.value.length),
     totalListenerCount: computed(() => participants.value.length - speakersAndHost.value.length),
@@ -368,6 +439,6 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
     minimizeRoom, closePanel: minimizeRoom,
     expandRoom: () => { isMinimized.value = false },
     actionPending, needsAudioGesture, outputMuted, connect, toggleMic, enableAudio,
-    toggleOutput, control, leaveRoom,
+    toggleOutput, control, leaveRoom, endRoom,
   }
 })

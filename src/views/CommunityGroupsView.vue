@@ -5,37 +5,15 @@
       settings.isFullScreen ? 'max-w-[98%]' : 'max-w-[1380px]',
     ]"
   >
-    <VoiceRoomLobby v-if="!insideGroupWindow || !detail" v-model:search="searchInput" />
     <p v-if="teamsStore.unavailable" class="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-700 dark:text-amber-300">
       {{ t('teams.setupPending') }}
     </p>
 
     <!-- =================================================================== -->
-    <!-- LEVEL 1: COMMUNITY DISCOVERY & MY GROUPS STOREFRONT                -->
+    <!-- LEVEL 1: VOICE ROOMS DISCOVERY & LOBBY                              -->
     <!-- =================================================================== -->
     <template v-else-if="!insideGroupWindow || !detail">
-      <section class="space-y-3 rounded-2xl border border-border/70 bg-card/70 p-4 sm:p-5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-sm font-semibold">{{ t('community.allGroupsTitle') }}</h2>
-          <button type="button" class="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-xs font-medium hover:bg-muted" @click="createModalOpen = true">
-            <Plus class="h-3.5 w-3.5" /> {{ t('community.createGroup') }}
-          </button>
-        </div>
-        <p v-if="!filteredDiscoverGroups.length" class="text-xs text-muted-foreground">{{ t('community.emptyDiscover') }}</p>
-        <div v-else class="grid gap-2 sm:grid-cols-2">
-          <article v-for="group in filteredDiscoverGroups" :key="group.id" class="flex items-center gap-2 rounded-xl border border-border/70 p-3">
-            <GroupAvatar :name="group.name" :tone="group.avatar_tone" :url="group.avatar_url" />
-            <div class="min-w-0 flex-1">
-              <h3 class="truncate text-sm font-medium">{{ group.name }}</h3>
-              <p class="truncate text-xs text-muted-foreground">{{ group.description }}</p>
-            </div>
-            <button v-if="group.is_member" type="button" class="rounded-lg border border-border px-2 py-1 text-xs hover:bg-muted" @click="enterGroupWindow(group.id)">{{ t('community.enterGroup') }}</button>
-            <button v-else-if="group.join_policy === 'open'" type="button" class="rounded-lg border border-border px-2 py-1 text-xs hover:bg-muted" @click="handleJoinAndEnter(group.id)">{{ t('community.joinOpen') }}</button>
-            <button v-else-if="group.join_policy === 'approval' && !group.has_pending_request" type="button" class="rounded-lg border border-border px-2 py-1 text-xs hover:bg-muted" @click="openRequestModal(group.id, group.name)">{{ t('community.requestJoin') }}</button>
-            <span v-else-if="group.has_pending_request" class="text-xs text-muted-foreground">{{ t('community.pendingApproval') }}</span>
-          </article>
-        </div>
-      </section>
+      <VoiceRoomLobby v-model:search="searchInput" />
     </template>
 
     <!-- =================================================================== -->
@@ -260,10 +238,12 @@
                     class="group flex items-center gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.04] p-3 text-xs transition-all hover:border-emerald-500/40 hover:bg-emerald-500/[0.08]"
                   >
                     <span
-                      class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-semibold shadow-xs"
-                      :class="avatarClasses[member.avatar_tone]"
+                      class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-semibold shadow-xs overflow-hidden"
+                      :class="[avatarClasses[member.avatar_tone], member.avatar_url ? 'cursor-zoom-in' : '']"
+                      @click.stop="member.avatar_url && openProfilePhotoPreview({ url: member.avatar_url, name: member.display_name || (member.username ? '@' + member.username : 'Member'), subtitle: member.focus_label })"
                     >
-                      {{ accountInitials(member.display_name || member.username || '?') }}
+                      <img v-if="member.avatar_url" :src="member.avatar_url" :alt="member.display_name || member.username || ''" class="h-full w-full object-cover" />
+                      <template v-else>{{ accountInitials(member.display_name || member.username || '?') }}</template>
                     </span>
                     <div class="min-w-0 flex-1">
                       <div class="flex items-center gap-1.5">
@@ -344,10 +324,12 @@
 
                       <!-- Avatar -->
                       <span
-                        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold"
-                        :class="avatarClasses[entry.avatar_tone]"
+                        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold overflow-hidden"
+                        :class="[avatarClasses[entry.avatar_tone], entry.avatar_url ? 'cursor-zoom-in' : '']"
+                        @click.stop="entry.avatar_url && openProfilePhotoPreview({ url: entry.avatar_url, name: entry.display_name || (entry.username ? '@' + entry.username : 'Member'), subtitle: entry.username ? '@' + entry.username : '' })"
                       >
-                        {{ accountInitials(entry.display_name || entry.username || '?') }}
+                        <img v-if="entry.avatar_url" :src="entry.avatar_url" :alt="entry.display_name || entry.username || ''" class="h-full w-full object-cover" />
+                        <template v-else>{{ accountInitials(entry.display_name || entry.username || '?') }}</template>
                       </span>
 
                       <!-- User Info -->
@@ -631,10 +613,12 @@
                 >
                   <div class="flex min-w-0 items-start gap-2.5">
                     <span
-                      class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold"
-                      :class="avatarClasses[req.avatar_tone]"
+                      class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold overflow-hidden"
+                      :class="[avatarClasses[req.avatar_tone], req.avatar_url ? 'cursor-zoom-in' : '']"
+                      @click.stop="req.avatar_url && openProfilePhotoPreview({ url: req.avatar_url, name: req.display_name || (req.username ? '@' + req.username : 'Member'), subtitle: req.username ? '@' + req.username : '' })"
                     >
-                      {{ accountInitials(req.display_name || req.username || '?') }}
+                      <img v-if="req.avatar_url" :src="req.avatar_url" :alt="req.display_name || req.username || ''" class="h-full w-full object-cover" />
+                      <template v-else>{{ accountInitials(req.display_name || req.username || '?') }}</template>
                     </span>
                     <div class="min-w-0">
                       <p class="font-medium text-foreground">
@@ -688,10 +672,12 @@
                 >
                   <div class="flex min-w-0 items-center gap-2.5">
                     <span
-                      class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold"
-                      :class="avatarClasses[member.avatar_tone]"
+                      class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold overflow-hidden"
+                      :class="[avatarClasses[member.avatar_tone], member.avatar_url ? 'cursor-zoom-in' : '']"
+                      @click.stop="member.avatar_url && openProfilePhotoPreview({ url: member.avatar_url, name: member.display_name || (member.username ? '@' + member.username : 'Member'), subtitle: member.username ? '@' + member.username : '' })"
                     >
-                      {{ accountInitials(member.display_name || member.username || '?') }}
+                      <img v-if="member.avatar_url" :src="member.avatar_url" :alt="member.display_name || member.username || ''" class="h-full w-full object-cover" />
+                      <template v-else>{{ accountInitials(member.display_name || member.username || '?') }}</template>
                     </span>
                     <div class="min-w-0">
                       <p class="truncate font-medium">
@@ -792,22 +778,30 @@
                 <p class="mt-0.5 text-[11px] text-muted-foreground">
                   {{
                     detail.my_role === 'owner'
-                      ? detail.member_count <= 1
-                        ? t('community.ownerArchiveHint')
-                        : t('community.ownerCannotLeaveHint')
+                      ? t('community.ownerDeleteHint')
                       : t('community.leaveConfirm')
                   }}
                 </p>
               </div>
               <button
-                v-if="detail.my_role !== 'owner' || detail.member_count <= 1"
+                v-if="detail.my_role === 'owner'"
+                type="button"
+                class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-destructive/30 px-3 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-45"
+                :disabled="teamsStore.busy"
+                @click="confirmDeleteGroup(detail.id)"
+              >
+                <Trash2 class="h-3.5 w-3.5" />
+                {{ t('community.deleteGroup') }}
+              </button>
+              <button
+                v-else
                 type="button"
                 class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-destructive/30 px-3 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-45"
                 :disabled="teamsStore.busy"
                 @click="confirmLeaveGroup(detail.id)"
               >
                 <LogOut class="h-3.5 w-3.5" />
-                {{ detail.my_role === 'owner' ? t('community.archiveGroup') : t('community.leaveGroup') }}
+                {{ t('community.leaveGroup') }}
               </button>
             </div>
           </div>
@@ -975,7 +969,7 @@ import {
 } from '@/stores/teams'
 import { useUIStore } from '@/stores/ui'
 import { useWorkspacesStore } from '@/stores/workspaces'
-import { accountInitials, avatarClasses, type AvatarTone } from '@/lib/accountProfile'
+import { accountInitials, avatarClasses, openProfilePhotoPreview, type AvatarTone } from '@/lib/accountProfile'
 import { isValidGroupAvatarUrl } from '@/lib/communityCovers'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import GroupAvatar from '@/components/ui/GroupAvatar.vue'
@@ -1028,7 +1022,6 @@ const resourceModuleOptions = computed(() =>
 const insideGroupWindow = ref(false)
 const activeTab = ref<'leaderboard' | 'workspace' | 'activity' | 'manage'>('leaderboard')
 const searchInput = ref('')
-const quickFilter = ref<'all' | 'live' | 'open' | 'unjoined'>('all')
 const myDeskTopic = ref('')
 const showNewProjectForm = ref(false)
 const newProjectName = ref('')
@@ -1117,14 +1110,6 @@ const uiCopy = computed(() =>
         resetFilter: 'Show all groups',
       },
 )
-
-const filteredDiscoverGroups = computed(() => {
-  const groups = teamsStore.discoverGroups
-  if (quickFilter.value === 'live') return groups.filter((g) => g.live_focus_count > 0)
-  if (quickFilter.value === 'open') return groups.filter((g) => g.join_policy === 'open')
-  if (quickFilter.value === 'unjoined') return groups.filter((g) => !g.is_member)
-  return groups
-})
 
 const visibleGroupTabs = computed(() => {
   const manageLabel = isAdmin.value ? t('community.tabs.manage') : t('teams.members')
@@ -1279,6 +1264,23 @@ async function confirmLeaveGroup(teamId: string) {
   if (res.success) {
     insideGroupWindow.value = false
     ui.addToast(t('community.leftToast'), 'info')
+  } else {
+    showErrorToast(res.code)
+  }
+}
+
+async function confirmDeleteGroup(teamId: string) {
+  const ok = await ui.showConfirm(
+    t('community.deleteGroup'),
+    t('community.deleteGroupConfirm'),
+    t('community.deleteGroup'),
+    t('common.cancel'),
+  )
+  if (!ok) return
+  const res = await teamsStore.deleteGroup(teamId)
+  if (res.success) {
+    insideGroupWindow.value = false
+    ui.addToast(t('community.deleteGroupToast'), 'info')
   } else {
     showErrorToast(res.code)
   }

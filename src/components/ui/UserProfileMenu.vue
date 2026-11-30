@@ -3,15 +3,30 @@
     <NotificationCenter />
     <div class="relative">
     <button ref="trigger" type="button" class="profile-trigger inline-flex h-10 items-center gap-1.5 rounded-full border border-border/60 bg-card/80 p-1 pr-2 shadow-sm backdrop-blur-xl transition-colors hover:bg-muted/80 disabled:opacity-50" :aria-label="t('account.menuLabel')" aria-haspopup="menu" :aria-expanded="open" aria-controls="profile-menu" :disabled="auth.accountBusy" @click="open ? close(true) : show()" @keydown.down.prevent="show()" @keydown.up.prevent="show(true)">
-      <span class="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary">{{ initials }}</span>
+      <span class="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-[11px] font-semibold text-primary">
+        <img v-if="avatarUrl" :src="avatarUrl" :alt="name || t('account.title')" class="h-full w-full object-cover" />
+        <template v-else>{{ initials }}</template>
+      </span>
       <ChevronDown class="h-3 w-3 text-muted-foreground transition-transform" :class="{ 'rotate-180': open }" />
     </button>
     <Transition name="profile-menu">
       <div v-if="open" id="profile-menu" role="menu" :aria-label="t('account.menuLabel')" class="absolute right-0 mt-2 w-60 overflow-hidden rounded-2xl border border-border/60 bg-card p-1.5 shadow-[0_12px_36px_rgb(0,0,0,0.12)]" @keydown="handleKey">
-        <div role="presentation" class="min-w-0 border-b border-border/40 px-2.5 pb-3 pt-2">
-          <p class="truncate text-sm font-medium">{{ name || t('account.title') }}</p>
-          <p v-if="profileStore.profile?.username" class="mt-0.5 truncate font-mono text-[11px] text-primary/90">@{{ profileStore.profile.username }}</p>
-          <p class="mt-0.5 truncate text-xs text-muted-foreground">{{ auth.user?.email }}</p>
+        <div role="presentation" class="flex items-center gap-2.5 border-b border-border/40 px-2.5 pb-3 pt-2">
+          <button
+            type="button"
+            class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary transition-transform"
+            :class="avatarUrl ? 'cursor-zoom-in hover:scale-105' : ''"
+            :title="avatarUrl ? 'Profil fotoğrafını büyüt' : undefined"
+            @click="previewAvatar"
+          >
+            <img v-if="avatarUrl" :src="avatarUrl" :alt="name || t('account.title')" class="h-full w-full object-cover" />
+            <template v-else>{{ initials }}</template>
+          </button>
+          <div class="min-w-0 flex-1">
+            <p class="truncate text-sm font-medium">{{ name || t('account.title') }}</p>
+            <p v-if="profileStore.profile?.username" class="mt-0.5 truncate font-mono text-[11px] text-primary/90">@{{ profileStore.profile.username }}</p>
+            <p class="mt-0.5 truncate text-xs text-muted-foreground">{{ auth.user?.email }}</p>
+          </div>
         </div>
         <button ref="editButton" type="button" role="menuitem" class="profile-item mt-1" @click="select('edit')"><UserRound class="h-4 w-4 text-muted-foreground" />{{ t('account.editProfile') }}<ArrowUpRight class="ml-auto h-3.5 w-3.5 text-muted-foreground/60" /></button>
         <button ref="logoutButton" type="button" role="menuitem" class="profile-item text-muted-foreground hover:!bg-destructive/5 hover:!text-destructive" @click="select('logout')"><LogOut class="h-4 w-4" />{{ t('app.signOut') }}</button>
@@ -29,7 +44,7 @@ import { workspaceHeaderHeight } from '@/lib/navigationScroll'
 import { useAuthStore } from '@/stores/auth'
 import { useProfileStore } from '@/stores/profile'
 import NotificationCenter from '@/components/ui/NotificationCenter.vue'
-import { accountInitials, accountName } from '@/lib/accountProfile'
+import { accountInitials, accountName, openProfilePhotoPreview, validAvatarUrl } from '@/lib/accountProfile'
 const props = defineProps<{ visible: boolean; docked: boolean; activeView: string; attached?: boolean; headerOffset?: number; embedded?:boolean }>()
 const emit = defineEmits<{ edit: []; logout: []; reveal: [] }>()
 const auth = useAuthStore(), profileStore = useProfileStore(), { t } = useI18n()
@@ -37,6 +52,16 @@ const root = ref<HTMLElement>(), trigger = ref<HTMLButtonElement>()
 const editButton = ref<HTMLButtonElement>(), logoutButton = ref<HTMLButtonElement>()
 const open = ref(false)
 const name = computed(() => accountName(auth.user)), initials = computed(() => accountInitials(name.value))
+const avatarUrl = computed(() => validAvatarUrl(profileStore.profile?.avatar_url || auth.user?.avatarUrl))
+function previewAvatar() {
+  if (!avatarUrl.value) return
+  close()
+  openProfilePhotoPreview({
+    url: avatarUrl.value,
+    name: name.value || t('account.title'),
+    subtitle: profileStore.profile?.username ? `@${profileStore.profile.username}` : auth.user?.email,
+  })
+}
 async function show(last = false) {
   if (auth.accountBusy) return
   open.value = true

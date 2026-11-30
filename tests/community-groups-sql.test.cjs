@@ -324,6 +324,23 @@ test('community study/work groups migration handles discovery, open & approval j
     await db.exec('commit')
     assert.equal(leftRes.left, true)
     assert.equal(leftRes.archived, false)
+
+    // Only the founder can permanently delete the group and its dependent group data.
+    await db.exec('begin')
+    await assert.rejects(
+      asUser(db, BOB, () => db.query(`select public.delete_community_group('${aliceGroup.id}')`)),
+      /TEAM_OWNER_REQUIRED/,
+    )
+    await db.exec('rollback')
+
+    await db.exec('begin')
+    const deletedGroup = await asUser(db, ALICE, async () =>
+      (await db.query(`select public.delete_community_group('${aliceGroup.id}') as res`)).rows[0].res,
+    )
+    await db.exec('commit')
+    assert.equal(deletedGroup.deleted, true)
+    assert.equal(deletedGroup.member_count, 1)
+    assert.equal((await db.query(`select count(*)::integer as count from public.teams where id = '${aliceGroup.id}'`)).rows[0].count, 0)
   } finally {
     await db.close()
   }
@@ -436,6 +453,10 @@ test('useTeamsStore and CommunityGroupsView / WorkspaceRail compile cleanly and 
   assert.equal(store.selectedGroupDetail.id, groupId)
   assert.ok(rpcCalls.some((c) => c.name === 'get_community_group_detail'))
 
+  const deleteRes = await store.deleteGroup(groupId)
+  assert.equal(deleteRes.success, true)
+  assert.ok(rpcCalls.some((c) => c.name === 'delete_community_group' && c.args.p_team_id === groupId))
+
   // Verify CommunityGroupsView.vue, GroupAvatar.vue, GroupImagePicker.vue compile cleanly with vue/compiler-sfc
   const communityDesc = parse(fs.readFileSync('src/views/CommunityGroupsView.vue', 'utf8')).descriptor
   const communityCompiled = compileScript(communityDesc, { id: 'community-test', inlineTemplate: true })
@@ -443,6 +464,7 @@ test('useTeamsStore and CommunityGroupsView / WorkspaceRail compile cleanly and 
   assert.ok(communityCompiled.content.includes('openGroupFocusRoom'))
   assert.ok(communityCompiled.content.includes('data-back-to-groups'))
   assert.ok(communityCompiled.content.includes('toggleDeskPresence'))
+  assert.ok(communityCompiled.content.includes('confirmDeleteGroup'))
 
   const avatarDesc = parse(fs.readFileSync('src/components/ui/GroupAvatar.vue', 'utf8')).descriptor
   assert.ok(compileScript(avatarDesc, { id: 'group-avatar-test', inlineTemplate: true }).content.includes('showImage'))

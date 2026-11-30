@@ -59,10 +59,11 @@
         @mousedown.prevent="choose(hit)"
       >
         <span
-          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold"
-          :class="avatarClasses[hit.avatar_tone]"
+          class="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full text-[11px] font-semibold"
+          :class="hit.avatar_url ? 'bg-muted' : avatarClasses[hit.avatar_tone]"
         >
-          {{ accountInitials(hit.display_name || hit.username) }}
+          <img v-if="hit.avatar_url" :src="hit.avatar_url" :alt="hit.display_name || hit.username" class="h-full w-full object-cover" />
+          <template v-else>{{ accountInitials(hit.display_name || hit.username) }}</template>
         </span>
         <span class="min-w-0 flex-1">
           <span class="block truncate text-xs font-medium text-foreground">

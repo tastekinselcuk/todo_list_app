@@ -1,68 +1,127 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { Headphones, Mic, Play, Radio, Search, Users, X } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import { useVoiceRoomsStore } from '@/stores/voiceRooms'
+import { useAuthStore } from '@/stores/auth'
+import { useProfileStore } from '@/stores/profile'
 import type { GroupCategory } from '@/stores/teams'
-import { accountInitials } from '@/lib/accountProfile'
-import { buildPortraitAvatarSvg, getCategoryConfig } from '@/lib/voiceRoomPresentation'
+import { accountInitials, accountName, openProfilePhotoPreview } from '@/lib/accountProfile'
+import { getCategoryConfig } from '@/lib/voiceRoomPresentation'
 
 const { t } = useI18n()
 const voiceRooms = useVoiceRoomsStore()
+const auth = useAuthStore()
+const profileStore = useProfileStore()
 const roomDialog = ref<HTMLDialogElement | null>(null)
 const searchInput = defineModel<string>('search', { default: '' })
-const joinCode = ref('')
 const createRoomDialogOpen = ref(false)
-const joinRoomDialogOpen = ref(false)
 const groupCategories: GroupCategory[] = ['general', 'exam', 'coding', 'language', 'academic', 'business', 'design']
 const categorySelectOptions = computed(() => groupCategories.map((value) => ({ value, label: t(`community.categories.${value}`) })))
 const newRoomForm = reactive({ title: '', category: 'general' as GroupCategory, description: '', mode: 'speaker' as 'speaker' | 'listen' })
 
+let refreshTimer: ReturnType<typeof setInterval> | undefined
+
+function handleWindowFocus() {
+  void voiceRooms.loadRooms()
+}
+
 watch(roomDialog, (dialog) => { if (dialog && !dialog.open) dialog.showModal() }, { flush: 'post' })
-onMounted(() => { void voiceRooms.loadRooms() })
+onMounted(() => {
+  void profileStore.load()
+  void voiceRooms.loadRooms()
+  refreshTimer = setInterval(() => {
+    void voiceRooms.loadRooms()
+  }, 8000)
+  if (typeof window !== 'undefined') {
+    window.addEventListener('focus', handleWindowFocus)
+  }
+})
+onBeforeUnmount(() => {
+  if (refreshTimer) clearInterval(refreshTimer)
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('focus', handleWindowFocus)
+  }
+})
+
+const currentUserAvatarUrl = computed(() => {
+  return profileStore.profile?.avatar_url || (auth.user as { avatarUrl?: string } | null)?.avatarUrl || ''
+})
+
+const currentUserNames = computed(() => {
+  const names = new Set<string>()
+  const pName = profileStore.profile?.display_name?.trim()
+  const uName = accountName(auth.user as { displayName?: string; email?: string } | null).trim()
+  if (pName) names.add(pName.toLocaleLowerCase('tr'))
+  if (uName) names.add(uName.toLocaleLowerCase('tr'))
+  return names
+})
+
+function resolveRealAvatarUrl(explicitUrl: string | undefined, personName: string): string {
+  if (explicitUrl && explicitUrl.trim()) return explicitUrl.trim()
+  const norm = (personName || '').trim().toLocaleLowerCase('tr')
+  if (norm && currentUserNames.value.has(norm) && currentUserAvatarUrl.value) {
+    return currentUserAvatarUrl.value
+  }
+  return ''
+}
 
 const voiceRoomsList = computed(() => {
   const current = voiceRooms.activeRoom
   const rooms = voiceRooms.ownedRooms.filter((room) => room.code !== current?.code)
   if (current) {
     const hostOnline = voiceRooms.speakersAndHost.some((person) => person.role === 'host')
-    rooms.unshift({ ...current, hostOnline, participantCount: voiceRooms.participants.length,
-      speakerCount: voiceRooms.speakersAndHost.length, speakerNames: voiceRooms.speakersAndHost.filter((person) => person.role !== 'host').slice(0, 2).map((person) => person.name) })
+    const otherSpeakers = voiceRooms.speakersAndHost
+      .filter((person) => person.role !== 'host')
+      .slice(0, 2)
+    rooms.unshift({
+      ...current,
+      hostOnline,
+      participantCount: Math.max(1, voiceRooms.participants.length),
+      speakerCount: Math.max(1, voiceRooms.speakersAndHost.length),
+      speakerNames: otherSpeakers.map((person) => person.name),
+      speakerAvatars: otherSpeakers.map((person) => person.customAvatarUrl || ''),
+    })
   }
   const term = searchInput.value.trim().toLocaleLowerCase()
-  return rooms.filter((room) => {
-    const category = getCategoryConfig(room.category)
-    return !term || [room.title, room.description, category.label].some((value) => value.toLocaleLowerCase().includes(term))
-  }).map((room) => {
-    const category = getCategoryConfig(room.category)
-    const mediaConfirmed = room.code !== current?.code || voiceRooms.connection === 'connected'
-    return { ...room, id: room.code, isLive: room.participantCount > 0 && mediaConfirmed, categoryLabel: category.label,
-      categoryBadgeClass: category.badgeClass, avatarClass: category.avatarClass, iconComponent: category.icon,
-      hostAvatarUrl: room.hostOnline ? buildPortraitAvatarSvg(room.hostName) : '', defaultMode: room.mode,
-      listenerCount: room.participantCount - room.speakerCount,
-      speakers: room.speakerNames.map((name) => ({ name, avatarUrl: buildPortraitAvatarSvg(name) })) }
-  })
+  return rooms
+    .filter((room) => {
+      const category = getCategoryConfig(room.category)
+      return !term || [room.title, room.description, room.hostName, category.label, room.code].some((value) => (value || '').toLocaleLowerCase().includes(term))
+    })
+    .map((room) => {
+      const category = getCategoryConfig(room.category)
+      const mediaConfirmed = room.code !== current?.code || voiceRooms.connection === 'connected'
+      return {
+        ...room,
+        id: room.code,
+        description: room.description || 'Canlı sesli çalışma ve odak odası.',
+        isLive: room.participantCount > 0 && mediaConfirmed,
+        categoryLabel: category.label,
+        categoryBadgeClass: category.badgeClass,
+        avatarClass: category.avatarClass,
+        iconComponent: category.icon,
+        hostAvatarUrl: resolveRealAvatarUrl(room.hostAvatarUrl, room.hostName),
+        defaultMode: room.mode,
+        listenerCount: Math.max(0, room.participantCount - room.speakerCount),
+        speakers: room.speakerNames.map((name, idx) => ({
+          name,
+          avatarUrl: resolveRealAvatarUrl(room.speakerAvatars?.[idx], name),
+        })),
+      }
+    })
 })
 
 function openCreateModal() {
-  if (voiceRooms.activeRoom) return voiceRooms.expandRoom()
   Object.assign(newRoomForm, { title: '', category: 'general', description: '', mode: 'speaker' })
   voiceRooms.error = ''
   createRoomDialogOpen.value = true
 }
 
-function openJoinModal() {
-  if (voiceRooms.activeRoom) return voiceRooms.expandRoom()
-  joinCode.value = ''
-  voiceRooms.error = ''
-  joinRoomDialogOpen.value = true
-}
-
 function closeRoomDialog() {
   if (voiceRooms.busy) return
   createRoomDialogOpen.value = false
-  joinRoomDialogOpen.value = false
   voiceRooms.error = ''
 }
 
@@ -118,9 +177,6 @@ async function joinVoiceRoom(code: string) {
         </button>
       </div>
 
-      <button type="button" class="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-border/70 bg-card px-3.5 text-xs font-medium hover:bg-muted/70" @click="openJoinModal">
-        <Headphones class="h-4 w-4" /> Kodla Katıl
-      </button>
       <!-- Start Voice Room Button: High quality balanced proportion -->
       <button
         type="button"
@@ -190,7 +246,11 @@ async function joinVoiceRoom(code: string) {
           <div class="flex items-center gap-2.5 text-xs pt-0.5">
             <!-- Left of | : Sesli Sohbeti Kuran / Ev Sahibi -->
             <div class="inline-flex items-center gap-2 shrink-0">
-              <div class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[10px] font-bold text-primary ring-1 ring-border/50 overflow-hidden">
+              <div
+                class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[10px] font-bold text-primary ring-1 ring-border/50 overflow-hidden"
+                :class="room.hostAvatarUrl ? 'cursor-zoom-in transition-transform hover:scale-105' : ''"
+                @click.stop="room.hostAvatarUrl && openProfilePhotoPreview({ url: room.hostAvatarUrl, name: room.hostName, subtitle: t('community.hostBadge') || 'Ev Sahibi' })"
+              >
                 <img v-if="room.hostAvatarUrl" :src="room.hostAvatarUrl" :alt="room.hostName" class="h-full w-full object-cover" />
                 <span v-else>{{ accountInitials(room.hostName) }}</span>
               </div>
@@ -198,23 +258,35 @@ async function joinVoiceRoom(code: string) {
             </div>
 
             <!-- Separator | -->
-            <span v-if="room.speakers.length" class="text-muted-foreground/35 select-none font-light">|</span>
+            <span class="text-muted-foreground/35 select-none font-light">|</span>
 
             <!-- Right of | : Diğer Kişiler Profil Resimleriyle -->
             <div class="flex items-center gap-2 overflow-hidden min-w-0">
-              <div
-                v-for="(speaker, speakerIndex) in room.speakers"
-                :key="speakerIndex"
-                class="inline-flex items-center gap-1.5 shrink-0"
-              >
-                <div class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted/80 text-[9px] font-bold text-foreground ring-1 ring-border/50 overflow-hidden">
-                  <img v-if="speaker.avatarUrl" :src="speaker.avatarUrl" :alt="speaker.name" class="h-full w-full object-cover" />
-                  <span v-else>{{ accountInitials(speaker.name) }}</span>
+              <template v-if="room.speakers.length">
+                <div
+                  v-for="(speaker, speakerIndex) in room.speakers"
+                  :key="speakerIndex"
+                  class="inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <div
+                    class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted/80 text-[9px] font-bold text-foreground ring-1 ring-border/50 overflow-hidden"
+                    :class="speaker.avatarUrl ? 'cursor-zoom-in transition-transform hover:scale-105' : ''"
+                    @click.stop="speaker.avatarUrl && openProfilePhotoPreview({ url: speaker.avatarUrl, name: speaker.name, subtitle: 'Konuşmacı' })"
+                  >
+                    <img v-if="speaker.avatarUrl" :src="speaker.avatarUrl" :alt="speaker.name" class="h-full w-full object-cover" />
+                    <span v-else>{{ accountInitials(speaker.name) }}</span>
+                  </div>
+                  <span class="text-xs text-muted-foreground truncate max-w-[85px]">{{ speaker.name }}</span>
                 </div>
-                <span class="text-xs text-muted-foreground truncate max-w-[85px]">{{ speaker.name }}</span>
-              </div>
-              <span v-if="room.speakerCount - Number(room.hostOnline) > room.speakers.length" class="text-[11px] font-medium text-muted-foreground shrink-0">
-                +{{ room.speakerCount - Number(room.hostOnline) - room.speakers.length }}
+                <span v-if="room.speakerCount - Number(room.hostOnline) > room.speakers.length" class="text-[11px] font-medium text-muted-foreground shrink-0">
+                  +{{ room.speakerCount - Number(room.hostOnline) - room.speakers.length }}
+                </span>
+              </template>
+              <span
+                v-else
+                class="inline-flex items-center rounded-full bg-muted/70 px-2.5 py-0.5 text-[10px] font-semibold text-muted-foreground"
+              >
+                {{ t('community.hostBadge') || 'Ev Sahibi' }}
               </span>
             </div>
           </div>
@@ -283,12 +355,12 @@ async function joinVoiceRoom(code: string) {
       class="space-y-3 rounded-2xl border border-dashed border-border/60 bg-card/35 px-4 py-12 text-center"
     >
       <p class="text-xs text-muted-foreground">
-        {{ searchInput ? 'Arama kriterine uygun sesli oda bulunamadı.' : 'Açık sesli odan yok. Bir oda başlatabilir veya kodla katılabilirsin.' }}
+        {{ searchInput ? 'Arama kriterine uygun sesli oda bulunamadı.' : 'Henüz aktif bir sesli oda bulunmuyor. İlk odayı başlatarak sohbeti açabilirsin.' }}
       </p>
       <button
+        v-if="searchInput"
         type="button"
         class="inline-flex h-9 items-center rounded-xl border border-border/60 bg-card px-4 text-xs font-medium text-foreground hover:border-primary/40 hover:text-primary"
-        v-if="searchInput"
         @click="searchInput = ''"
       >
         Aramayı Temizle
@@ -296,11 +368,11 @@ async function joinVoiceRoom(code: string) {
     </div>
   </section>
 
-  <p v-if="voiceRooms.error && !createRoomDialogOpen && !joinRoomDialogOpen && !voiceRooms.activeRoom" role="alert" class="text-xs text-destructive">{{ voiceRooms.error }}</p>
+  <p v-if="voiceRooms.error && !createRoomDialogOpen && !voiceRooms.activeRoom" role="alert" class="text-xs text-destructive">{{ voiceRooms.error }}</p>
 
   <!-- Create Voice Room Dialog Modal -->
   <dialog
-    v-if="createRoomDialogOpen || joinRoomDialogOpen"
+    v-if="createRoomDialogOpen"
     ref="roomDialog"
     aria-labelledby="voice-lobby-dialog-title"
     @cancel.prevent="closeRoomDialog"
@@ -309,7 +381,7 @@ async function joinVoiceRoom(code: string) {
     <header class="flex items-center justify-between border-b border-border/40 px-5 py-4">
       <div class="flex items-center gap-2">
         <Radio class="h-4 w-4 text-primary" />
-        <h2 id="voice-lobby-dialog-title" class="text-sm font-semibold">{{ joinRoomDialogOpen ? 'Sesli Odaya Katıl' : t('community.startRoom') }}</h2>
+        <h2 id="voice-lobby-dialog-title" class="text-sm font-semibold">{{ t('community.startRoom') || 'Yeni Sesli Oda Başlat' }}</h2>
       </div>
       <button
         type="button"
@@ -321,18 +393,7 @@ async function joinVoiceRoom(code: string) {
       </button>
     </header>
 
-    <form v-if="joinRoomDialogOpen" class="space-y-4 p-5" @submit.prevent="joinVoiceRoom(joinCode)">
-      <label class="block space-y-1 text-xs">
-        <span class="text-muted-foreground font-medium">Oda Kodu</span>
-        <input v-model.trim="joinCode" required maxlength="36" autocomplete="off" autocapitalize="off" spellcheck="false" class="h-9 w-full rounded-xl border border-border/60 bg-background/60 px-3 text-xs outline-none focus:border-primary/50" />
-      </label>
-      <p v-if="voiceRooms.error" role="alert" class="text-xs text-destructive">{{ voiceRooms.error }}</p>
-      <div class="flex justify-end gap-2 pt-2">
-        <button type="button" class="rounded-xl px-4 py-2 text-xs text-muted-foreground hover:bg-muted/60" @click="closeRoomDialog">Vazgeç</button>
-        <button type="submit" :disabled="voiceRooms.busy || !joinCode" class="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50">{{ voiceRooms.busy ? 'Bağlanıyor…' : t('community.listenVoiceRoom') }}</button>
-      </div>
-    </form>
-    <form v-else class="space-y-4 p-5" @submit.prevent="submitCreateVoiceRoom">
+    <form class="space-y-4 p-5" @submit.prevent="submitCreateVoiceRoom">
       <label class="block space-y-1 text-xs">
         <span class="text-muted-foreground font-medium">Oda Başlığı</span>
         <input

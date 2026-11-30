@@ -40,6 +40,8 @@ async function createChatFixture() {
     '202611220001_collaborative_work_tasks',
     '202611230001_community_study_groups',
     '202611230002_chat_messaging_system',
+    '202611300001_chat_filters_and_lists',
+    '202611300002_chat_clear_and_group_delete',
   ]) {
     await f.db.exec(fs.readFileSync(`supabase/migrations/${name}.sql`, 'utf8'))
   }
@@ -293,6 +295,128 @@ test('chat migration enforces DM privacy, canonical DM ids, team channel provisi
     )
     assert.match(aliceList.rows[0].res[0].last_message_preview, /AYT Deneme #4 başlıyor/)
     await db.exec('commit')
+
+    // 8. WhatsApp-style conversation state: favorite, mark unread, archive, clear history, and delete conversation
+    await db.exec('begin')
+    const favState = await asUser(db, ALICE, () =>
+      db.query(`select public.update_chat_conversation_state('${dmId}', null, null, null, true, false, true) as res`),
+    )
+    assert.equal(favState.rows[0].res.favorited, true)
+    assert.equal(favState.rows[0].res.marked_unread, true)
+    assert.equal(favState.rows[0].res.unread_count, 1)
+
+    const favList = await asUser(db, ALICE, () =>
+      db.query(`select public.list_chat_conversations('', 'favorites') as res`),
+    )
+    assert.equal(favList.rows[0].res.length, 1)
+    assert.equal(favList.rows[0].res[0].id, dmId)
+
+    // Archive conversation hides it from default filters and moves it to 'archived'
+    await asUser(db, ALICE, () =>
+      db.query(`select public.update_chat_conversation_state('${dmId}', null, null, null, null, true, null)`),
+    )
+    const activeAfterArchive = await asUser(db, ALICE, () =>
+      db.query(`select public.list_chat_conversations('', 'dm') as res`),
+    )
+    assert.equal(activeAfterArchive.rows[0].res.length, 0)
+    const archivedList = await asUser(db, ALICE, () =>
+      db.query(`select public.list_chat_conversations('', 'archived') as res`),
+    )
+    assert.equal(archivedList.rows[0].res.length, 1)
+    assert.equal(archivedList.rows[0].res[0].id, dmId)
+
+    // Unarchive back to main list
+    await asUser(db, ALICE, () =>
+      db.query(`select public.update_chat_conversation_state('${dmId}', null, null, null, null, false, false)`),
+    )
+
+    // Clear conversation hides historical messages for Alice while keeping them for Carol
+    await new Promise((r) => setTimeout(r, 5))
+    const clearedSummary = await asUser(db, ALICE, () =>
+      db.query(`select public.clear_chat_conversation('${dmId}') as res`),
+    )
+    assert.equal(clearedSummary.rows[0].res.last_message_preview, '')
+    const aliceMsgsAfterClear = await asUser(db, ALICE, () =>
+      db.query(`select public.list_chat_messages('${dmId}') as res`),
+    )
+    assert.equal(aliceMsgsAfterClear.rows[0].res.length, 0)
+    const carolMsgsAfterAliceClear = await asUser(db, CAROL, () =>
+      db.query(`select public.list_chat_messages('${dmId}') as res`),
+    )
+    assert.equal(carolMsgsAfterAliceClear.rows[0].res.length, 1)
+
+    // Delete conversation hides it from Alice's roster until a new message arrives
+    await asUser(db, ALICE, () => db.query(`select public.delete_chat_conversation('${dmId}')`))
+    const aliceDmsAfterDelete = await asUser(db, ALICE, () =>
+      db.query(`select public.list_chat_conversations('', 'dm') as res`),
+    )
+    assert.equal(aliceDmsAfterDelete.rows[0].res.length, 0)
+
+    // Carol sends a new message -> conversation reappears for Alice with only the new message
+    await new Promise((r) => setTimeout(r, 5))
+    await asUser(db, CAROL, () =>
+      db.query(`select public.send_chat_message('${dmId}', 'Yeni mesaj geldi!')`),
+    )
+    const aliceDmsAfterNewMsg = await asUser(db, ALICE, () =>
+      db.query(`select public.list_chat_conversations('', 'dm') as res`),
+    )
+    assert.equal(aliceDmsAfterNewMsg.rows[0].res.length, 1)
+    const aliceMsgsAfterNewMsg = await asUser(db, ALICE, () =>
+      db.query(`select public.list_chat_messages('${dmId}') as res`),
+    )
+    assert.equal(aliceMsgsAfterNewMsg.rows[0].res.length, 1)
+    assert.equal(aliceMsgsAfterNewMsg.rows[0].res[0].body, 'Yeni mesaj geldi!')
+    await db.exec('commit')
+
+    // 9. Custom conversation lists ("Listeye ekle", "+ Yeni liste", and list:<uuid> filter)
+    await db.exec('begin')
+    const customListRes = await asUser(db, ALICE, () =>
+      db.query(`select public.create_chat_custom_list('test', array['${dmId}'::uuid]) as res`),
+    )
+    const customList = customListRes.rows[0].res
+    assert.equal(customList.name, 'test')
+    assert.equal(customList.conversation_count, 1)
+
+    const aliceLists = await asUser(db, ALICE, () =>
+      db.query(`select public.list_chat_custom_lists() as res`),
+    )
+    assert.equal(aliceLists.rows[0].res.length, 1)
+    assert.equal(aliceLists.rows[0].res[0].name, 'test')
+
+    // Filter conversations by list:<uuid>
+    const filteredByCustomList = await asUser(db, ALICE, () =>
+      db.query(`select public.list_chat_conversations('', 'list:${customList.id}') as res`),
+    )
+    assert.equal(filteredByCustomList.rows[0].res.length, 1)
+    assert.equal(filteredByCustomList.rows[0].res[0].id, dmId)
+    assert.deepEqual(filteredByCustomList.rows[0].res[0].custom_list_ids, [customList.id])
+
+    // Toggle teamConvId into 'test' list and then remove dmId
+    const toggleAddTeam = await asUser(db, ALICE, () =>
+      db.query(`select public.toggle_chat_conversation_in_list('${customList.id}', '${teamConvId}') as res`),
+    )
+    assert.equal(toggleAddTeam.rows[0].res.added, true)
+
+    const toggleRemoveDm = await asUser(db, ALICE, () =>
+      db.query(`select public.toggle_chat_conversation_in_list('${customList.id}', '${dmId}') as res`),
+    )
+    assert.equal(toggleRemoveDm.rows[0].res.added, false)
+
+    const filteredAfterToggle = await asUser(db, ALICE, () =>
+      db.query(`select public.list_chat_conversations('', 'list:${customList.id}') as res`),
+    )
+    assert.equal(filteredAfterToggle.rows[0].res.length, 1)
+    assert.equal(filteredAfterToggle.rows[0].res[0].id, teamConvId)
+
+    // Delete custom list
+    await asUser(db, ALICE, () =>
+      db.query(`select public.delete_chat_custom_list('${customList.id}')`),
+    )
+    const aliceListsAfterDel = await asUser(db, ALICE, () =>
+      db.query(`select public.list_chat_custom_lists() as res`),
+    )
+    assert.equal(aliceListsAfterDel.rows[0].res.length, 0)
+    await db.exec('commit')
   } finally {
     await db.close()
   }
@@ -356,6 +480,12 @@ test('useChatStore, ChatView, CommunityGroupsView, NotificationCenter, and Works
   assert.equal(typeof store.sendMessage, 'function')
   assert.equal(typeof store.toggleReaction, 'function')
   assert.equal(typeof store.togglePinMessage, 'function')
+  assert.equal(typeof store.clearConversation, 'function')
+  assert.equal(typeof store.deleteConversation, 'function')
+  assert.equal(typeof store.loadCustomLists, 'function')
+  assert.equal(typeof store.createCustomList, 'function')
+  assert.equal(typeof store.deleteCustomList, 'function')
+  assert.equal(typeof store.toggleConversationInList, 'function')
 })
 
 test('ChatView renders without i18n syntax errors in Turkish and English and locales contain no unescaped @ links', async () => {
@@ -449,9 +579,13 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
         unread_count: 0,
         muted: false,
         pinned: false,
+        favorited: false,
+        archived: false,
+        custom_list_ids: [],
         created_at: new Date().toISOString(),
       },
     ],
+    customLists: [],
     selectedConversationId: null,
     get selectedConversation() {
       return this.conversations.find((c) => c.id === this.selectedConversationId) || null
@@ -468,7 +602,12 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
     sending: false,
     unavailable: false,
     error: '',
-    async loadConversations() {},
+    loadCalls: [],
+    async loadConversations(search = '', filter = 'all') {
+      this.searchQuery = search
+      this.filter = filter
+      this.loadCalls.push({ search, filter })
+    },
     async selectConversation(id) {
       this.selectedConversationId = id
     },
@@ -480,6 +619,10 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
     async toggleReaction() { return { success: true } },
     async togglePinMessage() { return { success: true } },
     async updateConversationState() { return { success: true } },
+    async loadCustomLists() {},
+    async createCustomList() { return { success: true } },
+    async deleteCustomList() { return { success: true } },
+    async toggleConversationInList() { return { success: true, added: true } },
   })
 
   const accountProfile = loadTs('src/lib/accountProfile.ts')
@@ -505,6 +648,12 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
               useChatStore: () => chatStoreStub,
             },
             '@/stores/settings': { useSettingsStore: () => ({ isFullScreen: false }) },
+            '@/stores/profile': {
+              useProfileStore: () => ({
+                async blockUser() { return { success: true, code: '' } },
+                async unblockUser() { return { success: true, code: '' } },
+              }),
+            },
             '@/stores/social': { useSocialStore: () => ({ connections: [], async load() {} }) },
             '@/stores/teams': { useTeamsStore: () => ({ teams: [], selectedGroupDetail: null, async loadTeams() {}, async loadGroupDetail() {} }) },
             '@/stores/ui': { useUIStore: () => ({ addToast() {}, async showConfirm() { return true } }) },
@@ -540,6 +689,28 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
     assert.deepEqual(errors, [])
     assert.equal(doc.querySelector('h1')?.textContent, 'Sohbet & Kanallar')
     assert.match(doc.querySelector('[data-new-chat-btn]')?.textContent || '', /Yeni Mesaj/)
+
+    chatStoreStub.loadCalls.length = 0
+    doc.querySelector('[data-chat-filter="favorites"]')?.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
+    await vue.nextTick()
+    assert.equal(chatStoreStub.filter, 'favorites')
+    assert.equal(chatStoreStub.loadCalls.at(-1)?.filter, 'favorites')
+
+    doc.querySelector('[data-chat-filter-overflow-btn]')?.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
+    await vue.nextTick()
+    doc.querySelector('[data-chat-filter="archived"]')?.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
+    await vue.nextTick()
+    assert.equal(chatStoreStub.filter, 'archived')
+    assert.equal(chatStoreStub.loadCalls.at(-1)?.filter, 'archived')
+    assert.deepEqual(
+      [...doc.querySelectorAll('[role="tablist"] > [data-chat-filter]')].map((el) => el.getAttribute('data-chat-filter')),
+      ['all', 'unread', 'favorites', 'archived'],
+    )
+
+    doc.querySelector('[data-chat-filter-overflow-btn]')?.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
+    await vue.nextTick()
+    assert.ok(doc.querySelector('[data-chat-filter-overflow-menu] [data-chat-filter="team"]'))
+
     i18n.global.locale.value = 'en'
     await vue.nextTick()
     assert.equal(doc.querySelector('h1')?.textContent, 'Chat & Channels')

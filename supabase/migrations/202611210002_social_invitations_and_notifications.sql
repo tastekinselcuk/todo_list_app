@@ -791,4 +791,20 @@ revoke all on function public.mark_notifications_read(uuid[]) from public, anon,
 grant execute on function public.mark_notifications_read(uuid[]) to authenticated;
 
 notify pgrst, 'reload schema';
+
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    begin
+      alter publication supabase_realtime add table public.notifications;
+    exception when duplicate_object then null;
+    end;
+    begin
+      alter publication supabase_realtime add table public.social_invitations;
+    exception when duplicate_object then null;
+    end;
+  end if;
+end;
+$$;
+
 commit;

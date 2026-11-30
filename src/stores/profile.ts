@@ -2,7 +2,7 @@ import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from './auth'
-import { validAvatarTone, type AvatarTone } from '@/lib/accountProfile'
+import { isValidAvatarUrl, validAvatarTone, validAvatarUrl, type AvatarTone } from '@/lib/accountProfile'
 import { normalizeUsername, profileErrorCode, validateUsername } from '@/lib/username'
 
 export type Discoverability = 'everyone' | 'exact_only' | 'nobody'
@@ -13,6 +13,7 @@ export interface UserProfile {
   username: string | null
   display_name: string
   avatar_tone: AvatarTone
+  avatar_url: string
   bio: string
   username_changed_at: string | null
   can_change_username_at: string | null
@@ -27,6 +28,7 @@ export interface ProfileSearchHit {
   username: string
   display_name: string
   avatar_tone: AvatarTone
+  avatar_url: string
 }
 
 export interface BlockedUserEntry {
@@ -34,6 +36,7 @@ export interface BlockedUserEntry {
   username: string | null
   display_name: string
   avatar_tone: AvatarTone
+  avatar_url: string
   blocked_at: string
 }
 
@@ -56,6 +59,7 @@ function normalizeProfile(raw: Record<string, unknown> | null | undefined): User
     username: typeof raw.username === 'string' && raw.username ? raw.username : null,
     display_name: typeof raw.display_name === 'string' ? raw.display_name : '',
     avatar_tone: validAvatarTone(raw.avatar_tone),
+    avatar_url: validAvatarUrl(raw.avatar_url),
     bio: typeof raw.bio === 'string' ? raw.bio : '',
     username_changed_at: typeof raw.username_changed_at === 'string' ? raw.username_changed_at : null,
     can_change_username_at: typeof raw.can_change_username_at === 'string' ? raw.can_change_username_at : null,
@@ -191,14 +195,22 @@ export const useProfileStore = defineStore('profile', () => {
     }
   }
 
-  async function syncProfileMetadata(displayName: string, avatarTone: AvatarTone, bio?: string) {
+  async function syncProfileMetadata(displayName: string, avatarTone: AvatarTone, bio?: string, avatarUrl?: string) {
     const uid = auth.user?.id
-    if (!uid || unavailable.value) return { success: false, code: 'PROFILE_SETUP_REQUIRED' }
+    if (!uid) return { success: false, code: 'PROFILE_ACCESS_DENIED' }
+    if (unavailable.value) {
+      await load(true)
+      if (unavailable.value) return { success: false, code: 'PROFILE_SETUP_REQUIRED' }
+    }
+    if (avatarUrl !== undefined && !isValidAvatarUrl(avatarUrl)) {
+      return { success: false, code: 'INVALID_AVATAR_URL' }
+    }
     try {
       const data = await callRpc<Record<string, unknown>>('update_my_profile', {
         p_display_name: displayName.trim(),
         p_avatar_tone: validAvatarTone(avatarTone),
         p_bio: bio ?? null,
+        ...(avatarUrl !== undefined ? { p_avatar_url: validAvatarUrl(avatarUrl) } : {}),
       })
       if (auth.user?.id === uid) {
         profile.value = normalizeProfile(data)
@@ -259,6 +271,7 @@ export const useProfileStore = defineStore('profile', () => {
           username: String(item.username),
           display_name: typeof item.display_name === 'string' ? item.display_name : '',
           avatar_tone: validAvatarTone(item.avatar_tone),
+          avatar_url: validAvatarUrl(item.avatar_url),
         }))
       return { hits, error: '' }
     } catch (err) {
@@ -284,6 +297,7 @@ export const useProfileStore = defineStore('profile', () => {
           username: typeof item.username === 'string' ? item.username : null,
           display_name: typeof item.display_name === 'string' ? item.display_name : '',
           avatar_tone: validAvatarTone(item.avatar_tone),
+          avatar_url: validAvatarUrl(item.avatar_url),
           blocked_at: typeof item.blocked_at === 'string' ? item.blocked_at : '',
         }))
       return blockedUsers.value

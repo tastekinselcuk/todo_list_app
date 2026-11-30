@@ -3,7 +3,6 @@ import { verifiedUserHasRequiredAssurance } from '../_shared/authAssurance.ts'
 import { actions, VoiceRoomError, voiceRoomService } from './rooms.ts'
 
 const origins = new Set((Deno.env.get('VOICE_ROOM_ALLOWED_ORIGINS') || 'https://pomodolist.netlify.app,http://localhost:5173').split(',').map((item) => item.trim()))
-const pilotUsers = new Set((Deno.env.get('VOICE_ROOM_PILOT_USER_IDS') || '').split(',').map((item) => item.trim()).filter(Boolean))
 
 Deno.serve(async (request) => {
   const origin = request.headers.get('origin')
@@ -29,8 +28,6 @@ Deno.serve(async (request) => {
     if (error || !user?.email_confirmed_at || !verifiedUserHasRequiredAssurance(token, user)) {
       return json({ error: 'SIGN_IN_REQUIRED' }, 401)
     }
-    if (!pilotUsers.has(user.id)) return json({ error: 'PILOT_ONLY' }, 403)
-
     const livekitUrl = Deno.env.get('LIVEKIT_URL')
     const key = Deno.env.get('LIVEKIT_API_KEY')
     const secret = Deno.env.get('LIVEKIT_API_SECRET')
@@ -54,10 +51,23 @@ Deno.serve(async (request) => {
     if (budget.error) return json({ error: 'VOICE_BACKEND_UNAVAILABLE' }, 503)
     if (budget.data !== true) return json({ error: 'RATE_LIMITED' }, 429)
 
-    const metadata = user.user_metadata?.display_name ?? user.user_metadata?.full_name
-    const name = typeof metadata === 'string' ? metadata.trim().slice(0, 60) : ''
+    const profileRow = await admin
+      .from('profiles')
+      .select('display_name, avatar_url')
+      .eq('id', user.id)
+      .maybeSingle()
+    const metadataName = user.user_metadata?.display_name ?? user.user_metadata?.full_name
+    const rawName = (typeof profileRow.data?.display_name === 'string' && profileRow.data.display_name.trim())
+      ? profileRow.data.display_name
+      : (typeof metadataName === 'string' ? metadataName : '')
+    const name = rawName.trim().slice(0, 60)
+    const metadataAvatar = user.user_metadata?.avatar_url
+    const rawAvatar = (typeof profileRow.data?.avatar_url === 'string' && profileRow.data.avatar_url.trim())
+      ? profileRow.data.avatar_url.trim()
+      : (typeof metadataAvatar === 'string' ? metadataAvatar.trim() : '')
+    const avatarUrl = rawAvatar.length <= 65536 ? rawAvatar : ''
     const execute = voiceRoomService(livekitUrl, key, secret)
-    return json(await execute(action, body, { id: user.id, name: name || 'Katılımcı' }))
+    return json(await execute(action, body, { id: user.id, name: name || 'Katılımcı', avatarUrl }))
   } catch (error) {
     if (error instanceof VoiceRoomError) return json({ error: error.code }, error.status)
     return json({ error: 'VOICE_BACKEND_UNAVAILABLE' }, 503)
