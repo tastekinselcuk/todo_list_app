@@ -1,6 +1,16 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript'),path=require('node:path')
-const exportsObject={}
-vm.compileFunction(ts.transpileModule(fs.readFileSync('src/features/pomodoro/lib/focusEnvironment.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,['exports'])(exportsObject)
+function loadModule(filename, importModule = require) {
+  const source = fs.readFileSync(filename, 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  })
+  const exports = {}
+  vm.compileFunction(outputText, ['exports', 'require'])(exports, importModule)
+  return exports
+}
+const storage = loadModule('src/lib/storage.ts')
+const exportsObject = loadModule('src/features/pomodoro/lib/focusEnvironment.ts', name =>
+  name === '@/lib/storage' ? storage : require(name))
 const {normalizeFocusAppearance,focusBackgrounds,focusTracks,FocusSoundPlayer}=exportsObject
 function mediaFixture(){
  const states=[],media=[],positions=[]

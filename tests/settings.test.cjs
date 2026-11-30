@@ -93,6 +93,8 @@ function fixture(view = 'src/views/WorkspaceCustomizer.vue', count = 2, viewProp
       '@/components/ui/CustomSelect.vue': { default: {} },
       '@/components/WorkspaceManager.vue': { default: {} },
       '@/components/AccountSettings.vue': { default: {} },
+      '@/components/TeamsManager.vue': { default: {} },
+      '@/components/SocialIdentitySettings.vue': { default: {} },
       '@/components/ui/WorkspaceRail.vue':{default:{}}, '@/components/ui/WorkspacePicker.vue':{default:{}},
       '@/lib/workspaceSections':pageNavigation,
       '@/lib/workspaceScope':{useWorkspaceDraft:(_key,initial)=>vue.ref(initial)},
@@ -105,16 +107,30 @@ function fixture(view = 'src/views/WorkspaceCustomizer.vue', count = 2, viewProp
   }
 }
 
-test('workspace settings entry scrolls without hiding preferences or account settings',async()=>{
- const props=vue.reactive({initialSection:'general',focusAccount:0,focusWorkspaces:0}),f=fixture('src/views/WorkspaceCustomizer.vue',2,props),scrolls=[]
- try{
-  f.state.workspacePanel.value={scrollIntoView:options=>scrolls.push(options)}
-  props.initialSection='workspaces';await new Promise(setImmediate);await vue.nextTick()
-  assert.equal(scrolls.length,1)
-  props.focusWorkspaces++;await new Promise(setImmediate);assert.equal(scrolls.length,2,'reopening workspace management scrolls even on the same page')
-  props.initialSection='general';props.focusAccount=1;await vue.nextTick()
-  assert.equal(scrolls.length,2);assert.equal(f.calls.length,0)
- }finally{f.close()}
+test('workspace and account requests activate the matching settings tab', async () => {
+  const props = vue.reactive({ initialSection: undefined, focusAccount: 0, focusWorkspaces: 0 })
+  const f = fixture('src/views/WorkspaceCustomizer.vue', 2, props)
+  try {
+    props.initialSection = 'workspaces'
+    await vue.nextTick()
+    assert.equal(f.state.activeTab.value, 'workspaces')
+
+    props.initialSection = 'modules'
+    await vue.nextTick()
+    assert.equal(f.state.activeTab.value, 'modules')
+
+    props.initialSection = undefined
+    props.focusWorkspaces++
+    await vue.nextTick()
+    assert.equal(f.state.activeTab.value, 'workspaces')
+
+    props.focusAccount++
+    await vue.nextTick()
+    assert.equal(f.state.activeTab.value, 'profile')
+    assert.equal(f.calls.length, 0)
+  } finally {
+    f.close()
+  }
 })
 
 test('module selections show pending and success feedback and cannot submit twice', async () => {

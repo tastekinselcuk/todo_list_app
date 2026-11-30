@@ -39,7 +39,7 @@ async function createFullFixture() {
   `)
 
   await db.exec(baselineTransaction())
-  await db.exec('set search_path=public')
+  await db.exec('set search_path=public; set row_security=on')
   for (const file of migrationFiles().filter(f => f.version > contract.through)) {
     await db.exec(migrationTransaction(file))
   }
