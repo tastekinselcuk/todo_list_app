@@ -107,15 +107,7 @@ create policy "ai_messages_owner_all" on public.ai_messages
     )
   );
 
--- 3. Opt-in harmless user/workspace AI preferences memory (never stores secrets, finance, or vault data)
-create table if not exists public.ai_user_preferences (
-  user_id uuid not null references auth.users(id) on delete cascade,
-  workspace_id uuid not null references public.workspaces(id) on delete cascade,
-  opt_in_memory boolean not null default false,
-  preferences jsonb not null default '{}'::jsonb check (jsonb_typeof(preferences) = 'object'),
-  updated_at timestamptz not null default clock_timestamp(),
-  primary key (user_id, workspace_id)
-);
+ 
 
 alter table public.ai_user_preferences enable row level security;
 

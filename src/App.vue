@@ -17,15 +17,15 @@
     </div>
   </div>
 
-  <div v-else :data-app-screen="currentView" class="min-h-screen bg-gradient-to-br from-background to-muted relative selection:bg-primary/30">
+  <div v-else :data-app-screen="currentView" class="bg-gradient-to-br from-background to-muted relative selection:bg-primary/30" :class="currentView === 'chat' ? 'h-dvh max-h-dvh overflow-hidden' : 'min-h-screen'">
     
-    <WorkspaceRail :model-value="currentWorkspaceModule" :active-page="currentView" :enabled="enabledModules" :workspace-name="workspaces.active?.name" @update:model-value="goToWorkspace" @search="openWorkspaceAction('search')" @trash="openWorkspaceAction('trash')" @analytics="navigate('analytics')" @settings="navigate('settings')" @manage="openWorkspaceSettings" />
+    <WorkspaceRail :model-value="currentWorkspaceModule" :active-page="currentView" :enabled="enabledModules" :workspace-name="workspaces.active?.name" :chat-unread-count="chatStore.totalUnreadCount" @update:model-value="goToWorkspace" @search="openWorkspaceAction('search')" @trash="openWorkspaceAction('trash')" @community="navigate('community')" @chat="navigate('chat')" @analytics="navigate('analytics')" @settings="navigate('settings')" @manage="openWorkspaceSettings" />
 
     <UserProfileMenu v-if="!isTimerDocked" class="app-profile" :active-view="currentView" :visible="isNavbarVisible" :docked="false" @edit="openAccountSettings" @logout="handleLogout('local')" @reveal="revealNavigation" />
 
-    <div class="app-content workspace-layout px-4 sm:px-6" :data-workspace-wide="settingsStore.isFullScreen ? '' : undefined" :data-page-layout="currentView !== 'workspace' ? '' : undefined" :class="currentView === 'workspace' ? 'pb-0' : 'pb-8'" :style="{ '--app-top-space': isTimerDocked ? '5rem' : showTimerCard ? '2rem' : '4.25rem' }">
+    <div class="app-content workspace-layout px-4 sm:px-6" :data-workspace-wide="settingsStore.isFullScreen ? '' : undefined" :data-page-layout="currentView !== 'workspace' ? '' : undefined" :data-chat-full="currentView === 'chat' && !isTimerDocked ? '' : undefined" :class="currentView === 'chat' ? 'h-dvh overflow-hidden pb-2.5 flex flex-col' : currentView === 'workspace' ? 'pb-2.5' : 'pb-8'" :style="{ '--app-top-space': currentView === 'chat' ? (isTimerDocked ? '4.5rem' : '0.625rem') : (isTimerDocked ? '5rem' : showTimerCard ? '2rem' : '4.25rem') }">
 
-      <div v-show="showTimerCard || isTimerDocked || hasActiveFocus" class="pomodoro-host mx-auto grid" :style="{ gridTemplateRows: isTimerDocked ? '0fr' : '1fr' }" :class="[isTimerDocked ? 'mb-0' : 'mb-6', settingsStore.isFullScreen ? 'max-w-[98%]' : 'max-w-5xl']">
+      <div v-show="showTimerCard || isTimerDocked || hasActiveFocus" class="pomodoro-host mx-auto grid shrink-0" :style="{ gridTemplateRows: isTimerDocked ? '0fr' : '1fr' }" :class="[isTimerDocked ? 'mb-0' : 'mb-6', settingsStore.isFullScreen ? 'max-w-[98%]' : 'max-w-5xl']">
         <div class="min-h-0 overflow-hidden">
           <PomodoroTimer :navbar-visible="isNavbarVisible" :docked="isTimerDocked" :attached="workspacePinned" :header-offset="headerOffset" @expand="isNavbarExpanded = true" @collapse="restoreTimerCard" @focus-task="openFocusTask">
             <template #profile><UserProfileMenu :embedded="true" :active-view="currentView" :visible="isNavbarVisible" :docked="true" @edit="openAccountSettings" @logout="handleLogout('local')" @reveal="revealNavigation" /></template>
@@ -35,7 +35,11 @@
       
       <transition name="fade-slide" mode="out-in">
         
-        <AnalyticsView v-if="currentView === 'analytics'" :initial-section="analyticsSection" :finance-month="analyticsFinanceMonth" @enter-workspace="goToWorkspace" />
+        <CommunityGroupsView v-if="currentView === 'community'" @enter-workspace="goToWorkspace" />
+
+        <ChatView v-else-if="currentView === 'chat'" @enter-workspace="goToWorkspace" />
+
+        <AnalyticsView v-else-if="currentView === 'analytics'" :initial-section="analyticsSection" :finance-month="analyticsFinanceMonth" @enter-workspace="goToWorkspace" />
 
         <div v-else-if="currentView === 'settings'" class="min-w-0">
           <WorkspaceCustomizer :focus-account="accountFocusRequest" :focus-workspaces="workspaceFocusRequest" :initial-section="settingsSection" @logout="handleLogout" />
@@ -60,6 +64,8 @@
     <ToastContainer />
     <ConfirmModal />
     <SharingDialog />
+    <FocusRoomDialog />
+    <VoiceRoomPanel />
     
   </div>
   </MfaGate>
@@ -78,13 +84,19 @@ import { useI18n } from 'vue-i18n'
 import { useWorkspacesStore } from '@/stores/workspaces'
 import { startWorkspaceReminders } from '@/lib/workspaceReminders'
 import { useSharingStore } from '@/stores/sharing'
+import { useTeamsStore } from '@/stores/teams'
+import { useChatStore } from '@/stores/chat'
 import { workspaceSectionFor } from '@/lib/workspaceSections'
 import { supabase } from '@/lib/supabase'
 import { navigationModules } from '@/lib/moduleCatalog'
 import { discardStoredInputDrafts } from '@/lib/storage'
 import SharingDialog from '@/components/SharingDialog.vue'
+import FocusRoomDialog from '@/features/pomodoro/components/FocusRoomDialog.vue'
+import VoiceRoomPanel from '@/components/ui/VoiceRoomPanel.vue'
 import MfaGate from '@/components/MfaGate.vue'
 
+const CommunityGroupsView=defineAsyncComponent(()=>import('@/views/CommunityGroupsView.vue'))
+const ChatView=defineAsyncComponent(()=>import('@/views/ChatView.vue'))
 const AnalyticsView=defineAsyncComponent(()=>import('@/views/AnalyticsView.vue'))
 import WorkspaceTabs from '@/views/WorkspaceTabs.vue'
 import LoginSignup from '@/views/LoginSignup.vue'
@@ -103,6 +115,8 @@ const uiStore = useUIStore()
 const workspaces = useWorkspacesStore()
 const focusTimer = usePomodoroStore()
 const sharing = useSharingStore()
+const teamsStore = useTeamsStore()
+const chatStore = useChatStore()
 const { t } = useI18n()
 watch(() => `${authStore.user?.id || ''}:${authStore.sessionPersistent}`, () => {
   if (authStore.user && authStore.sessionPersistent === false) uiStore.addToast(t('auth.sessionTemporary'), 'warning')
@@ -111,10 +125,11 @@ watch(() => `${authStore.user?.id || ''}:${authStore.sessionPersistent}`, () => 
 const isNavbarExpanded = computed({ get: () => settingsStore.isPomodoroDocked, set: value => { settingsStore.isPomodoroDocked = value } })
 const calendarConnectionResult = typeof window !== 'undefined' && window.location?.href ? calendarReturn(window.location.href) : null
 let pendingCalendarReturn=Boolean(calendarConnectionResult)
-const currentView = ref<'workspace' | 'analytics' | 'settings'>('workspace')
+const currentView = ref<'workspace' | 'community' | 'chat' | 'analytics' | 'settings'>('workspace')
 const enabledModules = computed<string[]>(() => navigationModules.filter(module => settingsStore.isModuleActive(module.id)).map(module => module.id))
 const workspaceTabs = ref<InstanceType<typeof WorkspaceTabs>>()
 const pendingWorkspaceAction = ref<'search' | 'trash' | null>(null)
+const pendingOpenItem = ref<{ module: string; record_id?: string; view?: string } | null>(null)
 const currentWorkspaceModule = ref(calendarConnectionResult?'tasks':'plans')
 const currentWorkspaceView = ref<string>()
 function rememberWorkspaceModule(module:string){
@@ -173,7 +188,7 @@ function handleNavigationKey(event: KeyboardEvent) {
 }
 function handleSharingConflict() { uiStore.addToast(t('sharing.conflict'), 'warning') }
 function handleSharingSaveError() { uiStore.addToast(t('sharing.errors.SAVE_FAILED'), 'error') }
-function navigate(view: 'workspace' | 'analytics' | 'settings') {
+function navigate(view: 'workspace' | 'community' | 'chat' | 'analytics' | 'settings') {
   pendingWorkspaceAction.value = null
   if(view==='analytics'){analyticsSection.value='activity';analyticsFinanceMonth.value=undefined}
   if(view==='settings')settingsSection.value='general'
@@ -213,6 +228,77 @@ watch([workspaceTabs, pendingWorkspaceAction], async ([tabs, action]) => {
   if (action === 'search') await tabs.openSearch()
   else tabs.openTrash()
 }, { flush: 'post' })
+watch([workspaceTabs, pendingOpenItem], async ([tabs, item]) => {
+  if (!tabs || !item) return
+  pendingOpenItem.value = null
+  if (item.record_id) {
+    tabs.openItem({ module: item.module as never, record_id: item.record_id, child_id: null, title: '', preview: '', meta: {} })
+  } else if (item.view) {
+    tabs.selectModuleView(item.module, item.view)
+  } else {
+    tabs.selectModule(item.module)
+  }
+}, { flush: 'post' })
+function handleWorkspaceOpenItem(event: Event) {
+  const detail = (event as CustomEvent<{ module?: string; record_id?: string; view?: string; workspace_id?: string }>)?.detail
+  if (!detail?.module) return
+  if (detail.workspace_id && detail.workspace_id !== workspaces.activeId && workspaces.available.some(w => w.id === detail.workspace_id)) {
+    workspaces.switchTo(detail.workspace_id)
+  }
+  pendingWorkspaceAction.value = null
+  targetWorkspaceTab.value = detail.module
+  if (detail.view) targetWorkspaceView.value = detail.view
+  currentWorkspaceModule.value = detail.module
+  workspaceNavigationRequest.value++
+  pendingOpenItem.value = { module: detail.module, record_id: detail.record_id, view: detail.view }
+  currentView.value = 'workspace'
+}
+function handleWorkspaceOpenCommunity(event: Event) {
+  const detail = (event as CustomEvent<{ teamId?: string }>)?.detail
+  if (detail?.teamId) {
+    teamsStore.selectedTeamId = detail.teamId
+    void teamsStore.loadGroupDetail(detail.teamId)
+  }
+  navigate('community')
+}
+async function handleWorkspaceOpenChat(event: Event) {
+  const detail = (event as CustomEvent<{ conversationId?: string; teamId?: string; userId?: string }>)?.detail
+  navigate('chat')
+  if (!detail) return
+  if (detail.teamId) {
+    await chatStore.openTeamChat(detail.teamId)
+  } else if (detail.userId) {
+    await chatStore.openDirectMessage(detail.userId)
+  } else if (detail.conversationId) {
+    await chatStore.selectConversation(detail.conversationId)
+  }
+}
+let wasCommunityFocusing = false
+watch(
+  () => `${authStore.user?.id || ''}:${workspaces.loaded}:${focusTimer.isRunning}:${focusTimer.modeKey}:${focusTimer.currentTarget?.title || ''}`,
+  () => {
+    if (!authStore.user?.id || !workspaces.loaded || workspaces.sharingAvailable === false) return
+    const active = focusTimer.isRunning && focusTimer.modeKey === 'focus'
+    if (active) {
+      wasCommunityFocusing = true
+      void teamsStore.setLiveFocusStatus(true, focusTimer.currentTarget?.title || '', Math.round(focusTimer.sessionSeconds / 60))
+    } else if (wasCommunityFocusing) {
+      wasCommunityFocusing = false
+      void teamsStore.setLiveFocusStatus(false)
+    }
+  },
+)
+watch(
+  () => focusTimer.completionSequence,
+  (seq, prev) => {
+    if (!seq || seq === prev) return
+    if (!authStore.user?.id || !workspaces.loaded || workspaces.sharingAvailable === false) return
+    if (focusTimer.lastCompletedMode === 'focus' && focusTimer.sessionSeconds >= 60) {
+      wasCommunityFocusing = false
+      void teamsStore.recordFocusSession(focusTimer.sessionSeconds, focusTimer.currentTarget?.title || '', 'pomodoro')
+    }
+  },
+)
 async function openFocusTask(wid:string){
   if(!workspaces.available.some(item=>item.id===wid))return
   workspaces.switchTo(wid);await nextTick();goToWorkspace('plans')
@@ -236,6 +322,9 @@ onMounted(async () => {
   window.addEventListener('keydown', handleNavigationKey)
   window.addEventListener('sharing-conflict', handleSharingConflict)
   window.addEventListener('sharing-save-error', handleSharingSaveError)
+  window.addEventListener('workspace-open-item', handleWorkspaceOpenItem)
+  window.addEventListener('workspace-open-community', handleWorkspaceOpenCommunity)
+  window.addEventListener('workspace-open-chat', handleWorkspaceOpenChat)
   themeStore.initializeTheme()
   try {
     stopAuthListener = authStore.setupAuthListener()
@@ -251,6 +340,9 @@ onUnmounted(() => {
   window.removeEventListener('keydown', handleNavigationKey)
   window.removeEventListener('sharing-conflict', handleSharingConflict)
   window.removeEventListener('sharing-save-error', handleSharingSaveError)
+  window.removeEventListener('workspace-open-item', handleWorkspaceOpenItem)
+  window.removeEventListener('workspace-open-community', handleWorkspaceOpenCommunity)
+  window.removeEventListener('workspace-open-chat', handleWorkspaceOpenChat)
   if (scrollFrame) cancelAnimationFrame(scrollFrame)
 })
 
@@ -260,7 +352,7 @@ watch(() => authStore.user?.id, async (id, previous) => {
   pendingWorkspaceAction.value = null
   targetWorkspaceTab.value = undefined
   targetWorkspaceView.value = undefined;currentWorkspaceView.value=undefined
-  if (id) { discardStoredInputDrafts(id);await workspaces.load();if(workspaces.error==='MFA_REQUIRED')window.dispatchEvent(new Event('mfa-required'));if(pendingCalendarReturn&&authStore.user?.id===id){pendingCalendarReturn=false;goToWorkspace('tasks')} }
+  if (id) { discardStoredInputDrafts(id);await workspaces.load();if(workspaces.error==='MFA_REQUIRED')window.dispatchEvent(new Event('mfa-required'));void chatStore.loadConversations();if(pendingCalendarReturn&&authStore.user?.id===id){pendingCalendarReturn=false;goToWorkspace('tasks')} }
 }, { immediate: true, flush: 'sync' })
 watch(() => workspaces.activeId, (id,previous) => {
   pendingWorkspaceAction.value = null
@@ -300,19 +392,19 @@ const handleLogout = async (scope: 'local' | 'global' = 'local') => {
 .workspace-width-transition, .page-width-transition { transition: max-width 300ms cubic-bezier(.22,1,.36,1); }
 .pomodoro-host { transition: grid-template-rows 240ms cubic-bezier(.22,1,.36,1), margin-bottom 240ms cubic-bezier(.22,1,.36,1); }
 @media (min-width:1024px) {
-  body:has([data-workspace-rail]) { --workspace-sidebar-inset:104px; --workspace-content-shift:calc((var(--workspace-sidebar-inset) - 24px) / 2); }
-  /* Third width: the pinned rail's 12px offset + its width + a 16px gap, mirrored on the right. */
+  body:has([data-workspace-rail]) { --workspace-sidebar-inset:90px; --workspace-right-inset:64px; --workspace-content-shift:calc((var(--workspace-sidebar-inset) - var(--workspace-right-inset)) / 2); }
+  /* Pinned rail: reserve 10px offset + rail width + 20px gap on the left, keep 64px on the right for the floating AI button. */
   body:has(.workspace-layout[data-workspace-wide]):has([data-workspace-rail][data-pinned-open]),
   body:has(.workspace-layout[data-page-layout]):has([data-workspace-rail][data-pinned-open]) {
-    --workspace-sidebar-inset:calc(var(--workspace-rail-open-width) + 28px);
-    --workspace-right-inset:var(--workspace-sidebar-inset);
+    --workspace-sidebar-inset:calc(var(--workspace-rail-open-width) + 30px);
+    --workspace-right-inset:64px;
     --workspace-content-shift:0px;
     --workspace-wide-max:100%;
   }
   body:has([data-workspace-assistant]),
   body:has(.workspace-layout[data-workspace-wide]):has([data-workspace-rail][data-pinned-open]):has([data-workspace-assistant]),
   body:has(.workspace-layout[data-page-layout]):has([data-workspace-rail][data-pinned-open]):has([data-workspace-assistant]) {
-    --workspace-right-inset:calc(var(--workspace-ai-user-width, var(--workspace-ai-open-width)) + 28px);
+    --workspace-right-inset:calc(var(--workspace-ai-user-width, var(--workspace-ai-open-width)) + 30px);
     --workspace-content-shift:0px;
     --workspace-wide-max:100%;
   }
@@ -323,13 +415,19 @@ const handleLogout = async (scope: 'local' | 'global' = 'local') => {
   body:has([data-workspace-assistant]) .profile-host.app-profile,
   body:has([data-workspace-assistant]) .pomodoro-dock,
   body:has(.workspace-layout[data-workspace-wide]):has([data-workspace-rail][data-pinned-open]):has([data-workspace-assistant]) .pomodoro-dock,
-  body:has(.workspace-layout[data-page-layout]):has([data-workspace-rail][data-pinned-open]):has([data-workspace-assistant]) .pomodoro-dock { right:calc(var(--workspace-ai-user-width, var(--workspace-ai-open-width)) + 24px); }
-  .app-content.workspace-layout { padding-left:var(--workspace-sidebar-inset,104px); padding-right:var(--workspace-right-inset,24px); }
+  body:has(.workspace-layout[data-page-layout]):has([data-workspace-rail][data-pinned-open]):has([data-workspace-assistant]) .pomodoro-dock { right:calc(var(--workspace-ai-user-width, var(--workspace-ai-open-width)) + 22px); }
+  .app-content.workspace-layout { padding-left:var(--workspace-sidebar-inset,90px); padding-right:var(--workspace-right-inset,24px); }
   .workspace-layout[data-workspace-wide] .workspace-width-transition,
   .workspace-layout[data-workspace-wide] .page-width-transition,
   .workspace-layout[data-workspace-wide] .pomodoro-host { max-width:var(--workspace-wide-max,98%); }
   body:has(.workspace-layout[data-workspace-wide]):has([data-workspace-rail][data-pinned-open]) .pomodoro-dock,
   body:has(.workspace-layout[data-page-layout]):has([data-workspace-rail][data-pinned-open]) .pomodoro-dock { right:var(--workspace-right-inset); }
+  body:has([data-app-screen="chat"]):has([data-workspace-rail]) { --workspace-sidebar-inset:82px; --workspace-right-inset:10px; --workspace-content-shift:0px; }
+  body:has([data-app-screen="chat"] .workspace-layout):has([data-workspace-rail][data-pinned-open]) { --workspace-sidebar-inset:calc(var(--workspace-rail-open-width) + 22px); --workspace-right-inset:10px; --workspace-content-shift:0px; }
+  body:has([data-app-screen="chat"]):has([data-workspace-assistant]) { --workspace-right-inset:calc(var(--workspace-ai-user-width, var(--workspace-ai-open-width)) + 30px); }
+  body:has(.workspace-layout[data-chat-full]) .profile-host.app-profile { position:fixed; top:22px !important; right:24px; }
+  body:has([data-workspace-assistant]):has(.workspace-layout[data-chat-full]) .profile-host.app-profile { right:calc(var(--workspace-ai-user-width, var(--workspace-ai-open-width)) + 44px); }
+  .workspace-layout[data-chat-full] .chat-detail-header { padding-right:140px; }
 }
 .fade-slide-enter-active { transition: opacity 220ms ease, transform 220ms cubic-bezier(.22,1,.36,1); }
 .fade-slide-leave-active { transition: opacity 140ms ease, transform 140ms ease; }

@@ -2,7 +2,7 @@
   <div ref="workspaceStage" class="workspace-stage relative">
     <div
       ref="workspaceShell"
-      class="workspace-shell group/workspace bg-card/60 text-card-foreground px-4 pb-5 pt-3 sm:px-6 sm:pb-6 rounded-[1.75rem] shadow-[0_6px_24px_rgb(0,0,0,0.025)] border border-border/60 relative"
+      class="workspace-shell group/workspace bg-card/60 text-card-foreground px-4 pb-5 pt-3 sm:px-6 sm:pb-6 rounded-[22px] shadow-[0_6px_24px_rgb(0,0,0,0.025)] border border-border/60 relative"
       :style="{ '--workspace-content-max': settingsStore.isFullScreen ? 'none' : undefined }"
     >
 
@@ -12,19 +12,6 @@
         <div class="relative z-20 flex min-w-0 items-center gap-1 pr-8 !mt-0">
           <WorkspaceModulePicker :model-value="activeTab" :active-view="activeModuleView" :enabled="activeModules.map(tab=>tab.id)" @update:model-value="selectModule" @navigate="selectModuleView" />
         </div>
-
-        <button
-          type="button"
-          data-open-ai-assistant
-          class="absolute top-0 right-8 z-20 !m-0 p-1.5 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-full transition-all duration-300 opacity-0 scale-90 pointer-events-none group-hover/workspace:opacity-100 group-hover/workspace:scale-100 group-hover/workspace:pointer-events-auto focus-visible:opacity-100 focus-visible:scale-100 focus-visible:pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 [@media(hover:none)]:opacity-100 [@media(hover:none)]:scale-100 [@media(hover:none)]:pointer-events-auto"
-          :class="assistantOpen ? '!opacity-100 !scale-100 !pointer-events-auto text-primary bg-primary/10' : ''"
-          :title="t('ai.openAssistant')"
-          :aria-label="t('ai.openAssistant')"
-          :aria-pressed="assistantOpen"
-          @click="assistantOpen = !assistantOpen"
-        >
-          <Sparkles class="w-4 h-4" />
-        </button>
 
         <button
           type="button"
@@ -55,6 +42,18 @@
 
       <WorkspaceTrash v-if="trashOpen" @close="trashOpen = false" />
       <WorkspaceAssistant v-if="assistantOpen" @close="assistantOpen = false" />
+      <button
+        v-if="!assistantOpen"
+        type="button"
+        data-open-ai-assistant
+        class="fixed bottom-2.5 right-2.5 z-50 inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border/50 bg-card/70 text-muted-foreground/80 shadow-sm backdrop-blur-md transition-all duration-200 hover:border-border hover:bg-card/95 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+        :title="t('ai.openAssistant')"
+        :aria-label="t('ai.openAssistant')"
+        :aria-pressed="assistantOpen"
+        @click="assistantOpen = true"
+      >
+        <Sparkles class="h-4 w-4" />
+      </button>
       <WorkspaceSearch ref="contentSearch" :enabled="activeModules.map(tab => tab.id)" @select="selectSearchHit" />
 
     </div>
@@ -163,7 +162,7 @@ let workspaceScroll: ReturnType<typeof createWorkspaceScroll> | undefined
 provide(searchScrollKey, (element, behavior) => workspaceScroll?.reveal(element, behavior))
 onMounted(() => {
   if (workspaceStage.value && workspaceShell.value && workspaceNavigation.value && moduleViewport.value && moduleContent.value) {
-    workspaceScroll = createWorkspaceScroll(workspaceStage.value, workspaceShell.value, workspaceNavigation.value, moduleViewport.value, moduleContent.value, { headerInset: props.headerInset, onPinned: pinned => emit('pinned', pinned), onHeaderOffset: offset => emit('header-offset', offset) })
+    workspaceScroll = createWorkspaceScroll(workspaceStage.value, workspaceShell.value, workspaceNavigation.value, moduleViewport.value, moduleContent.value, { headerInset: props.headerInset, minTopInset: 14, bottomInset: 14, onPinned: pinned => emit('pinned', pinned), onHeaderOffset: offset => emit('header-offset', offset) })
   }
 })
 onBeforeUnmount(() => workspaceScroll?.dispose())
@@ -203,20 +202,21 @@ const stopTrashChanges=onTrashChange(change=>{if(change.owner===workspaces.userI
 onBeforeUnmount(()=>{stopTrashMoves();stopTrashChanges()})
 watch(() => workspaces.sessionKey, () => { destination.value = null;contentSearch.value?.close() })
 async function openTabSearch() { await contentSearch.value?.open() }
-defineExpose({ openSearch: openTabSearch, openTrash: () => { trashOpen.value = true }, openAssistant: () => { assistantOpen.value = true }, selectModule })
 function selectSearchHit(hit: SearchHit) {
   if (['secure','finance'].includes(hit.module) || !activeModules.value.some(tab => tab.id === hit.module)) return
   destination.value = { ...hit, sequence: ++searchSequence }
   activeTab.value = hit.module
 }
+defineExpose({ openSearch: openTabSearch, openTrash: () => { trashOpen.value = true }, openAssistant: () => { assistantOpen.value = true }, selectModule, selectModuleView, openItem: selectSearchHit })
 provide(workspaceOpenItemKey,selectSearchHit)
 function handleShortcut(event: KeyboardEvent) {
   if (event.defaultPrevented) return
-  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+  const key = event.key.toLowerCase()
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && key === 'f') {
     if (document.querySelector('dialog[open]') && !document.querySelector('.workspace-search[open]')) return
     event.preventDefault()
     void openTabSearch()
-  } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'j') {
+  } else if ((event.ctrlKey || event.metaKey) && !event.altKey && key === 'j') {
     event.preventDefault()
     assistantOpen.value = !assistantOpen.value
   }

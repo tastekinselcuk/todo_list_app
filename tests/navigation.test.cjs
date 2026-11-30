@@ -78,8 +78,16 @@ function harness(authOverride) {
     '@/stores/auth': { useAuthStore: () => authOverride || ({ isLoading: false, isAuthenticated: true, user: { id: 'owner', email: 'user@example.com' }, async initializeAuth() {}, setupAuthListener() {} }) },
     '@/stores/settings': { useSettingsStore: () => settings }, '@/stores/theme': { useThemeStore: () => theme },
     '@/stores/workspaces': { useWorkspacesStore: () => workspaces },
+    '@/stores/profile': { useProfileStore: () => ({ profile: null, async load() { return null } }) },
+    '@/stores/social': { useSocialStore: () => ({ incoming: [], outgoing: [], connections: [], notifications: [], unreadCount: 0, async load() {} }) },
+    '@/components/ui/NotificationCenter.vue': { default: placeholder('Notifications') },
     '@/stores/sharing': { useSharingStore: () => ({ start() {}, stop() {} }) },
+    '@/stores/teams': { useTeamsStore: () => ({ selectedTeamId: null, unavailable: false, async setLiveFocusStatus() {}, async recordFocusSession() {}, async loadTeams() {}, async loadGroupDetail() {} }) },
+    '@/stores/chat': { useChatStore: () => ({ totalUnreadCount: 0, unavailable: false, conversations: [], async loadConversations() {}, async openTeamChat() {}, async openDirectMessage() {}, async selectConversation() {} }) },
+    '@/stores/focusRooms': { useFocusRoomsStore: () => ({ dialogOpen: false, activeRoom: null }) },
     '@/components/SharingDialog.vue': { default: placeholder('Sharing') },
+    '@/features/pomodoro/components/FocusRoomDialog.vue': { default: placeholder('FocusRoom') },
+    '@/components/ui/VoiceRoomPanel.vue': { default: placeholder('VoiceRoom') },
     '@/components/MfaGate.vue': { default: {setup:(_props,{slots})=>()=>slots.default?.()} },
     '@/stores/ui': { useUIStore: () => ({ clearUndoToasts() {}, resolveConfirm() {}, async showConfirm() { return false }, addToast() {} }) },
     '@/lib/workspaceScroll': { createWorkspaceScroll: () => ({refresh(){},reset(){},settle(){},reveal(){},dispose(){}}) },
@@ -88,12 +96,14 @@ function harness(authOverride) {
     '@/lib/workspaceSections': workspaceSections, '@/lib/workspaceNavigation': workspaceNavigation,
     '@/features/analytics/lib/focusService': { focusJournal: () => undefined },
     '@/lib/supabase': { supabase: { rpc: async () => ({error:{code:'PGRST202'}}) } },
+    '@/views/CommunityGroupsView.vue': { __esModule:true,default: placeholder('Community') },
+    '@/views/ChatView.vue': { __esModule:true,default: placeholder('Chat') },
     '@/views/AnalyticsView.vue': { __esModule:true,default: placeholder('Analytics') },
     '@/views/WorkspaceCustomizer.vue': { __esModule:true,default: placeholder('Settings') },
     '@/components/ui/WorkspaceSearch.vue': { default: placeholder('Search') },
-    '@/components/ui/WorkspaceRail.vue': { default: {props:['modelValue','enabled','activePage'],emits:['update:modelValue','search','trash','analytics','settings','manage'],setup(props,{emit}){return()=>vue.h('aside',{'data-workspace-rail':'', 'data-active-page':props.activePage},[
+    '@/components/ui/WorkspaceRail.vue': { default: {props:['modelValue','enabled','activePage','chatUnreadCount'],emits:['update:modelValue','search','trash','community','chat','analytics','settings','manage'],setup(props,{emit}){return()=>vue.h('aside',{'data-workspace-rail':'', 'data-active-page':props.activePage},[
       ...workspaceSections.getWorkspaceSections(props.enabled).map(section=>vue.h('button',{'aria-label':`workspaceNav.sections.${section.id}`,'aria-current':props.activePage==='workspace'&&workspaceSections.workspaceSectionFor(props.modelValue)===section.id?'page':undefined,onClick:()=>emit('update:modelValue',workspaceSections.chooseWorkspaceSectionModule(section))},section.id)),
-      ...['search','trash','analytics','settings'].map(action=>vue.h('button',{'aria-label':['analytics','settings'].includes(action)?`app.${action}`:`workspaceNav.${action}`,'aria-current':props.activePage===action?'page':undefined,onClick:()=>emit(action)},action))
+      ...['community','chat','search','trash','analytics','settings'].map(action=>vue.h('button',{'aria-label':action==='community'?'community.navTitle':action==='chat'?'chat.navTitle':['analytics','settings'].includes(action)?`app.${action}`:`workspaceNav.${action}`,'aria-current':props.activePage===action?'page':undefined,onClick:()=>emit(action)},action))
     ])}} },
     '@/components/ui/WorkspaceModulePicker.vue': { default: placeholder('Module picker') },
     '@/views/WorkspaceTabs.vue': { default: placeholder('Workspace') }, '@/views/LoginSignup.vue': { default: placeholder('Login') },
@@ -108,6 +118,7 @@ function harness(authOverride) {
   dependencies['./PomodoroViewIcon.vue'] = { default: component('src/features/pomodoro/components/PomodoroViewIcon.vue') }
   dependencies['../lib/focusEnvironment'] = focusEnvironment
   dependencies['./PlanFocusSettings.vue'] = { default: placeholder('Plan focus settings') }
+  dependencies['./PomodoroSettingsPanel.vue'] = { default: component('src/features/pomodoro/components/PomodoroSettingsPanel.vue') }
   dependencies['./PomodoroFocus.vue'] = { default: component('src/features/pomodoro/components/PomodoroFocus.vue') }
   dependencies['@/features/pomodoro/components/PomodoroTimer.vue'] = { default: component('src/features/pomodoro/components/PomodoroTimer.vue') }
   const host = tag => ({ tag, tagName: tag.toUpperCase(), children: [], props: {}, parent: null, style: {}, offsetLeft: 4, offsetWidth: 80,
@@ -835,22 +846,34 @@ test('all analytics report sections render together, including finance, without 
  }finally{app.unmount()}
 })
 
-test('settings renders preferences, account, workspaces and module controls on the same page',async()=>{
+test('settings renders preferences, account, workspaces and module controls across clean master-detail tabs',async()=>{
  const h=harness()
  h.dependencies['@/lib/themePalettes']=load(fs.readFileSync('src/lib/themePalettes.ts','utf8'))
  h.dependencies['@/lib/sharing']={shareableModules:['plans','detailed']}
  h.dependencies['@/components/ui/CustomSelect.vue']={default:{}}
- h.dependencies['@/components/AccountSettings.vue']={default:{props:['focusRequest'],setup:(_,{slots})=>()=>vue.h('section',{'data-account-settings':''},slots.preferences?.())}}
+ h.dependencies['@/components/AccountSettings.vue']={default:{props:['focusRequest','section'],setup:(props,{slots})=>()=>vue.h('section',{'data-account-settings':props.section||'all'},slots.preferences?.())}}
+ h.dependencies['@/components/SocialIdentitySettings.vue']={default:{props:['section'],setup:(props)=>()=>vue.h('section',{'data-social-settings':props.section||'all'})}}
  h.dependencies['@/components/WorkspaceManager.vue']={default:{setup:()=>()=>vue.h('section',{'data-workspace-manager':''})}}
+ h.dependencies['@/components/TeamsManager.vue']={default:{setup:()=>()=>vue.h('section',{'data-teams-manager':''})}}
  const app=h.renderer.createApp(h.component('src/views/WorkspaceCustomizer.vue'))
  try{
   app.mount(h.root);await settle()
-  assert.ok(h.find(node=>node.props['data-account-settings']!==undefined))
+  assert.ok(h.find(node=>node.props['data-account-settings']==='profile'))
   assert.ok(h.find(node=>node.props.id==='general-preferences'))
+  assert.equal(h.find(node=>node.props['data-workspace-rail']!==undefined),undefined)
+  // Switch to workspaces tab
+  h.find(node=>node.props['data-settings-tab']==='workspaces').props.onClick()
+  await settle()
   assert.ok(h.find(node=>node.props['data-workspace-manager']!==undefined))
+  // Switch to modules tab
+  h.find(node=>node.props['data-settings-tab']==='modules').props.onClick()
+  await settle()
   assert.ok(h.find(node=>node.props.id==='workspace-tools'))
   assert.ok(h.find(node=>node.props.role==='switch'))
-  assert.equal(h.find(node=>node.props['data-workspace-rail']!==undefined),undefined)
+  // Switch to teams tab
+  h.find(node=>node.props['data-settings-tab']==='teams').props.onClick()
+  await settle()
+  assert.ok(h.find(node=>node.props['data-teams-manager']!==undefined))
  }finally{app.unmount()}
 })
 

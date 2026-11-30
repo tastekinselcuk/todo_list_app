@@ -9,43 +9,17 @@
       </button>
       <Transition name="focus-options">
         <div v-if="appearanceOpen" id="pomodoro-focus-appearance" ref="appearancePanel" class="focus-appearance-panel" role="group" :aria-label="t('pomodoro.appearance')">
-          <div class="focus-settings-title">{{ t('pomodoro.focusSettings') }}</div>
-          <div class="focus-settings-tabs" role="group" :aria-label="t('pomodoro.focusSettings')"><button v-for="tab in ['appearance','sound','duration'] as const" :key="tab" type="button" data-focus-control :data-settings-tab="tab" :aria-pressed="settingsTab===tab" @click="settingsTab=tab">{{ t('pomodoro.settingsTabs.'+tab) }}</button></div>
-          <div v-if="settingsTab==='appearance'">
-          <div class="focus-option-heading">{{ t('pomodoro.background') }}</div>
-          <div class="focus-backgrounds" role="group" :aria-label="t('pomodoro.background')">
-            <button v-for="scene in focusBackgrounds" :key="scene.id" type="button" class="focus-background-choice" :class="{'is-plain':scene.id==='none'}" :data-background="scene.id" data-focus-control :aria-pressed="background===scene.id" @click="chooseBackground(scene.id)"><img v-if="scene.thumbnail" :src="scene.thumbnail" alt="" loading="lazy" decoding="async" /><span>{{ t('pomodoro.backgrounds.'+scene.id) }}</span><Check v-if="background===scene.id" :size="12" aria-hidden="true" /></button>
-          </div>
-          <p v-if="backgroundLoading||backgroundError" class="focus-setting-hint" role="status">{{ t(backgroundError?'pomodoro.backgroundFailed':'pomodoro.backgroundLoading') }}</p>
-          <p v-if="selectedBackground.source" class="focus-media-credit"><a :href="selectedBackground.source" data-focus-control target="_blank" rel="noopener noreferrer">{{ selectedBackground.author }} · Unsplash</a></p>
-          <div class="focus-counter-row">
-            <div class="focus-option-heading">{{ t('pomodoro.counterStyle') }}</div>
-            <div class="focus-counter-styles" role="group" :aria-label="t('pomodoro.counterStyle')"><button v-for="counter in counters" :key="counter" type="button" data-focus-control :aria-pressed="counterStyle===counter" @click="chooseCounter(counter)"><Hash v-if="counter==='digital'" :size="14" /><Circle v-else :size="14" />{{ t('pomodoro.counters.'+counter) }}</button></div>
-          </div>
-          </div>
-          <div v-else-if="settingsTab==='sound'">
-            <div class="focus-option-heading">{{ t('pomodoro.backgroundMusic') }}</div>
-            <div class="focus-tracks" role="group" :aria-label="t('pomodoro.backgroundMusic')">
-              <div v-for="song in focusTracks" :key="song.id" class="focus-track" :class="{'is-selected':track===song.id}">
-                <button type="button" class="focus-track-choice" :data-track="song.id" data-focus-control :aria-pressed="track===song.id" @click="chooseTrack(song.id)"><CloudRain v-if="song.id==='rain'" :size="15" /><Flame v-else-if="song.id==='fireplace'" :size="15" /><Music2 v-else :size="15" /><span><strong>{{ t('pomodoro.tracks.'+song.id) }}</strong><small>{{ song.title }}</small></span><Check v-if="track===song.id" :size="13" class="track-check" /><small v-else class="track-duration">{{ formatAudioTime(song.duration) }}</small></button>
-                <div v-if="track===song.id" class="focus-track-timeline">
-                  <input class="focus-seek" type="range" min="0" :max="audioDuration" step="1" :value="audioTime" :style="{'--seek-progress':(audioDuration ? audioTime/audioDuration*100 : 0)+'%'}" data-focus-control :aria-label="t('pomodoro.seekAudio')" :aria-valuetext="t('pomodoro.audioPosition',{current:formatAudioTime(audioTime),duration:formatAudioTime(audioDuration)})" @pointerdown="beginSeeking" @input="seekAudio(Number(($event.target as HTMLInputElement).value))" @change="endSeeking" @pointerup="endSeeking" @pointercancel="endSeeking" @blur="endSeeking" />
-                  <div class="focus-audio-times" aria-hidden="true"><span>{{ formatAudioTime(audioTime) }}</span><span>{{ formatAudioTime(audioDuration) }}</span></div>
-                </div>
-              </div>
-            </div>
-            <button type="button" class="focus-music-toggle" data-focus-control :aria-pressed="soundStatus==='playing'||soundStatus==='loading'" @click="toggleMusic"><Pause v-if="soundStatus==='playing'||soundStatus==='loading'" :size="14" /><Play v-else :size="14" />{{ t(soundStatus==='loading'?'pomodoro.musicLoading':soundStatus==='playing'?'pomodoro.pauseMusic':'pomodoro.playMusic') }}</button>
-            <label class="focus-volume"><span><Volume2 v-if="volume>0" :size="14" /><VolumeX v-else :size="14" />{{ t('pomodoro.volume') }}</span><input type="range" min="0" max="100" step="1" :value="Math.round(volume*100)" data-focus-control :aria-label="t('pomodoro.volume')" @input="changeVolume(Number(($event.target as HTMLInputElement).value)/100)" /><output>{{ Math.round(volume*100) }}%</output></label>
-            <p v-if="soundStatus==='error'" class="focus-setting-hint" role="status">{{ t('pomodoro.musicFailed') }}</p>
-            <div class="focus-media-credit"><a :href="selectedTrack.source" data-focus-control target="_blank" rel="noopener noreferrer">{{ selectedTrack.title }} — {{ selectedTrack.author }}</a><a :href="selectedTrack.licenseUrl" data-focus-control target="_blank" rel="noopener noreferrer">{{ selectedTrack.license }}</a><span>{{ t('pomodoro.audioAdapted') }}</span></div>
-          </div>
-          <div v-else class="focus-duration-settings"><button v-if="targetDuration" type="button" class="focus-duration-target" data-focus-control @click="emit('target-settings')">{{ t('planFocusSettings.title') }}</button>
-            <div class="focus-duration-presets" role="group" :aria-label="t('pomodoro.timerPresets')"><button v-for="preset in focusDurationPresets" :key="preset.id" type="button" data-focus-control :data-duration-preset="preset.id" :aria-pressed="focusDurationFields.every(field=>durationDraft[field.key]===preset[field.key])" @click="chooseDurationPreset(preset)"><strong>{{ t('pomodoro.presets.'+preset.id) }}</strong><span>{{ preset.focus }} / {{ preset.shortBreak }} / {{ preset.longBreak }} {{ t('pomodoro.minutesShort') }}</span></button></div>
-            <div class="focus-duration-fields"><label v-for="field in focusDurationFields" :key="field.key"><span>{{ t('pomodoro.'+field.key) }}</span><span class="focus-duration-input"><input type="number" inputmode="numeric" :min="field.min" :max="field.max" step="1" :value="Number.isFinite(durationDraft[field.key])?durationDraft[field.key]:''" data-focus-control :data-duration-field="field.key" :aria-label="t('pomodoro.'+field.key)" :aria-invalid="durationInvalid?.key===field.key" :aria-describedby="durationInvalid?.key===field.key?'focus-duration-error':undefined" @input="changeDuration(field.key,($event.target as HTMLInputElement).valueAsNumber)" /><span aria-hidden="true">{{ t('pomodoro.minutesShort') }}</span></span></label></div>
-            <p v-if="durationInvalid" id="focus-duration-error" class="focus-setting-hint focus-duration-error" role="alert">{{ t('pomodoro.durationRange',{mode:t('pomodoro.'+durationInvalid.key),min:durationInvalid.min,max:durationInvalid.max}) }}</p>
-            <p class="focus-setting-hint">{{ t(targetDuration?'pomodoro.targetDurationHint':running||canReset||remote?'pomodoro.durationRunningHint':'pomodoro.durationHint') }}</p>
-            <button type="button" class="focus-duration-apply" data-focus-control :disabled="busy || Boolean(durationInvalid) || !durationChanged" @click="applyDurations"><Check v-if="durationApplied" :size="13" />{{ t(durationApplied?'pomodoro.durationApplied':'pomodoro.apply') }}</button>
-          </div>
+          <PomodoroSettingsPanel
+            ref="settingsPanelRef"
+            :durations="durations"
+            :target-duration="targetDuration"
+            :running="running"
+            :remote="remote"
+            :busy="busy"
+            :can-reset="canReset"
+            @configure="emit('configure', $event)"
+            @target-settings="emit('target-settings')"
+          />
         </div>
       </Transition>
       <div class="focus-content">
@@ -70,52 +44,30 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Check, ChevronsRight, Circle, CloudRain, Flame, Hash, Music2, Pause, Play, RotateCcw, SlidersHorizontal, Volume2, VolumeX } from 'lucide-vue-next'
+import { ChevronsRight, Pause, Play, RotateCcw, SlidersHorizontal } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
-import { readStoredJSON, writeStoredJSON } from '@/lib/storage'
 import PomodoroViewIcon from './PomodoroViewIcon.vue'
-import { focusCounters,focusBackgrounds,focusTracks,focusDurationFields,focusDurationPresets,invalidFocusDuration,normalizeFocusAppearance,FocusSoundPlayer,type CounterStyle,type BackgroundId,type TrackId,type FocusSoundStatus,type FocusSoundPosition } from '../lib/focusEnvironment'
-import type { ModeKey,TimerDurations } from '../stores/pomodoro'
+import PomodoroSettingsPanel from './PomodoroSettingsPanel.vue'
+import { useFocusEnvironment, resetFocusEnvironment } from '../lib/focusEnvironment'
+import type { TimerDurations } from '../stores/pomodoro'
 
 const props=withDefaults(defineProps<{time:string;mode:string;nextLabel:string;durations:{focus:number;shortBreak:number;longBreak:number};targetTitle?:string;targetDuration?:boolean;running:boolean;remote:boolean;busy:boolean;canReset:boolean;progress?:number;error?:string}>(),{progress:0})
 const emit=defineEmits<{toggle:[];reset:[];next:[];configure:[durations:TimerDurations];'target-settings':[]}>(),{t}=useI18n()
 const isOpen=ref(false),screen=ref<HTMLElement>(),toggle=ref<HTMLButtonElement>()
 const appearanceOpen=ref(false),appearanceButton=ref<HTMLButtonElement>(),appearancePanel=ref<HTMLElement>()
-const counters=focusCounters,settingsTab=ref<'appearance'|'sound'|'duration'>('appearance')
-const durationDraft=ref<TimerDurations>({...props.durations}),durationEdited=ref(false),durationApplied=ref(false)
-const durationInvalid=computed(()=>invalidFocusDuration(durationDraft.value))
-const durationChanged=computed(()=>focusDurationFields.some(field=>durationDraft.value[field.key]!==props.durations[field.key]))
-const appearanceKey='pomodoro-focus-appearance-v1'
-const saved=normalizeFocusAppearance(readStoredJSON<unknown>(appearanceKey,null,()=>true))
-const counterStyle=ref<CounterStyle>(saved.counter)
-const background=ref<BackgroundId>(saved.background),track=ref<TrackId>(saved.track),volume=ref(saved.volume),soundStatus=ref<FocusSoundStatus>('idle')
-const soundPosition=ref<FocusSoundPosition>({track:null,currentTime:0,duration:0}),seekDraft=ref<number|null>(null)
-const player=new FocusSoundPlayer(status=>{soundStatus.value=status},()=>new Audio(),position=>{soundPosition.value=position})
-const musicStarted=ref(false)
-const selectedBackground=computed(()=>focusBackgrounds.find(scene=>scene.id===background.value)!),selectedTrack=computed(()=>focusTracks.find(song=>song.id===track.value)!)
-const audioDuration=computed(()=>soundPosition.value.track===track.value?soundPosition.value.duration:selectedTrack.value.duration)
-const audioTime=computed(()=>Math.min(audioDuration.value,seekDraft.value??(soundPosition.value.track===track.value?soundPosition.value.currentTime:0)))
-const renderedBackground=ref<typeof focusBackgrounds[number]|null>(null),backgroundLoading=ref(false),backgroundError=ref(false),backgroundAttempt=ref(0)
+const settingsPanelRef=ref<InstanceType<typeof PomodoroSettingsPanel>>()
+
+const env=useFocusEnvironment()
+const {
+  counterStyle, background, soundStatus, musicStarted, seekDraft,
+  backgroundAttempt, backgroundLoading, backgroundError, renderedBackground,
+  selectedBackground, toggleMusic, stopMusic
+} = env
+
 const targetLabel=computed(()=>{const title=props.targetTitle?.replace(/\s+/g,' ').trim()||'',letters=Array.from(title);return letters.length>84?letters.slice(0,83).join('').trimEnd()+'…':title})
 const clockParts=computed(()=>props.time.split(':')),elapsed=computed(()=>Number.isFinite(props.progress)?Math.min(100,Math.max(0,props.progress)):0)
 let previous:HTMLElement|null=null,release:()=>void=()=>{},native=false,generation=0
 
-function saveAppearance(){writeStoredJSON(appearanceKey,{counter:counterStyle.value,background:background.value,track:track.value,volume:volume.value})}
-function chooseCounter(counter:CounterStyle){counterStyle.value=counter;saveAppearance()}
-function chooseBackground(id:BackgroundId){background.value=id;backgroundAttempt.value++;saveAppearance()}
-function chooseTrack(id:TrackId){if(id===track.value)return;const resume=soundStatus.value==='playing'||soundStatus.value==='loading';seekDraft.value=null;track.value=id;player.select(selectedTrack.value);saveAppearance();if(resume)void player.play(selectedTrack.value,volume.value)}
-function toggleMusic(){if(soundStatus.value==='playing'||soundStatus.value==='loading')player.pause();else{musicStarted.value=true;void player.play(selectedTrack.value,volume.value)}}
-function formatAudioTime(seconds:number){const value=Math.max(0,Math.floor(seconds));return Math.floor(value/60)+':'+String(value%60).padStart(2,'0')}
-function beginSeeking(event:PointerEvent){seekDraft.value=audioTime.value;try{(event.currentTarget as HTMLInputElement).setPointerCapture(event.pointerId)}catch{}}
-function seekAudio(seconds:number){if(seekDraft.value!==null)seekDraft.value=seconds;player.select(selectedTrack.value);player.seek(seconds)}
-function endSeeking(){seekDraft.value=null}
-function changeVolume(value:number){volume.value=Number.isFinite(value)?Math.min(1,Math.max(0,value)):.25;player.setVolume(volume.value);saveAppearance()}
-function stopMusic(){player.pause()}
-function chooseDurationPreset(preset:typeof focusDurationPresets[number]){durationDraft.value={focus:preset.focus,shortBreak:preset.shortBreak,longBreak:preset.longBreak};durationEdited.value=true;durationApplied.value=false}
-function changeDuration(key:ModeKey,value:number){durationDraft.value[key]=value;durationEdited.value=true;durationApplied.value=false}
-function applyDurations(){if(props.busy||durationInvalid.value||!durationChanged.value)return;emit('configure',{...durationDraft.value});durationEdited.value=false;durationApplied.value=true}
-watch(()=>props.durations,value=>{if(!durationEdited.value)durationDraft.value={...value}},{deep:true})
-watch(isOpen,opened=>{if(opened){durationDraft.value={...props.durations};durationEdited.value=false;durationApplied.value=false}})
 watch([isOpen,background,backgroundAttempt],([opened],_,cleanup)=>{
  backgroundLoading.value=false;backgroundError.value=false
  if(!opened||!selectedBackground.value.src){renderedBackground.value=null;return}
@@ -183,8 +135,8 @@ function close(){
   }else restoreFocus(origin)
 }
 onMounted(()=>window.addEventListener('pagehide',stopMusic))
-onBeforeUnmount(()=>{close();player.dispose();window.removeEventListener('pagehide',stopMusic)})
-async function openSettings(){await open();if(isOpen.value){settingsTab.value='appearance';appearanceOpen.value=true}}
+onBeforeUnmount(()=>{close();resetFocusEnvironment();window.removeEventListener('pagehide',stopMusic)})
+async function openSettings(){await open();if(isOpen.value){if(settingsPanelRef.value)settingsPanelRef.value.settingsTab='appearance';appearanceOpen.value=true}}
 defineExpose({open,close,openSettings,toggleMusic,musicStarted,soundStatus})
 </script>
 

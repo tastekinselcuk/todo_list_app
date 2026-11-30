@@ -17,6 +17,7 @@ function fixture(options={}){
  deps['@/lib/storage']=evaluate(fs.readFileSync('src/lib/storage.ts','utf8'))
  deps['../lib/focusEnvironment']=evaluate(fs.readFileSync('src/features/pomodoro/lib/focusEnvironment.ts','utf8'))
  deps['./PomodoroViewIcon.vue']={default:compile('PomodoroViewIcon')}
+ deps['./PomodoroSettingsPanel.vue']={default:compile('PomodoroSettingsPanel')}
  let fullscreen=null,requests=0,exits=0,pending
  Object.defineProperty(doc,'fullscreenElement',{get:()=>fullscreen})
  const changed=()=>doc.dispatchEvent(new dom.window.Event('fullscreenchange'))
@@ -110,7 +111,7 @@ test('one hover options menu owns placement, fullscreen, duration and linked set
    return {openPlanSettings(){targetSettings++},formattedTime:time,isRunning,durations,modeKey,sessionSeconds,canReset,remote,starting,clearing,error,errorMessageKey:'failure',completionSequence,currentTarget,progressPercentage,nextMode,init(){initialized++},shutdown(){shutdown++},async toggleTimer(){toggles++;isRunning.value=!isRunning.value},async resetTimer(){time.value='25:00';isRunning.value=false},async advanceMode(){},setMode(){},configure(value){configured++;durations.value={...value}}}
   })
   const timer=useTimer(),placement=vue.ref(false),moves=[]
-  f.deps['@/features/pomodoro/stores/pomodoro']={usePomodoroStore:useTimer,normalizeDurations:value=>value};f.deps['@/stores/ui']={useUIStore:()=>({addToast(){}})}
+  f.deps['@/features/pomodoro/stores/pomodoro']={usePomodoroStore:useTimer,normalizeDurations:value=>value};f.deps['@/stores/ui']={useUIStore:()=>({addToast(){}})};f.deps['@/stores/focusRooms']={useFocusRoomsStore:()=>({dialogOpen:false})}
   f.deps['@/lib/navigationScroll']={workspaceHeaderHeight:56};f.deps['@/lib/utils']={isDialogBackdropDoubleClick:()=>false};f.deps['./PlanFocusSettings.vue']={default:{setup:()=>()=>null}}
   const proto=f.dom.window.HTMLElement.prototype
   proto.getClientRects=function(){return this.closest('.timer-menu-modes')&&f.dom.window.innerWidth>=800?[]:[{}]}
@@ -129,7 +130,7 @@ test('one hover options menu owns placement, fullscreen, duration and linked set
   for(const button of menu().querySelectorAll('button'))button.getClientRects=()=>[{}]
   menu().dispatchEvent(new f.dom.window.KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));assert.equal(f.doc.activeElement,menu().querySelectorAll('button')[1])
   menu().dispatchEvent(new f.dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));await f.flush();assert.equal(trigger().getAttribute('aria-expanded'),'false');assert.equal(f.doc.activeElement,trigger());assert.equal(timer.isRunning,true)
-  await openMenu();await choose('pomodoro.durationSettings');assert.equal(f.doc.querySelector('.pomodoro-dialog').open,true);assert.equal(trigger().getAttribute('aria-expanded'),'false');f.doc.querySelector('.pomodoro-dialog').close()
+  await openMenu();await choose('pomodoro.timerSettings');assert.equal(f.doc.querySelector('.pomodoro-dialog').open,true);assert.equal(trigger().getAttribute('aria-expanded'),'false');f.doc.querySelector('.pomodoro-dialog').close()
   timer.currentTarget={id:'task',workspace_id:'workspace',title:'Professional study'};await f.flush();await openMenu();await choose('pomodoro.linkedSessionSettings');assert.equal(targetSettings,1);assert.equal(timer.isRunning,true)
   await openMenu();await choose('pomodoro.fullscreen');assert.ok(f.screen);assert.equal(timer.formattedTime,'24:57');assert.equal(f.screen.querySelector('button.focus-colon'),null)
   f.screen.querySelector('.focus-appearance').click();await f.flush();f.screen.querySelector('[data-settings-tab="duration"]').click();await f.flush();f.screen.querySelector('.focus-duration-target').click();await f.flush();assert.equal(targetSettings,2)
@@ -143,7 +144,7 @@ test('one hover options menu owns placement, fullscreen, duration and linked set
   for(const selector of ['.dock-clock','.dock-modes','.dock-toggle','.dock-reset','.timer-options-trigger'])assert.ok(center.querySelector(selector))
   assert.ok(dock.querySelector('.dock-profile .test-profile'));assert.equal(dock.querySelector('.dock-right,.dock-left'),null);assert.equal(dock.querySelectorAll('.timer-options-trigger').length,1)
   center.querySelector('.dock-toggle').click();await f.flush();assert.equal(timer.isRunning,false);assert.equal(toggles,1);assert.equal(audio.paused,false)
-  await openMenu();await choose('pomodoro.environmentSettings');assert.ok(f.screen.querySelector('.focus-appearance-panel'));assert.equal(audio.currentTime,73);f.screen.querySelector('.focus-exit').click();await f.flush()
+  await openMenu();await choose('pomodoro.timerSettings');assert.equal(f.doc.querySelector('.pomodoro-dialog').open,true);assert.equal(audio.currentTime,73);f.doc.querySelector('.pomodoro-dialog').close();await f.flush()
   await openMenu();f.dom.window.dispatchEvent(new f.dom.window.Event('resize'));await f.flush();assert.equal(trigger().getAttribute('aria-expanded'),'false')
   await openMenu();await choose('pomodoro.collapse');assert.equal(placement.value,false);assert.equal(audio.paused,false);assert.equal(audio.currentTime,73);assert.deepEqual(moves,['dock','card']);assert.equal(initialized,1);assert.equal(shutdown,0);assert.equal(configured,0)
  }finally{app?.unmount();f.close()}

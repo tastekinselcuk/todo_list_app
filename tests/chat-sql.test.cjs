@@ -1,0 +1,554 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const vm = require('node:vm')
+const ts = require('typescript')
+const vue = require('vue')
+const pinia = require('pinia')
+const { parse, compileScript } = require('@vue/compiler-sfc')
+const { projectDB } = require('./helpers/project-db.cjs')
+
+const ALICE = '22222222-2222-4222-8222-222222222222'
+const BOB = '33333333-3333-4333-8333-333333333333'
+const CAROL = '44444444-4444-4444-8444-444444444444'
+
+async function createChatFixture() {
+  const f = await projectDB([
+    '202610110002_pomonotes',
+    '202610110003_focus_repair',
+    '202610110001_reminder_delivery',
+  ])
+  await f.db.exec(`
+    alter table auth.users add column if not exists raw_user_meta_data jsonb default '{}'::jsonb;
+    alter table todos add column if not exists description text;
+    alter table code_snippets add column if not exists title text;
+    alter table activity_items add column if not exists title text, add column if not exists subtitle text, add column if not exists notes text;
+    create or replace function public.session_mfa_satisfied() returns boolean language sql stable as $$
+      select coalesce(nullif(current_setting('request.jwt.claim.mfa', true), ''), 'true') = 'true';
+    $$;
+  `)
+  for (const name of [
+    '202610120003_workspace_search',
+    '202610170001_workspace_trash',
+    '202610180001_tasks_calendar',
+    '202610230001_api_budgets',
+    '202611090001_unified_work_details',
+    '202611210001_user_profiles_identity',
+    '202611210002_social_invitations_and_notifications',
+    '202611210003_focus_rooms',
+    '202611210004_teams_and_task_assignments',
+    '202611220001_collaborative_work_tasks',
+    '202611230001_community_study_groups',
+    '202611230002_chat_messaging_system',
+  ]) {
+    await f.db.exec(fs.readFileSync(`supabase/migrations/${name}.sql`, 'utf8'))
+  }
+  await f.db.exec(`
+    insert into auth.users (id, email, raw_user_meta_data) values
+      ('${ALICE}', 'alice@example.test', '{"full_name":"Alice Lead","avatar_tone":"indigo"}'),
+      ('${BOB}', 'bob@example.test', '{"full_name":"Bob Eng","avatar_tone":"emerald"}'),
+      ('${CAROL}', 'carol@example.test', '{"full_name":"Carol Study","avatar_tone":"rose"}')
+    on conflict (id) do nothing;
+  `)
+  return f
+}
+
+async function asUser(db, uid, fn) {
+  await db.exec(`set local role authenticated; select set_config('request.jwt.claim.sub', '${uid}', true);`)
+  return fn()
+}
+
+test('chat migration enforces DM privacy, canonical DM ids, team channel provisioning, mentions, context links, replies, reactions, pins, edit/delete, and unread counts', async () => {
+  const f = await createChatFixture()
+  const { db } = f
+  try {
+    // 1. Setup @usernames
+    for (const [uid, handle] of [
+      [ALICE, 'alice.lead'],
+      [BOB, 'bob.eng'],
+      [CAROL, 'carol.study'],
+    ]) {
+      await db.exec('begin')
+      await asUser(db, uid, () => db.query(`select public.claim_or_update_username('${handle}')`))
+      await db.exec('commit')
+    }
+
+    // 2. Privacy & block enforcement on DM creation
+    await db.exec('begin')
+    await asUser(db, CAROL, () =>
+      db.query(`select public.update_social_settings('everyone', 'nobody', true)`),
+    )
+    await db.exec('commit')
+
+    await db.exec('begin')
+    await assert.rejects(
+      asUser(db, ALICE, () => db.query(`select public.open_or_create_dm_conversation('${CAROL}')`)),
+      /DM_NOT_ALLOWED/,
+    )
+    await db.exec('rollback')
+
+    await db.exec('begin')
+    await asUser(db, CAROL, () =>
+      db.query(`select public.update_social_settings('everyone', 'everyone', true)`),
+    )
+    await asUser(db, CAROL, () => db.query(`select public.block_user('${BOB}')`))
+    await db.exec('commit')
+
+    await db.exec('begin')
+    await assert.rejects(
+      asUser(db, BOB, () => db.query(`select public.open_or_create_dm_conversation('${CAROL}')`)),
+      /USER_BLOCKED/,
+    )
+    await db.exec('rollback')
+
+    // 3. Canonical 1:1 DM creation (Alice <-> Carol yields same conversation ID regardless of initiator)
+    await db.exec('begin')
+    const dmRes1 = await asUser(db, ALICE, () =>
+      db.query(`select public.open_or_create_dm_conversation('${CAROL}') as res`),
+    )
+    const dmId = dmRes1.rows[0].res.id
+    const dmRes2 = await asUser(db, CAROL, () =>
+      db.query(`select public.open_or_create_dm_conversation('${ALICE}') as res`),
+    )
+    assert.equal(dmRes2.rows[0].res.id, dmId)
+    assert.equal(dmRes1.rows[0].res.kind, 'dm')
+    await db.exec('commit')
+
+    // 4. Send DM from Alice -> Carol, check Carol unread_count + chat_message notification, then clear on read
+    await db.exec('begin')
+    await asUser(db, ALICE, () =>
+      db.query(`select public.send_chat_message('${dmId}', 'Merhaba Carol! Bugün çalışıyor muyuz?') as res`),
+    )
+    await db.exec('commit')
+
+    await db.exec('begin')
+    const carolConvs = await asUser(db, CAROL, () =>
+      db.query(`select public.list_chat_conversations('', 'unread') as res`),
+    )
+    assert.equal(carolConvs.rows[0].res.length, 1)
+    assert.equal(carolConvs.rows[0].res[0].unread_count, 1)
+
+    const carolNotifsBefore = await asUser(db, CAROL, () =>
+      db.query(`select count(*)::int as cnt from public.notifications where kind = 'chat_message' and read_at is null`),
+    )
+    assert.equal(carolNotifsBefore.rows[0].cnt, 1)
+
+    const dmMessages = await asUser(db, CAROL, () =>
+      db.query(`select public.list_chat_messages('${dmId}') as res`),
+    )
+    assert.equal(dmMessages.rows[0].res.length, 1)
+
+    const carolNotifsAfter = await asUser(db, CAROL, () =>
+      db.query(`select count(*)::int as cnt from public.notifications where kind = 'chat_message' and read_at is null`),
+    )
+    assert.equal(carolNotifsAfter.rows[0].cnt, 0)
+    await db.exec('commit')
+
+    // 5. Team/Group channel auto-provisioning, RBAC isolation against non-member Carol
+    await db.exec('begin')
+    const grpRes = await asUser(db, ALICE, () =>
+      db.query(
+        `select public.create_community_group('YKS Sayısal Sohbet', 'Ortak çalışma', 'indigo', 'public', 'open', 'exam') as res`,
+      ),
+    )
+    const teamId = grpRes.rows[0].res.id
+    await db.exec('commit')
+
+    await db.exec('begin')
+    await asUser(db, BOB, () =>
+      db.query(`select public.join_or_request_group('${teamId}', null, '')`),
+    )
+    await db.exec('commit')
+
+    // Team channel appears automatically in list_chat_conversations(filter='team')
+    await db.exec('begin')
+    const bobTeamsChat = await asUser(db, BOB, () =>
+      db.query(`select public.list_chat_conversations('', 'team') as res`),
+    )
+    assert.equal(bobTeamsChat.rows[0].res.length, 1)
+    const teamConvId = bobTeamsChat.rows[0].res[0].id
+    await db.exec('commit')
+
+    // Carol (outsider) cannot access team chat RPCs or RLS
+    await db.exec('begin')
+    await assert.rejects(
+      asUser(db, CAROL, () => db.query(`select public.open_or_create_team_conversation('${teamId}')`)),
+      /NOT_AUTHORIZED/,
+    )
+    await db.exec('rollback')
+
+    await db.exec('begin')
+    await assert.rejects(
+      asUser(db, CAROL, () => db.query(`select public.list_chat_messages('${teamConvId}')`)),
+      /NOT_AUTHORIZED/,
+    )
+    await db.exec('rollback')
+
+    await db.exec('begin')
+    const carolRlsCount = await asUser(db, CAROL, () =>
+      db.query(`select count(*)::int as cnt from public.chat_conversations where team_id = '${teamId}'`),
+    )
+    assert.equal(carolRlsCount.rows[0].cnt, 0)
+    await db.exec('commit')
+
+    // 6. Admin topic update vs non-admin error
+    await db.exec('begin')
+    await asUser(db, ALICE, () =>
+      db.query(`select public.update_chat_conversation_state('${teamConvId}', false, true, 'Haftalık deneme analizi')`),
+    )
+    await db.exec('commit')
+
+    await db.exec('begin')
+    await assert.rejects(
+      asUser(db, BOB, () =>
+        db.query(`select public.update_chat_conversation_state('${teamConvId}', null, null, 'Unauthorized topic')`),
+      ),
+      /TEAM_ADMIN_REQUIRED/,
+    )
+    await db.exec('rollback')
+
+    // 7. Mentions (@bob.eng), work context attachment, reply, emoji reactions, pin, edit, delete
+    await db.exec('begin')
+    const sent1 = await asUser(db, ALICE, () =>
+      db.query(
+        `select public.send_chat_message('${teamConvId}', '@bob.eng Matematik denemesine başlayalım!', null, 'task', null, 'AYT Deneme #4', 'tasks') as res`,
+      ),
+    )
+    const msg1 = sent1.rows[0].res
+    assert.equal(msg1.context_kind, 'task')
+    assert.equal(msg1.context_title, 'AYT Deneme #4')
+    assert.equal(msg1.context_module, 'tasks')
+    assert.deepEqual(msg1.mentions, [BOB])
+    assert.deepEqual(msg1.seen_by, [])
+    await db.exec('commit')
+
+    await new Promise((r) => setTimeout(r, 5))
+
+    await db.exec('begin')
+    const bobMentionNotif = await asUser(db, BOB, () =>
+      db.query(`select count(*)::int as cnt from public.notifications where kind = 'chat_mention'`),
+    )
+    assert.equal(bobMentionNotif.rows[0].cnt, 1)
+
+    // Bob reads the conversation, recording his read receipt on Alice's message (excluding sender)
+    const bobSeenMsgs = await asUser(db, BOB, () =>
+      db.query(`select public.list_chat_messages('${teamConvId}', 20, '') as res`),
+    )
+    const bobViewMsg1 = bobSeenMsgs.rows[0].res.find((m) => m.id === msg1.id)
+    assert.equal(bobViewMsg1.seen_by.length, 1)
+    assert.equal(bobViewMsg1.seen_by[0].user_id, BOB)
+    assert.ok(bobViewMsg1.seen_by[0].read_at)
+
+    const replyRes = await asUser(db, BOB, () =>
+      db.query(`select public.send_chat_message('${teamConvId}', 'Tamamdır, 25 dk odaktayım!', '${msg1.id}') as res`),
+    )
+    const msg2 = replyRes.rows[0].res
+    assert.equal(msg2.reply_to_id, msg1.id)
+    assert.match(msg2.reply_preview, /Matematik denemesine/)
+    await db.exec('commit')
+
+    await db.exec('begin')
+    const reactAdd = await asUser(db, ALICE, () =>
+      db.query(`select public.toggle_chat_reaction('${msg1.id}', '🔥') as res`),
+    )
+    assert.equal(reactAdd.rows[0].res.reactions[0].emoji, '🔥')
+    assert.equal(reactAdd.rows[0].res.reactions[0].count, 1)
+
+    const reactRemove = await asUser(db, ALICE, () =>
+      db.query(`select public.toggle_chat_reaction('${msg1.id}', '🔥') as res`),
+    )
+    assert.equal(reactRemove.rows[0].res.reactions.length, 0)
+
+    const reactExpanded = await asUser(db, ALICE, () =>
+      db.query(`select public.toggle_chat_reaction('${msg1.id}', '🎉') as res`),
+    )
+    assert.equal(reactExpanded.rows[0].res.reactions[0].emoji, '🎉')
+    await asUser(db, ALICE, () =>
+      db.query(`select public.toggle_chat_reaction('${msg1.id}', '🎉') as res`),
+    )
+    await db.exec('commit')
+
+    await db.exec('begin')
+    await assert.rejects(
+      asUser(db, ALICE, () => db.query(`select public.toggle_chat_reaction('${msg1.id}', '🤡') as res`)),
+      /INVALID_REACTION/,
+    )
+    await db.exec('rollback')
+
+    await db.exec('begin')
+    const pinned = await asUser(db, ALICE, () =>
+      db.query(`select public.toggle_pin_chat_message('${msg1.id}') as res`),
+    )
+    assert.equal(pinned.rows[0].res.is_pinned, true)
+
+    const edited = await asUser(db, ALICE, () =>
+      db.query(`select public.edit_chat_message('${msg1.id}', '@bob.eng AYT Deneme #4 başlıyor!') as res`),
+    )
+    assert.ok(edited.rows[0].res.edited_at)
+
+    // Bob deletes his reply; conversation last_message_preview restores cleanly to Alice's edited message
+    await asUser(db, BOB, () => db.query(`select public.delete_chat_message('${msg2.id}')`))
+    const aliceList = await asUser(db, ALICE, () =>
+      db.query(`select public.list_chat_conversations('', 'team') as res`),
+    )
+    assert.match(aliceList.rows[0].res[0].last_message_preview, /AYT Deneme #4 başlıyor/)
+    await db.exec('commit')
+  } finally {
+    await db.close()
+  }
+})
+
+test('useChatStore, ChatView, CommunityGroupsView, NotificationCenter, and WorkspaceRail compile cleanly', () => {
+  for (const file of [
+    'src/views/ChatView.vue',
+    'src/views/CommunityGroupsView.vue',
+    'src/components/ui/WorkspaceRail.vue',
+    'src/components/ui/NotificationCenter.vue',
+  ]) {
+    const { descriptor } = parse(fs.readFileSync(file, 'utf8'))
+    const compiled = compileScript(descriptor, { id: file, inlineTemplate: true })
+    assert.ok(compiled.content.length > 0)
+  }
+
+  const chatViewSrc = fs.readFileSync('src/views/ChatView.vue', 'utf8')
+  const railSrc = fs.readFileSync('src/components/ui/WorkspaceRail.vue', 'utf8')
+  const communitySrc = fs.readFileSync('src/views/CommunityGroupsView.vue', 'utf8')
+  assert.ok(chatViewSrc.includes('data-new-chat-btn'))
+  assert.ok(chatViewSrc.includes('data-message-seen-btn'))
+  assert.ok(chatViewSrc.includes('data-chat-emoji-btn'))
+  assert.ok(chatViewSrc.includes('CHAT_ALL_REACTIONS'))
+  assert.equal(chatViewSrc.includes('data-chat-attach-context'), false)
+  assert.ok(railSrc.includes('data-rail-chat'))
+  assert.ok(communitySrc.includes('data-open-group-chat'))
+
+  const loadTs = (file, deps = {}) => {
+    const exports = {}
+    const source = fs.readFileSync(file, 'utf8')
+    vm.runInNewContext(
+      ts.transpileModule(source, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+      }).outputText,
+      {
+        exports,
+        require: (name) => deps[name] || require(name),
+        console,
+      },
+    )
+    return exports
+  }
+
+  const accountProfile = loadTs('src/lib/accountProfile.ts')
+  const { useChatStore } = loadTs('src/stores/chat.ts', {
+    vue,
+    pinia,
+    '@/lib/supabase': {
+      supabase: { rpc: async () => ({ data: [], error: null }) },
+    },
+    './auth': { useAuthStore: () => ({ user: { id: ALICE } }) },
+    '@/lib/accountProfile': accountProfile,
+  })
+
+  pinia.setActivePinia(pinia.createPinia())
+  const store = useChatStore()
+  assert.equal(typeof store.loadConversations, 'function')
+  assert.equal(typeof store.openDirectMessage, 'function')
+  assert.equal(typeof store.openTeamChat, 'function')
+  assert.equal(typeof store.sendMessage, 'function')
+  assert.equal(typeof store.toggleReaction, 'function')
+  assert.equal(typeof store.togglePinMessage, 'function')
+})
+
+test('ChatView renders without i18n syntax errors in Turkish and English and locales contain no unescaped @ links', async () => {
+  for (const file of ['src/locales/tr.ts', 'src/locales/en.ts']) {
+    const src = fs.readFileSync(file, 'utf8')
+    assert.equal(/@[a-zA-ZğüşöçıİĞÜŞÖÇ]/.test(src), false, `${file} must not contain unescaped @linked tokens`)
+  }
+
+  const loadTs = (file, deps = {}) => {
+    const exports = {}
+    const source = fs.readFileSync(file, 'utf8')
+    vm.runInNewContext(
+      ts.transpileModule(source, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+      }).outputText,
+      { exports, require: (name) => deps[name] || require(name), console },
+    )
+    return exports
+  }
+
+  const vaultMsgs = loadTs('src/features/secure_notes/lib/messages.ts')
+  const mfaMsgs = loadTs('src/lib/mfaMessages.ts')
+  const tr = loadTs('src/locales/tr.ts', {
+    '@/features/secure_notes/lib/messages': vaultMsgs,
+    '@/lib/mfaMessages': mfaMsgs,
+  }).default
+  const en = loadTs('src/locales/en.ts', {
+    '@/features/secure_notes/lib/messages': vaultMsgs,
+    '@/lib/mfaMessages': mfaMsgs,
+  }).default
+
+  const vueI18n = require('vue-i18n')
+  const i18n = vueI18n.createI18n({
+    legacy: false,
+    globalInjection: true,
+    locale: 'tr',
+    fallbackLocale: 'en',
+    messages: { tr, en },
+  })
+
+  const { JSDOM } = require('jsdom')
+  const dom = new JSDOM('<main></main>', { url: 'http://localhost/' })
+  const doc = dom.window.document
+  const runtime = require('@vue/runtime-dom')
+  const prevKeys = new Map(['Document', 'ShadowRoot'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]))
+  for (const k of prevKeys.keys()) globalThis[k] = dom.window[k]
+
+  const renderer = vue.createRenderer({
+    ...runtime.nodeOps,
+    patchProp: runtime.patchProp,
+    createElement: (tag, ns) => (ns === 'svg' ? doc.createElementNS('http://www.w3.org/2000/svg', tag) : doc.createElement(tag)),
+    createText: (t) => doc.createTextNode(t),
+    createComment: (t) => doc.createComment(t),
+    querySelector: (s) => doc.querySelector(s),
+    insertStaticContent(content, parent, anchor) {
+      const tpl = doc.createElement('template')
+      tpl.innerHTML = content
+      const first = tpl.content.firstChild
+      const last = tpl.content.lastChild
+      parent.insertBefore(tpl.content, anchor)
+      return [first, last]
+    },
+  })
+
+  const placeholder = { setup: () => () => vue.h('span') }
+  const iconsProxy = new Proxy({}, { get: () => placeholder })
+  const chatStoreStub = vue.reactive({
+    conversations: [
+      {
+        id: 'conv-1',
+        kind: 'dm',
+        team_id: null,
+        title: 'Bob Eng',
+        topic: '',
+        avatar_tone: 'emerald',
+        avatar_url: '',
+        peer_user_id: BOB,
+        peer_username: 'bob.eng',
+        peer_display_name: 'Bob Eng',
+        team_category: null,
+        team_group_code: null,
+        member_count: 2,
+        live_focus_count: 0,
+        is_peer_focusing: false,
+        peer_focus_label: '',
+        last_message_at: null,
+        last_message_preview: '',
+        last_sender_id: null,
+        last_sender_name: '',
+        message_count: 0,
+        unread_count: 0,
+        muted: false,
+        pinned: false,
+        created_at: new Date().toISOString(),
+      },
+    ],
+    selectedConversationId: null,
+    get selectedConversation() {
+      return this.conversations.find((c) => c.id === this.selectedConversationId) || null
+    },
+    messages: [],
+    pinnedMessages: [],
+    totalUnreadCount: 0,
+    filter: 'all',
+    searchQuery: '',
+    messageSearchQuery: '',
+    pinnedOnly: false,
+    busy: false,
+    messagesBusy: false,
+    sending: false,
+    unavailable: false,
+    error: '',
+    async loadConversations() {},
+    async selectConversation(id) {
+      this.selectedConversationId = id
+    },
+    async loadMessages() {},
+    async openDirectMessage() { return { success: true } },
+    async sendMessage() { return { success: true } },
+    async editMessage() { return { success: true } },
+    async deleteMessage() { return { success: true } },
+    async toggleReaction() { return { success: true } },
+    async togglePinMessage() { return { success: true } },
+    async updateConversationState() { return { success: true } },
+  })
+
+  const accountProfile = loadTs('src/lib/accountProfile.ts')
+  const { descriptor } = parse(fs.readFileSync('src/views/ChatView.vue', 'utf8'))
+  const compiled = compileScript(descriptor, { id: 'ChatView', inlineTemplate: true }).content
+  const ChatView = (() => {
+    const exports = {}
+    vm.runInNewContext(
+      ts.transpileModule(compiled, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+      }).outputText,
+      {
+        exports,
+        require: (name) => {
+          const map = {
+            vue,
+            'vue-i18n': vueI18n,
+            'lucide-vue-next': iconsProxy,
+            '@/stores/auth': { useAuthStore: () => ({ user: { id: ALICE } }) },
+            '@/stores/chat': {
+              CHAT_ALL_REACTIONS: ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎯', '👏', '✅', '🎉', '🚀'],
+              CHAT_QUICK_REACTIONS: ['👍', '❤️', '😂', '😮', '😢', '🙏'],
+              useChatStore: () => chatStoreStub,
+            },
+            '@/stores/settings': { useSettingsStore: () => ({ isFullScreen: false }) },
+            '@/stores/social': { useSocialStore: () => ({ connections: [], async load() {} }) },
+            '@/stores/teams': { useTeamsStore: () => ({ teams: [], selectedGroupDetail: null, async loadTeams() {}, async loadGroupDetail() {} }) },
+            '@/stores/ui': { useUIStore: () => ({ addToast() {}, async showConfirm() { return true } }) },
+            '@/lib/accountProfile': accountProfile,
+            '@/stores/focusRooms': { useFocusRoomsStore: () => ({ dialogOpen: false, async openRoom() {} }) },
+            '@/components/ui/CustomSelect.vue': { default: placeholder },
+            '@/components/ui/GroupAvatar.vue': { default: placeholder },
+            '@/components/ui/UserSearchPicker.vue': { default: placeholder },
+          }
+          return map[name] || require(name)
+        },
+        console,
+        document: doc,
+        window: dom.window,
+        setTimeout,
+        clearTimeout,
+      },
+    )
+    return exports.default
+  })()
+
+  const errors = []
+  const app = renderer.createApp(ChatView)
+  app.config.errorHandler = (err) => errors.push(err)
+  app.use(pinia.createPinia())
+  app.use(i18n)
+  app.mount(doc.querySelector('main'))
+  await vue.nextTick()
+  await new Promise(setImmediate)
+  await vue.nextTick()
+
+  try {
+    assert.deepEqual(errors, [])
+    assert.equal(doc.querySelector('h1')?.textContent, 'Sohbet & Kanallar')
+    assert.match(doc.querySelector('[data-new-chat-btn]')?.textContent || '', /Yeni Mesaj/)
+    i18n.global.locale.value = 'en'
+    await vue.nextTick()
+    assert.equal(doc.querySelector('h1')?.textContent, 'Chat & Channels')
+  } finally {
+    app.unmount()
+    dom.window.close()
+    for (const [k, d] of prevKeys) {
+      if (d) Object.defineProperty(globalThis, k, d)
+      else delete globalThis[k]
+    }
+  }
+})

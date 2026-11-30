@@ -1,9 +1,11 @@
 /** A native document scroll range drives one clipped, pinned workspace viewport. */
 export function createWorkspaceScroll(stage: HTMLElement, frame: HTMLElement, navigation: HTMLElement, viewport: HTMLElement, content: HTMLElement,
-  options: { headerInset?: number; onPinned?: (pinned: boolean) => void; onHeaderOffset?: (offset: number) => void } = {}) {
+  options: { headerInset?: number; minTopInset?: number; bottomInset?: number; onPinned?: (pinned: boolean) => void; onHeaderOffset?: (offset: number) => void } = {}) {
   let disposed = false, queued = 0, needsMeasure = false, transitioning = false, holdHeight = 0
   let maxScroll = 0, expectedScroll = 0
-  let headerInset = Math.max(0, options.headerInset || 0), targetInset = headerInset
+  const minTopInset = Math.max(0, options.minTopInset || 0)
+  const bottomInset = Math.max(0, options.bottomInset || 0)
+  let headerInset = Math.max(minTopInset, options.headerInset || 0), targetInset = headerInset
   let insetAnimation: { from: number; started: number } | undefined
   let pinned: boolean | undefined, resetAnchor = false
   let reportedInset: number | undefined
@@ -30,7 +32,7 @@ export function createWorkspaceScroll(stage: HTMLElement, frame: HTMLElement, na
       + navigation.offsetHeight + px(styles.rowGap)
     const contentHeight = content.offsetHeight
     const naturalHeight = Math.ceil(chrome + contentHeight)
-    const screenHeight = Math.max(1, window.innerHeight - headerInset)
+    const screenHeight = Math.max(1, window.innerHeight - headerInset - bottomInset)
     if (!transitioning && !content.querySelector('[data-module-loading="true"]')) holdHeight = 0
     const stageHeight = Math.max(naturalHeight, holdHeight)
     const frameHeight = Math.min(stageHeight, screenHeight)
@@ -79,7 +81,7 @@ export function createWorkspaceScroll(stage: HTMLElement, frame: HTMLElement, na
     transitioning = true
     resetAnchor = window.scrollY >= top
     if (resetAnchor) {
-      holdHeight = Math.min(window.innerHeight - headerInset, frame.offsetHeight)
+      holdHeight = Math.min(window.innerHeight - headerInset - bottomInset, frame.offsetHeight)
       window.scrollTo({ top, behavior: 'instant' })
     }
     expectedScroll = 0
@@ -90,7 +92,7 @@ export function createWorkspaceScroll(stage: HTMLElement, frame: HTMLElement, na
   function settle() { transitioning = false; resetAnchor = false; refresh() }
 
   function setHeaderInset(value: number) {
-    const next = Math.max(0, Math.min(window.innerHeight - 1, value || 0))
+    const next = Math.max(minTopInset, Math.min(window.innerHeight - bottomInset - 1, value || 0))
     if (disposed || next === targetInset) return
     targetInset = next
     if (transitioning && resetAnchor || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {

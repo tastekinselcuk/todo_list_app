@@ -39,9 +39,21 @@ function fixture({mobile=false,cache=new Map(),storageFailed=false}={}){
  }
 }
 
-test('the rail has only main sections and a searchable workspace picker that survives leaving the preview',async()=>{
+test('the rail stays collapsed on hover, shows floating pill tooltips, and expands on click with a searchable workspace picker',async()=>{
  const f=fixture();try{
-  await f.hover();const rail=f.doc.querySelector('.workspace-rail')
+  const rail=f.doc.querySelector('.workspace-rail')
+  await f.hover()
+  assert.equal(rail.classList.contains('is-expanded'),false,'hovering the collapsed rail never auto-expands it')
+  const notesBtn=rail.querySelector('[data-section="notes"]')
+  notesBtn.getBoundingClientRect=()=>({top:100,right:72,height:43})
+  const enterEvt=new f.dom.window.Event('pointerenter');Object.defineProperty(enterEvt,'pointerType',{value:'mouse'})
+  notesBtn.dispatchEvent(enterEvt);await f.flush()
+  const tip=f.doc.querySelector('[data-rail-tooltip]')
+  assert.ok(tip,'hovering an icon shows the floating pill tooltip')
+  assert.match(tip.textContent,/workspaceNav\.sections\.notes/)
+  rail.querySelector('.rail-mark').click();await f.flush()
+  assert.equal(rail.classList.contains('is-expanded'),true)
+  assert.equal(f.doc.querySelector('[data-rail-tooltip]'),null)
   assert.equal(rail.querySelectorAll('.rail-category').length,5);assert.equal(rail.querySelector('.rail-modules,.rail-finance-views'),null)
   const trigger=rail.querySelector('[aria-label="workspaces.switch"]');assert.ok(trigger);assert.match(trigger.textContent,/Kişisel/)
   trigger.click();await f.flush();await f.hover('pointerleave');assert.ok(rail.classList.contains('is-expanded'))
@@ -49,7 +61,7 @@ test('the rail has only main sections and a searchable workspace picker that sur
   const input=menu.querySelector('input');input.value='Ürün';input.dispatchEvent(new f.dom.window.Event('input',{bubbles:true}));await f.flush();assert.equal(menu.querySelectorAll('[data-workspace]').length,1)
   input.dispatchEvent(new f.dom.window.KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));await f.flush();assert.equal(f.doc.activeElement,menu.querySelector('[data-workspace]'))
   menu.querySelector('[data-workspace]').click();await f.flush();assert.equal(f.workspaces.activeId,'team');assert.deepEqual(f.events,[['workspace','team']])
-  await f.hover();rail.querySelector('[aria-label="workspaceNav.search"]').click();await f.flush();assert.deepEqual(f.events.at(-1),['search']);assert.ok(rail.querySelector('[aria-label="workspaceNav.trash"]'))
+  rail.querySelector('[aria-label="workspaceNav.search"]').click();await f.flush();assert.deepEqual(f.events.at(-1),['search']);assert.ok(rail.querySelector('[aria-label="workspaceNav.trash"]'))
  }finally{f.close()}
 })
 

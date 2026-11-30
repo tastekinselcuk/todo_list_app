@@ -24,3 +24,7 @@ verify_jwt = false
 [functions.send-periodic-reminder]
 # The handler validates the bearer with Auth before claiming any delivery.
 verify_jwt = false
+
+[functions.voice-rooms]
+# The handler verifies the Supabase user, MFA and pilot eligibility before issuing room grants.
+verify_jwt = false

@@ -10,7 +10,13 @@
       <button type="button" class="w-full text-left focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30" :disabled="busy" @click="$emit('edit')"><p class="break-words text-sm leading-6" :class="task.status==='done'&&'text-muted-foreground line-through'">{{ task.title }}</p><p v-if="plainDescription && !compact" class="mt-0.5 line-clamp-1 text-[11px] leading-4 text-muted-foreground/85">{{ plainDescription }}</p></button>
       <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] leading-4 text-muted-foreground">
         <button ref="checklistToggle" type="button" class="task-steps-toggle" :class="expanded&&'is-open'" :aria-expanded="expanded" :aria-controls="checklistId" :aria-label="t('tasks.toggleSubtasks',{title:task.title})" @click="toggleExpanded"><Loader2 v-if="pending" :size="12" class="animate-spin motion-reduce:animate-none" /><ListTodo v-else :size="12" /><span v-if="task.checklist.length" class="tabular-nums">{{ completed }}/{{ task.checklist.length }}</span><span v-else>{{ t('tasks.addSubtask') }}</span><ChevronDown :size="10" class="transition-transform motion-reduce:transition-none" :class="expanded&&'rotate-180'" /></button>
-        <span v-if="projectName">{{ projectName }}</span><time v-if="task.due_on" :datetime="task.due_on" :class="overdue&&'font-medium text-destructive dark:text-rose-300'">{{ shortDate(task.due_on) }}</time><span v-if="task.priority!=='none'" class="inline-flex items-center gap-1"><Flag class="h-2.5 w-2.5" :class="task.priority==='high'&&'text-primary'" />{{ t(`tasks.${task.priority}`) }}</span>
+        <span v-if="projectName" class="inline-flex items-center gap-1">{{ projectName }}<span v-if="task.team_name" class="rounded bg-primary/10 px-1 py-0.2 text-[9px] text-primary">{{ task.team_name }}</span></span><time v-if="task.due_on" :datetime="task.due_on" :class="overdue&&'font-medium text-destructive dark:text-rose-300'">{{ shortDate(task.due_on) }}</time><span v-if="task.priority!=='none'" class="inline-flex items-center gap-1"><Flag class="h-2.5 w-2.5" :class="task.priority==='high'&&'text-primary'" />{{ t(`tasks.${task.priority}`) }}</span>
+        <span v-if="task.assignee_id&&(task.assignee_username||task.assignee_name)" data-task-assignee class="inline-flex items-center gap-1 rounded-md border border-border/60 bg-muted/25 px-1.5 py-0.5 font-mono text-[10px] text-foreground/90">
+          <span class="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full bg-primary/15 font-sans text-[8px] font-semibold text-primary">{{ collaboratorInitials(task.assignee_username||task.assignee_name) }}</span>
+          <span>{{ task.assignee_username?'@'+task.assignee_username:task.assignee_name }}</span>
+          <span v-if="task.assignment_status==='pending'" class="rounded bg-amber-500/15 px-1 font-sans text-[9px] text-amber-600 dark:text-amber-300">{{ t('tasks.assignmentPending') }}</span>
+          <span v-else-if="task.assignment_status==='declined'" class="rounded bg-destructive/15 px-1 font-sans text-[9px] text-destructive">{{ t('tasks.assignmentDeclined') }}</span>
+        </span>
       </div>
     </div>
     <div class="flex shrink-0 items-center gap-0.5" :class="compact&&'ml-auto'"><button type="button" class="finance-icon !h-7 !w-7" :disabled="busy||task.status==='done'" :aria-label="t('tasks.scheduleTask',{title:task.title})" @click="$emit('schedule')"><CalendarPlus class="h-3.5 w-3.5" /></button><button type="button" class="finance-icon !h-7 !w-7 hover:!text-destructive" :disabled="busy" :aria-label="t('tasks.deleteTask',{title:task.title})" @click="$emit('remove')"><Trash2 class="h-3.5 w-3.5" /></button></div>
@@ -42,7 +48,7 @@ import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { CalendarPlus, Check, CheckCircle2, ChevronDown, Circle, CircleDot, Clock3, Flag, ListTodo, Loader2, Trash2 } from 'lucide-vue-next'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
-import { blockSummary,localDay,taskStatuses, type TaskStatus, type WorkTask } from '../lib/tasks'
+import { blockSummary,collaboratorInitials,localDay,taskStatuses, type TaskStatus, type WorkTask } from '../lib/tasks'
 const props=defineProps<{task:WorkTask;projectName?:string;busy?:boolean;compact?:boolean;saveChecklist:(task:WorkTask,checklist:WorkTask['checklist'])=>Promise<boolean>}>()
 defineEmits<{edit:[];toggle:[];schedule:[];remove:[];'open-time':[id:string];status:[value:TaskStatus]}>()
 const {t,locale}=useI18n()

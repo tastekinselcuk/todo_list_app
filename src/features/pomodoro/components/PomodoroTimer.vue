@@ -40,10 +40,10 @@
     <div v-if="isExpanded" class="timer-menu-modes" role="group" :aria-label="$t('pomodoro.modeSelect')"><button v-for="mode in modes" :key="mode.key" type="button" role="menuitemradio" :aria-checked="currentMode.key===mode.key" @click="setMode(mode);closeOptions()"><Timer :size="15" /><span>{{ mode.name }}</span><Check v-if="currentMode.key===mode.key" :size="13" /></button><div class="timer-menu-divider" role="separator"></div></div>
     <button type="button" role="menuitem" :aria-label="$t(isExpanded?'pomodoro.collapse':'pomodoro.expandToNavbar')" @click="setExpanded(!isExpanded)"><ArrowDown v-if="isExpanded" :size="15" /><ArrowUp v-else :size="15" /><span>{{ $t(isExpanded?'pomodoro.collapse':'pomodoro.expandToNavbar') }}</span></button>
     <button type="button" role="menuitem" @click="openFocus"><PomodoroViewIcon class="h-3.5 w-3.5" /><span>{{ $t('pomodoro.fullscreen') }}</span></button>
+    <button type="button" role="menuitem" @click="openFocusRooms"><Users :size="15" /><span>{{ $t('focusRooms.menuEntry') }}</span></button>
     <div class="timer-menu-divider" role="separator"></div>
-    <button type="button" role="menuitem" :disabled="starting||timer.clearing" @click="openCustomizeDialog"><Timer :size="15" /><span>{{ $t('pomodoro.durationSettings') }}</span></button>
+    <button type="button" role="menuitem" :disabled="starting||timer.clearing" @click="openSettingsDialog"><SlidersHorizontal :size="15" /><span>{{ $t('pomodoro.timerSettings') }}</span></button>
     <button v-if="currentTarget" type="button" role="menuitem" :disabled="starting||timer.clearing" @click="openTargetSettings"><Link2 :size="15" /><span>{{ $t('pomodoro.linkedSessionSettings') }}</span></button>
-    <button type="button" role="menuitem" @click="openEnvironment"><SlidersHorizontal :size="15" /><span>{{ $t('pomodoro.environmentSettings') }}</span></button>
     <button v-if="musicStarted" type="button" role="menuitemcheckbox" class="timer-music-button" :aria-checked="musicPlaying" :aria-label="musicLabel" @click="toggleMusic"><Pause v-if="musicPlaying" :size="15" /><Music2 v-else :size="15" /><span>{{ musicLabel }}</span></button>
   </div>
 
@@ -51,116 +51,22 @@
   <PomodoroFocus ref="focusView" :time="formattedTime" :mode="currentMode.name" :next-label="nextModeLabel" :durations="timer.durations" :target-duration="Boolean(currentTarget)" :target-title="timer.modeKey === 'focus' ? currentTarget?.title : undefined" :running="isRunning" :remote="remote" :progress="progressPercentage" :busy="starting || timer.clearing" :can-reset="canReset" :error="timer.error && timer.error !== 'REMOTE_ACTIVE' ? t(timer.errorMessageKey) : undefined" @toggle="toggleTimer" @reset="resetTimer" @next="advanceMode" @configure="configureFocusDurations" @target-settings="openTargetSettings" />
 
   <dialog
-    ref="customizeDialog"
-    @dblclick="event=>{if(isDialogBackdropDoubleClick(event))customizeDialog?.close()}"
-    class="pomodoro-dialog w-[90vw] max-w-sm rounded-3xl border border-border/50 bg-card/80 backdrop-blur-2xl text-card-foreground shadow-2xl overflow-hidden"
+    ref="settingsDialog"
+    @dblclick="event=>{if(isDialogBackdropDoubleClick(event))closeSettingsDialog()}"
+    class="pomodoro-dialog w-[92vw] max-w-sm rounded-3xl border border-border/50 bg-card/95 backdrop-blur-2xl text-card-foreground shadow-2xl overflow-y-auto max-h-[85vh] p-5"
   >
-    <div class="p-6 space-y-5">
-      <div class="flex items-center justify-between gap-3 border-b border-border/50 pb-3">
-        <h2 class="text-base font-bold tracking-tight text-foreground">{{ $t('pomodoro.timerPresets') }}</h2>
-        <button
-          @click="customizeDialog?.close()"
-          class="p-1.5 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-        >
-          <X class="w-3.5 h-3.5" />
-        </button>
-      </div>
-
-      <div class="space-y-1.5">
-        <button
-          v-for="preset in presetCards"
-          :key="preset.id"
-          type="button"
-          @click="selectDraftPreset(preset.id)"
-          class="w-full text-left rounded-xl border px-3.5 py-2.5 transition-all duration-200 flex items-center gap-3"
-          :class="
-            draftPreset === preset.id
-              ? 'border-primary bg-primary/5 shadow-inner'
-              : 'border-border/50 bg-background/30 hover:border-primary/30 hover:bg-background/50'
-          "
-        >
-          <span class="preset-radio" :data-selected="draftPreset === preset.id ? 'true' : 'false'"></span>
-          <span class="flex-1 flex items-center justify-between gap-2">
-            <span class="text-xs font-semibold text-foreground">{{ preset.name }}</span>
-            <span class="text-[10px] font-medium text-muted-foreground tabular-nums bg-muted px-2 py-0.5 rounded">{{ preset.summary }}</span>
-          </span>
-        </button>
-      </div>
-
-      <transition name="customPanel">
-        <div
-          v-if="draftPreset === 'custom'"
-          class="rounded-xl border border-border/50 bg-muted/20 p-4 space-y-4"
-        >
-          <div class="space-y-2">
-            <div class="flex items-center justify-between text-xs">
-              <span class="font-medium text-muted-foreground">{{ $t('pomodoro.focus') }}</span>
-              <span class="font-bold text-foreground tabular-nums bg-background px-2 py-0.5 rounded border border-border/50">{{ draftCustomDurations.focus }}m</span>
-            </div>
-            <input
-              id="custom-focus"
-              v-model.number="draftCustomDurations.focus"
-              type="range"
-              min="10"
-              max="90"
-              step="1"
-              class="modern-range"
-              :style="`--range-progress: ${(draftCustomDurations.focus - 10) / (90 - 10) * 100}%`"
-            />
-          </div>
-
-          <div class="space-y-2">
-            <div class="flex items-center justify-between text-xs">
-              <span class="font-medium text-muted-foreground">{{ $t('pomodoro.shortBreak') }}</span>
-              <span class="font-bold text-foreground tabular-nums bg-background px-2 py-0.5 rounded border border-border/50">{{ draftCustomDurations.shortBreak }}m</span>
-            </div>
-            <input
-              id="custom-short-break"
-              v-model.number="draftCustomDurations.shortBreak"
-              type="range"
-              min="3"
-              max="30"
-              step="1"
-              class="modern-range"
-              :style="`--range-progress: ${(draftCustomDurations.shortBreak - 3) / (30 - 3) * 100}%`"
-            />
-          </div>
-
-          <div class="space-y-2">
-            <div class="flex items-center justify-between text-xs">
-              <span class="font-medium text-muted-foreground">{{ $t('pomodoro.longBreak') }}</span>
-              <span class="font-bold text-foreground tabular-nums bg-background px-2 py-0.5 rounded border border-border/50">{{ draftCustomDurations.longBreak }}m</span>
-            </div>
-            <input
-              id="custom-long-break"
-              v-model.number="draftCustomDurations.longBreak"
-              type="range"
-              min="5"
-              max="45"
-              step="1"
-              class="modern-range"
-              :style="`--range-progress: ${(draftCustomDurations.longBreak - 5) / (45 - 5) * 100}%`"
-            />
-          </div>
-        </div>
-      </transition>
-
-      <div class="flex items-center justify-end gap-2 pt-3 border-t border-border/50">
-        <button
-          @click="customizeDialog?.close()"
-          class="px-4 py-2 rounded-full text-xs font-medium hover:bg-muted transition-colors"
-        >
-          {{ $t('pomodoro.cancel') }}
-        </button>
-        <button
-          @click="saveTimerConfiguration"
-          :disabled="starting || timer.clearing"
-          class="px-5 py-2 rounded-full bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition-all shadow-sm"
-        >
-          {{ $t('pomodoro.apply') }}
-        </button>
-      </div>
-    </div>
+    <PomodoroSettingsPanel
+      show-close
+      :durations="timer.durations"
+      :target-duration="Boolean(currentTarget)"
+      :running="isRunning"
+      :remote="remote"
+      :busy="starting || timer.clearing"
+      :can-reset="canReset"
+      @configure="configureFocusDurations"
+      @target-settings="openTargetSettingsFromDialog"
+      @close="closeSettingsDialog"
+    />
   </dialog>
 </template>
 
@@ -168,19 +74,19 @@
 import { isDialogBackdropDoubleClick } from '@/lib/utils'
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { ArrowDown, ArrowUp, Check, MoreHorizontal, Music2, Pause, Play, Timer, X, RotateCcw, Link2, SlidersHorizontal } from 'lucide-vue-next'
+import { ArrowDown, ArrowUp, Check, MoreHorizontal, Music2, Pause, Play, Timer, Users, RotateCcw, Link2, SlidersHorizontal } from 'lucide-vue-next'
 import PomodoroFocus from './PomodoroFocus.vue'
 import PlanFocusSettings from './PlanFocusSettings.vue'
+import PomodoroSettingsPanel from './PomodoroSettingsPanel.vue'
 import PomodoroViewIcon from './PomodoroViewIcon.vue'
-import { focusDurationPresets } from '../lib/focusEnvironment'
 import { useI18n } from 'vue-i18n'
 import { workspaceHeaderHeight } from '@/lib/navigationScroll'
 import { useUIStore } from '@/stores/ui'
-import { usePomodoroStore, normalizeDurations, type TimerDurations, type ModeKey } from '@/features/pomodoro/stores/pomodoro'
+import { useFocusRoomsStore } from '@/stores/focusRooms'
+import { usePomodoroStore, type TimerDurations, type ModeKey } from '@/features/pomodoro/stores/pomodoro'
 interface Props { navbarVisible?: boolean; docked?: boolean; attached?: boolean; headerOffset?: number }
 interface Emits { expand: []; collapse: []; 'focus-task': [workspace: string] }
 interface TimerMode { key: ModeKey; name: string; label: string; duration: number }
-type TimerPresetId = 'baby-step' | 'popular' | 'medium' | 'extended' | 'custom'
 const props = withDefaults(defineProps<Props>(), { navbarVisible: true, docked: false })
 const emit = defineEmits<Emits>()
 const { t } = useI18n()
@@ -224,32 +130,24 @@ function menuKeydown(event:KeyboardEvent){
 }
 function handleOptionsScroll(event:Event){if(menuOpen.value&&!(event.target instanceof Node&&optionsMenu.value?.contains(event.target)))closeOptions()}
 
-const customizeDialog = ref<HTMLDialogElement|null>(null)
+const settingsDialog = ref<HTMLDialogElement|null>(null)
 const focusView=ref<InstanceType<typeof PomodoroFocus>>()
 const clockParts=computed(()=>formattedTime.value.split(':'))
 const musicStarted=computed(()=>Boolean(focusView.value?.musicStarted))
 const musicPlaying=computed(()=>focusView.value?.soundStatus==='playing'||focusView.value?.soundStatus==='loading')
 const musicLabel=computed(()=>t(musicPlaying.value?'pomodoro.pauseMusic':'pomodoro.playMusic'))
+const focusRooms = useFocusRoomsStore()
 function toggleMusic(){focusView.value?.toggleMusic();closeOptions()}
 function openFocus(){closeOptions();void focusView.value?.open()}
-function openEnvironment(){closeOptions();void focusView.value?.openSettings()}
+function openFocusRooms(){closeOptions();focusRooms.dialogOpen=true}
+function openSettingsDialog(){closeOptions();settingsDialog.value?.showModal()}
+function closeSettingsDialog(){settingsDialog.value?.close()}
+function openTargetSettingsFromDialog(){closeSettingsDialog();openTargetSettings()}
 function openTargetSettings(){closeOptions();timer.openPlanSettings()}
 watch(()=>props.navbarVisible,visible=>{if(!visible)closeOptions()})
 watch(()=>props.docked,value=>{closeOptions();isExpanded.value=value})
 function setExpanded(value:boolean) { closeOptions();isExpanded.value=value;if(value)emit('expand');else emit('collapse') }
-const timerPresets=focusDurationPresets
-const customDurations = ref<TimerDurations>({...timer.durations})
-const draftCustomDurations = ref<TimerDurations>({...customDurations.value})
-const draftPreset = ref<TimerPresetId>('popular')
-const findPresetId=(value:TimerDurations):TimerPresetId=>timerPresets.find(preset=>preset.focus===value.focus&&preset.shortBreak===value.shortBreak&&preset.longBreak===value.longBreak)?.id||'custom'
-const formatDurationTriplet=(value:TimerDurations)=>`${value.focus}m / ${value.shortBreak}m / ${value.longBreak}m`
-const customPreviewDurations=computed(()=>draftPreset.value==='custom'?normalizeDurations(draftCustomDurations.value):customDurations.value)
-const presetCards=computed(()=>[...timerPresets.map(preset=>({id:preset.id as TimerPresetId,name:t(`pomodoro.presets.${preset.id}`),summary:formatDurationTriplet(preset)})),
-  {id:'custom' as TimerPresetId,name:t('pomodoro.custom'),summary:formatDurationTriplet(customPreviewDurations.value)}])
-const openCustomizeDialog=()=>{closeOptions();draftPreset.value=findPresetId(timer.durations);draftCustomDurations.value={...timer.durations};customizeDialog.value?.showModal()}
-const selectDraftPreset=(id:TimerPresetId)=>{draftPreset.value=id;draftCustomDurations.value={...(timerPresets.find(preset=>preset.id===id)||customDurations.value)}}
 const configureFocusDurations=(value:TimerDurations)=>{if(!starting.value&&!timer.clearing)timer.configure(value)}
-const saveTimerConfiguration=()=>{if(starting.value||timer.clearing)return;const value=normalizeDurations(draftCustomDurations.value);if(draftPreset.value==='custom')customDurations.value=value;configureFocusDurations(value);customizeDialog.value?.close()}
 const setMode=async(mode:TimerMode)=>{await timer.setMode(mode.key);notifyFailure()}
 const notifyFailure=()=>{if(timer.error&&timer.error!=='REMOTE_ACTIVE')ui.addToast(t(timer.errorMessageKey),'error')}
 const toggleTimer=async()=>{await timer.toggleTimer();notifyFailure()}

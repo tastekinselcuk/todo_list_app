@@ -1,0 +1,218 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const { PGlite } = require('@electric-sql/pglite')
+
+const apiBudgetsSql = fs.readFileSync('supabase/migrations/202610230001_api_budgets.sql', 'utf8')
+const identitySql = fs.readFileSync('supabase/migrations/202611210001_user_profiles_identity.sql', 'utf8')
+
+const ALICE = '11111111-1111-4111-8111-111111111111'
+const BOB = '22222222-2222-4222-8222-222222222222'
+const CAROL = '33333333-3333-4333-8333-333333333333'
+
+async function createDb() {
+  const db = new PGlite()
+  await db.exec(`
+    create role anon;
+    create role authenticated;
+    create role service_role;
+    create schema if not exists auth;
+    create table auth.users (
+      id uuid primary key,
+      email text,
+      raw_user_meta_data jsonb default '{}'::jsonb
+    );
+    create or replace function auth.uid() returns uuid language sql stable as $$
+      select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
+    $$;
+    create or replace function public.session_mfa_satisfied() returns boolean language sql stable as $$
+      select coalesce(nullif(current_setting('request.jwt.claim.mfa', true), ''), 'true') = 'true';
+    $$;
+    insert into auth.users (id, email, raw_user_meta_data) values
+      ('${ALICE}', 'alice@example.test', '{"full_name":"Alice Dev","avatar_tone":"indigo"}'),
+      ('${BOB}', 'bob@example.test', '{"full_name":"Bob Builder","avatar_tone":"emerald"}'),
+      ('${CAROL}', 'carol@example.test', '{"full_name":"Carol Private","avatar_tone":"rose"}');
+  `)
+  await db.exec(apiBudgetsSql)
+  await db.exec(identitySql)
+  return db
+}
+
+async function asUser(db, uid, fn, mfa = true) {
+  await db.exec(`set local role authenticated; select set_config('request.jwt.claim.sub', '${uid}', true); select set_config('request.jwt.claim.mfa', '${mfa}', true);`)
+  return fn()
+}
+
+test('backfills existing users, claims handles atomically, enforces reserved list, cooldown, and 30-day history reservation', async () => {
+  const db = await createDb()
+  try {
+    // 1. Backfill check
+    await db.exec('begin')
+    const aliceProfile = await asUser(db, ALICE, async () =>
+      (await db.query('select public.get_my_profile() as profile')).rows[0].profile,
+    )
+    await db.exec('commit')
+    assert.equal(aliceProfile.display_name, 'Alice Dev')
+    assert.equal(aliceProfile.avatar_tone, 'indigo')
+    assert.equal(aliceProfile.username, null)
+    assert.equal(aliceProfile.discoverability, 'everyone')
+
+    // 2. Reserved & invalid handles rejected
+    await db.exec('begin')
+    const reservedCheck = await asUser(db, ALICE, async () =>
+      (await db.query("select public.check_username_availability('PomodoList') as res")).rows[0].res,
+    )
+    assert.equal(reservedCheck.available, false)
+    assert.equal(reservedCheck.reason, 'RESERVED')
+
+    const doubleDotCheck = await asUser(db, ALICE, async () =>
+      (await db.query("select public.check_username_availability('alice..dev') as res")).rows[0].res,
+    )
+    assert.equal(doubleDotCheck.available, false)
+    assert.equal(doubleDotCheck.reason, 'INVALID_FORMAT')
+    await db.exec('commit')
+
+    // 3. Alice claims @alicedev
+    await db.exec('begin')
+    const claimed = await asUser(db, ALICE, async () =>
+      (await db.query("select public.claim_or_update_username('@AliceDev') as profile")).rows[0].profile,
+    )
+    await db.exec('commit')
+    assert.equal(claimed.username, 'alicedev')
+
+    // 4. Bob cannot claim @alicedev
+    await db.exec('begin')
+    await assert.rejects(
+      asUser(db, BOB, () => db.query("select public.claim_or_update_username('alicedev')")),
+      /USERNAME_TAKEN/,
+    )
+    await db.exec('rollback')
+
+    // 5. Alice changes @alicedev -> @alice.next (first change allowed, sets username_changed_at)
+    await db.exec('begin')
+    const renamed = await asUser(db, ALICE, async () =>
+      (await db.query("select public.claim_or_update_username('alice.next') as profile")).rows[0].profile,
+    )
+    await db.exec('commit')
+    assert.equal(renamed.username, 'alice.next')
+    assert.ok(renamed.username_changed_at)
+
+    // 6. Alice cannot change again within 30-day cooldown
+    await db.exec('begin')
+    await assert.rejects(
+      asUser(db, ALICE, () => db.query("select public.claim_or_update_username('alice.third')")),
+      /USERNAME_COOLDOWN/,
+    )
+    await db.exec('rollback')
+
+    // 7. Bob cannot hijack Alice's recently released @alicedev during 30-day reservation
+    await db.exec('begin')
+    const historyCheck = await asUser(db, BOB, async () =>
+      (await db.query("select public.check_username_availability('alicedev') as res")).rows[0].res,
+    )
+    assert.equal(historyCheck.available, false)
+    assert.equal(historyCheck.reason, 'RECENTLY_RESERVED')
+    await assert.rejects(
+      asUser(db, BOB, () => db.query("select public.claim_or_update_username('alicedev')")),
+      /USERNAME_RECENTLY_RESERVED/,
+    )
+    await db.exec('rollback')
+  } finally {
+    await db.close()
+  }
+})
+
+test('search_profiles respects discoverability, exact_only, nobody, wildcard escaping, bidirectional blocks, and RLS', async () => {
+  const db = await createDb()
+  try {
+    // Claim handles for all three users
+    await db.exec('begin')
+    await asUser(db, ALICE, () => db.query("select public.claim_or_update_username('selcuk.dev')"))
+    await db.exec('commit')
+
+    await db.exec('begin')
+    await asUser(db, BOB, () => db.query("select public.claim_or_update_username('selcuk.bob')"))
+    await db.exec('commit')
+
+    await db.exec('begin')
+    await asUser(db, CAROL, () => db.query("select public.claim_or_update_username('selcuk_carol')"))
+    await asUser(db, CAROL, () => db.query("select public.update_social_settings('exact_only', 'connections_only', false)"))
+    await db.exec('commit')
+
+    // Alice searches 'selcuk': sees Bob (everyone), does NOT see Carol (exact_only) or self; no email leaked
+    await db.exec('begin')
+    const prefixHits = await asUser(db, ALICE, async () =>
+      (await db.query("select public.search_profiles('@selcuk', 8) as hits")).rows[0].hits,
+    )
+    assert.equal(prefixHits.length, 1)
+    assert.equal(prefixHits[0].username, 'selcuk.bob')
+    assert.equal('email' in prefixHits[0], false)
+
+    // Exact match finds Carol (exact_only)
+    const exactHits = await asUser(db, ALICE, async () =>
+      (await db.query("select public.search_profiles('selcuk_carol', 8) as hits")).rows[0].hits,
+    )
+    assert.equal(exactHits.length, 1)
+    assert.equal(exactHits[0].username, 'selcuk_carol')
+
+    // Wildcard injection ('%%' or '__') returns empty
+    const wildcardHits = await asUser(db, ALICE, async () =>
+      (await db.query("select public.search_profiles('%%', 8) as hits")).rows[0].hits,
+    )
+    assert.equal(wildcardHits.length, 0)
+    await db.exec('commit')
+
+    // Carol sets discoverability = 'nobody' -> hidden even on exact match
+    await db.exec('begin')
+    await asUser(db, CAROL, () => db.query("select public.update_social_settings('nobody', 'nobody', false)"))
+    await db.exec('commit')
+
+    await db.exec('begin')
+    const hiddenHits = await asUser(db, ALICE, async () =>
+      (await db.query("select public.search_profiles('selcuk_carol', 8) as hits")).rows[0].hits,
+    )
+    assert.equal(hiddenHits.length, 0)
+    await db.exec('commit')
+
+    // Bob blocks Alice -> neither Alice nor Bob can find each other
+    await db.exec('begin')
+    await asUser(db, BOB, () => db.query(`select public.block_user('${ALICE}')`))
+    await db.exec('commit')
+
+    await db.exec('begin')
+    const aliceSeesBob = await asUser(db, ALICE, async () =>
+      (await db.query("select public.search_profiles('selcuk.bob', 8) as hits")).rows[0].hits,
+    )
+    assert.equal(aliceSeesBob.length, 0)
+    await db.exec('commit')
+
+    await db.exec('begin')
+    const bobSeesAlice = await asUser(db, BOB, async () =>
+      (await db.query("select public.search_profiles('selcuk.dev', 8) as hits")).rows[0].hits,
+    )
+    assert.equal(bobSeesAlice.length, 0)
+    await db.exec('commit')
+
+    // Direct RLS check: Alice cannot read Bob's profile or directly UPDATE public.profiles
+    await db.exec('begin')
+    const rlsRows = await asUser(db, ALICE, async () =>
+      (await db.query('select id from public.profiles')).rows,
+    )
+    assert.deepEqual(rlsRows.map((r) => r.id), [ALICE])
+    await assert.rejects(
+      asUser(db, ALICE, () => db.query("update public.profiles set username = 'hacked'")),
+      /permission denied/,
+    )
+    await db.exec('rollback')
+
+    // Unverified MFA session is blocked
+    await db.exec('begin')
+    await assert.rejects(
+      asUser(db, ALICE, () => db.query('select public.get_my_profile()'), false),
+      /PROFILE_ACCESS_DENIED/,
+    )
+    await db.exec('rollback')
+  } finally {
+    await db.close()
+  }
+})

@@ -100,13 +100,31 @@ test('fixed sidebar keeps workspace groups on every page and clears their active
  }finally{f.close()}
 })
 
-test('hover keeps the active section; category clicks remember selection and deep links update the active section', async () => {
-  const f = fixture(), s = f.state
-  s.pointerEnter({ pointerType: 'mouse' })
-  assert.equal(s.expanded.value, true)
+test('collapsed rail shows floating tooltip labels and expands only on explicit toggle button click', async () => {
+  const f = fixture({ savedMode: 'closed' }), s = f.state
+  assert.equal(s.railMode.value, 'auto')
+  assert.equal(s.expanded.value, false)
   assert.equal(s.activeSection.value, 'notes')
-  s.focusEnter({target:{}})
-  assert.equal(s.activeSection.value,'notes','keyboard focus on another category cannot change the active section')
+  s.showTooltip({ currentTarget: { getBoundingClientRect: () => ({ top: 120, right: 72, height: 43 }) } }, 'workspaceNav.sections.planning')
+  assert.equal(s.expanded.value, false, 'tooltip never auto-expands the rail')
+  assert.equal(s.tooltip.value.label, 'workspaceNav.sections.planning')
+  s.hideTooltip()
+  assert.equal(s.tooltip.value, null)
+  s.togglePin()
+  assert.equal(s.railMode.value, 'open')
+  assert.equal(s.expanded.value, true)
+  assert.equal(s.pinned.value, true)
+  const next = fixture({ savedMode: s.railMode.value })
+  assert.equal(next.state.expanded.value, true)
+  next.state.togglePin()
+  assert.equal(next.state.railMode.value, 'auto')
+  assert.equal(next.state.expanded.value, false)
+  f.close(); next.close()
+})
+
+test('category clicks remember selection per group and deep links update active section', async () => {
+  const f = fixture(), s = f.state
+  assert.equal(s.activeSection.value, 'notes')
   assert.equal(f.props.modelValue, 'detailed')
   assert.deepEqual(f.events, [])
   s.selectSection(s.sections.value.find(section => section.id === 'planning'))
@@ -115,7 +133,6 @@ test('hover keeps the active section; category clicks remember selection and dee
   assert.deepEqual(f.events.pop(), ['update:modelValue', 'detailed'])
   f.props.modelValue = 'code'
   await vue.nextTick()
-  assert.equal(s.activeSection.value, 'notes')
   assert.equal(s.activeSection.value, 'notes')
   s.selectSection(s.sections.value.find(section => section.id === 'notes'))
   assert.deepEqual(f.events.pop(), ['update:modelValue', 'code'])
@@ -128,88 +145,22 @@ test('hover keeps the active section; category clicks remember selection and dee
   f.close()
 })
 
-test('touch does not open the hover rail and group memory is isolated between mounted workspaces', () => {
-  const first = fixture({ finePointer: false })
-  first.state.pointerEnter({ pointerType: 'touch' })
-  first.state.pointerEnter({ pointerType: 'mouse' })
-  assert.equal(first.state.expanded.value, false)
-  first.state.selectModule('code')
-  first.close()
+test('group memory stays isolated between mounted workspaces and picker closes on outside pointer', () => {
   const second = fixture({ selected: 'finance' })
   second.state.selectSection(second.state.sections.value.find(section => section.id === 'notes'))
   assert.deepEqual(second.events, [['update:modelValue', 'plans']])
   second.close()
-})
 
-test('outside pointer and Escape-style closing collapse the rail without changing content', () => {
-  const f = fixture(), s = f.state
-  const child = { matches: selector => selector === ':focus-visible' }
-  s.desktop.value = { contains: target => target === child, querySelector: () => null }
-  s.pointerEnter({ pointerType: 'mouse' })
-  f.listeners.get('pointerdown')({ target: child })
-  assert.equal(s.expanded.value, true)
-  f.listeners.get('pointerdown')({ target: {} })
-  assert.equal(s.expanded.value, false)
-  s.focusEnter({ target: f.focus })
-  assert.equal(s.expanded.value, false, 'closing must not reopen because focus stayed on the same button')
-  s.focusEnter({ target: child })
-  assert.equal(s.expanded.value, true)
-  s.closeDesktop()
-  assert.equal(s.expanded.value, false)
-  assert.equal(f.props.modelValue, 'detailed')
-  assert.deepEqual(f.events, [])
-  f.close()
-  assert.equal(f.listeners.size, 0)
-  assert.equal(f.mediaListeners.size, 0)
-})
-
-test('collapsed rails always preview on hover and pins preserve only the open state',()=>{
-  const f=fixture({savedMode:'closed'}),s=f.state
-  assert.equal(s.railMode.value,'auto','old closed preferences migrate to a hover-enabled collapsed rail')
-  assert.equal(s.expanded.value,false)
-  s.pointerEnter({pointerType:'mouse'})
-  assert.equal(s.expanded.value,true)
-  assert.equal(s.pinned.value,false,'hover previews do not set a permanent pin')
-  s.togglePin();assert.equal(s.railMode.value,'open');assert.equal(s.expanded.value,true)
-  assert.equal(s.pinned.value,true,'clicking while previewing pins instead of closing')
-  s.pointerLeave();s.closeDesktop()
-  assert.equal(s.expanded.value,true,'outside pointer and mouse leave keep a pinned rail open')
-  s.closeDesktop();assert.equal(s.pinned.value,true,'Escape does not clear a saved pin')
-  const next=fixture({savedMode:s.railMode.value})
-  assert.equal(next.state.expanded.value,true)
-  next.state.togglePin();assert.equal(next.state.railMode.value,'auto')
-  assert.equal(next.state.expanded.value,false,'unpinning immediately returns to the minimal rail')
-  next.state.pointerEnter({pointerType:'mouse'});assert.equal(next.state.expanded.value,true)
-  next.state.pointerLeave();assert.equal(next.state.expanded.value,false)
-  f.close();next.close()
-})
-
-test('mouse focus cannot hold a preview open after leaving, while keyboard focus expands without pinning', async()=>{
-  const f=fixture(),s=f.state
-  s.pointerEnter({pointerType:'mouse'})
-  s.focusEnter({target:{matches:()=>false}})
-  s.pointerLeave()
-  assert.equal(s.expanded.value,false,'clicking a category must not leave the hover panel stuck open')
-  const keyboardTarget={matches:selector=>selector===':focus-visible'}
-  s.focusEnter({target:keyboardTarget})
-  assert.equal(s.expanded.value,true)
-  assert.equal(s.pinned.value,false)
-  f.document.activeElement=f.focus
-  s.desktop.value={contains:()=>false}
-  s.focusLeave();await vue.nextTick()
-  assert.equal(s.expanded.value,false)
-  f.close()
-})
-
-test('an open workspace picker keeps a temporary rail expanded until it closes without setting a pin',async()=>{
-  const f=fixture(),s=f.state
-  s.desktop.value={contains:()=>false};s.desktopPicker.value={close(){s.workspacePickerOpen.value=false}}
-  s.pointerEnter({pointerType:'mouse'});s.workspacePickerOpen.value=true;s.pointerLeave()
-  assert.equal(s.expanded.value,true);assert.equal(s.pinned.value,false)
-  f.listeners.get('pointerdown')({target:{}});assert.equal(s.workspacePickerOpen.value,true,'the picker handles its own teleported popup boundary')
-  s.closeDesktop();assert.equal(s.expanded.value,false);assert.equal(s.workspacePickerOpen.value,false)
-  assert.equal(f.props.modelValue,'detailed');assert.deepEqual(f.events,[])
-  f.close()
+  const third = fixture({ savedMode: 'open' })
+  let closed = false
+  third.state.desktop.value = { contains: () => false }
+  third.state.desktopPicker.value = { close() { closed = true } }
+  third.listeners.get('pointerdown')({ target: {} })
+  assert.equal(closed, true)
+  assert.equal(third.state.expanded.value, true, 'explicit pin stays open')
+  third.close()
+  assert.equal(third.listeners.size, 0)
+  assert.equal(third.mediaListeners.size, 0)
 })
 
 test('mobile drawer traps focus, restores scroll and focus, and footer actions close before emitting', async () => {

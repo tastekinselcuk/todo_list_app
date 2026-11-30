@@ -18,60 +18,53 @@
         <span class="h-10 w-1 rounded-full bg-border/60 transition-colors group-hover:bg-primary/60" />
       </div>
 
+      <!-- Inner clipped panel so header/tabs/composer stay cleanly inside the 22px radius -->
+      <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[21px]">
       <!-- Header -->
       <header class="flex items-center justify-between gap-2 border-b border-border/60 px-4 py-3">
         <div class="flex min-w-0 items-center gap-2.5">
-          <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+          <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-primary/15 bg-primary/10 text-primary shadow-xs">
             <Sparkles class="h-4 w-4" />
           </div>
-          <h2 class="truncate text-sm font-semibold leading-tight">Yapay Zeka Asistanı</h2>
+          <h2 class="truncate text-sm font-semibold tracking-tight text-foreground select-none">Yapay Zeka</h2>
         </div>
 
-        <div class="flex shrink-0 items-center gap-1">
-          <span
-            class="inline-flex max-w-[132px] truncate rounded-full border px-2 py-0.5 text-[10px] font-medium"
-            :class="
-              store.hasActiveProviderKey
-                ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                : 'border-border/60 bg-muted/50 text-muted-foreground'
-            "
-            :title="store.hasActiveProviderKey ? `${store.settings.provider} · ${store.settings.model}` : 'Yerel Mod'"
-          >
-            {{ store.hasActiveProviderKey ? (store.settings.model || store.settings.provider) : 'Yerel Mod' }}
-          </span>
+        <div class="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             data-assistant-new-chat
             aria-label="Yeni sohbet"
-            title="Yeni sohbet"
-            class="rounded-xl px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+            title="Yeni sohbet başlat"
+            class="inline-flex items-center gap-1 rounded-xl border border-border/50 bg-secondary/40 px-2.5 py-1 text-xs font-medium text-muted-foreground shadow-xs transition-all hover:border-border/80 hover:bg-secondary hover:text-foreground active:scale-95"
             @click="store.newConversation()"
           >
-            + Yeni
+            <span class="text-[13px] leading-none font-semibold text-primary/80">+</span>
+            <span>Yeni</span>
           </button>
           <button
             type="button"
             data-assistant-settings-btn
             aria-label="Ayarlar"
             title="Ayarlar"
-            class="rounded-xl p-1.5 transition-colors"
+            class="flex h-7 w-7 items-center justify-center rounded-xl border border-transparent text-muted-foreground transition-all hover:border-border/60 hover:bg-muted/60 hover:text-foreground active:scale-95"
             :class="
               store.activeTab === 'settings'
-                ? 'bg-primary/15 text-primary'
-                : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                ? 'border-primary/20 bg-primary/10 text-primary font-medium'
+                : ''
             "
             @click="store.activeTab = store.activeTab === 'settings' ? 'chat' : 'settings'"
           >
-            <Settings class="h-4 w-4" />
+            <Settings class="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             data-assistant-close
             aria-label="Asistanı kapat"
-            class="rounded-xl p-1.5 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+            title="Kapat"
+            class="flex h-7 w-7 items-center justify-center rounded-xl border border-transparent text-muted-foreground transition-all hover:border-destructive/20 hover:bg-destructive/10 hover:text-destructive active:scale-95"
             @click="$emit('close')"
           >
-            <X class="h-4 w-4" />
+            <X class="h-3.5 w-3.5" />
           </button>
         </div>
       </header>
@@ -470,6 +463,7 @@
           </button>
         </div>
       </form>
+      </div>
     </aside>
   </Teleport>
 </template>
@@ -540,7 +534,7 @@ function startResize(e: PointerEvent) {
 
   activeMoveHandler = (ev: PointerEvent) => {
     const maxAllowed = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, window.innerWidth - 320))
-    const nextWidth = Math.min(maxAllowed, Math.max(MIN_WIDTH, window.innerWidth - ev.clientX - 12))
+    const nextWidth = Math.min(maxAllowed, Math.max(MIN_WIDTH, window.innerWidth - ev.clientX - 10))
     applySidebarWidth(nextWidth)
     try {
       window.localStorage?.setItem(WIDTH_STORAGE_KEY, String(Math.round(nextWidth)))
@@ -717,7 +711,7 @@ function updatePendingAction(index: number, updated: ProposedAiAction) {
 .workspace-ai-sidebar {
   position: fixed;
   z-index: 65;
-  inset: 14px 12px 14px auto;
+  inset: 10px 10px 10px auto;
   width: var(--workspace-ai-user-width, var(--workspace-ai-open-width, 376px));
   border-radius: 22px;
   backdrop-filter: blur(24px);

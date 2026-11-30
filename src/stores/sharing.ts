@@ -4,12 +4,23 @@ import type { RealtimeChannel } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from './auth'
 import { useWorkspacesStore } from './workspaces'
-import { inviteLink, parseInviteLink, sharingErrorCode, type ShareableModule, type InviteRole } from '@/lib/sharing'
+import { inviteLink, parseInviteLink, shareableModules, sharingErrorCode, type ShareableModule, type InviteRole } from '@/lib/sharing'
 
 interface Preview { collection_id: string; module: ShareableModule; name: string; owner_label: string; expires_at: string; already_member: boolean; invite_role: InviteRole }
+interface DirectInvite {
+  id: string
+  recipient_id: string
+  username: string | null
+  display_name: string
+  avatar_tone?: string
+  role: InviteRole
+  expires_at: string
+  created_at: string
+}
 interface Details {
-  members: { user_id: string; role: string; label: string }[]
+  members: { user_id: string; role: string; label: string; username?: string | null; avatar_tone?: string }[]
   invites: { id: string; expires_at: string; used_at: string | null; revoked_at: string | null; invite_role: InviteRole }[]
+  direct_invites?: DirectInvite[]
 }
 export const useSharingStore = defineStore('sharing', () => {
   const auth = useAuthStore()
@@ -80,16 +91,33 @@ export const useSharingStore = defineStore('sharing', () => {
       await loadDetails()
     })
   }
-  async function showManage(id: string) {
-    close(); mode.value = 'manage'; moduleId.value = id; workspaceId.value = workspaces.activeId
+  function defaultShareableModule(wid: string): string {
+    const ws = workspaces.available.find(item => item.id === wid)
+    const active = ws?.active_modules || []
+    return shareableModules.find(id => active.includes(id)) || shareableModules[0] || 'plans'
+  }
+  async function showManage(id?: string) {
+    close(); mode.value = 'manage'; workspaceId.value = workspaces.activeId
+    moduleId.value = id || defaultShareableModule(workspaceId.value)
     inviteRole.value = 'viewer'
-    details.value = { members: [], invites: [] }; open.value = true
+    details.value = { members: [], invites: [], direct_invites: [] }; open.value = true
     const requestGeneration = generation
     if (!workspaces.sharingAvailable) {
       await workspaces.refreshBindings(workspaceId.value, true)
       if (requestGeneration !== generation) return
       if (!workspaces.sharingAvailable) { error.value = 'SETUP_REQUIRED'; return }
     }
+    await run(loadDetails)
+  }
+  async function selectModule(id: string) {
+    if (!id || id === moduleId.value) return
+    generation++
+    moduleId.value = id
+    error.value = ''
+    generatedLink.value = ''
+    confirmAction.value = ''
+    details.value = { members: [], invites: [], direct_invites: [] }
+    if (!workspaces.sharingAvailable) { error.value = 'SETUP_REQUIRED'; return }
     await run(loadDetails)
   }
   function showJoin(link = '') {
@@ -195,5 +223,5 @@ export const useSharingStore = defineStore('sharing', () => {
   watch(() => auth.user?.id, () => { stop(); close(false) })
   watch(input, () => { preview.value = null; error.value = '' })
   return { open,mode,moduleId,workspaceId,input,generatedLink,expiresAt,inviteRole,generatedRole,preview,details,busy,error,confirmAction,binding,
-    close,showManage,showJoin,inspectInvite,accept,detach,manage,newInvite,start,stop }
+    close,showManage,selectModule,loadDetails,showJoin,inspectInvite,accept,detach,manage,newInvite,start,stop }
 })

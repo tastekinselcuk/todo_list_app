@@ -3,11 +3,12 @@ import { defineWorkspaceStore } from '@/lib/workspaceScope'
 import { useWorkspacesStore } from '@/stores/workspaces'
 import { supabase } from '@/lib/supabase'
 import { onTrashChange } from '@/lib/workspaceTrash'
-import { monthRange, workError, type WorkBlock, type WorkDetailsDraft, type WorkEntity, type WorkProject, type WorkTask } from '../lib/tasks'
+import { monthRange, workError, type WorkBlock, type WorkCollaborator, type WorkDetailsDraft, type WorkEntity, type WorkProject, type WorkTask, type WorkTeamSummary } from '../lib/tasks'
 
 export const useTasksStore=defineWorkspaceStore('work-tasks',()=>{
   const spaces=useWorkspacesStore(),scope=spaces.sessionKey,wid=spaces.activeId
   const projects=ref<WorkProject[]>([]),tasks=ref<WorkTask[]>([]),blocks=ref<WorkBlock[]>([])
+  const collaborators=ref<WorkCollaborator[]>([]),teams=ref<WorkTeamSummary[]>([])
   const deadlines=ref<Pick<WorkTask,'id'|'title'|'due_on'|'status'>[]>([])
   const project=ref(''),range=ref(monthRange()),loading=ref(false),calendarLoading=ref(false),saving=ref(false),paging=ref(false)
   const error=ref(''),calendarError=ref(''),ready=ref(false),calendarReady=ref(false),calendarActive=ref(false),calendarDirty=ref(true),hasMore=ref(false),total=ref(0)
@@ -31,7 +32,7 @@ export const useTasksStore=defineWorkspaceStore('work-tasks',()=>{
       const result=await supabase.rpc('work_load',{wid,selected_project:selected||null,after_created:append?cursor?.created_at:null,after_id:append?cursor?.id:null}).abortSignal(AbortSignal.timeout(20000))
       if(!current()||request!==generation||selected!==project.value)return false
       if(result.error)throw result.error
-      projects.value=result.data.projects;applyPage(result.data.tasks,append,preserve);ready.value=true;return true
+      projects.value=result.data.projects;if(Array.isArray(result.data.collaborators))collaborators.value=result.data.collaborators;if(Array.isArray(result.data.teams))teams.value=result.data.teams;applyPage(result.data.tasks,append,preserve);ready.value=true;return true
     }catch(failure){if(current()&&request===generation)error.value=workError(failure);return false}
     finally{if(current()&&request===generation){loading.value=false;paging.value=false}}
   }
@@ -164,5 +165,5 @@ export const useTasksStore=defineWorkspaceStore('work-tasks',()=>{
     })
   })
   onScopeDispose(()=>{disposed=true;generation++;calendarGeneration++;stop()})
-  return {projects,tasks,blocks,deadlines,project,range,loading,calendarLoading,saving,paging,error,calendarError,ready,calendarReady,calendarActive,calendarDirty,hasMore,total,counts,load,loadCalendar,invalidateCalendar,setCalendarActive,selectProject,mutate,findTask,saveDetails,deleteProject}
+  return {projects,tasks,blocks,collaborators,teams,deadlines,project,range,loading,calendarLoading,saving,paging,error,calendarError,ready,calendarReady,calendarActive,calendarDirty,hasMore,total,counts,load,loadCalendar,invalidateCalendar,setCalendarActive,selectProject,mutate,findTask,saveDetails,deleteProject}
 })

@@ -1,3 +1,5 @@
+import { ref, computed } from 'vue'
+import { readStoredJSON, writeStoredJSON } from '@/lib/storage'
 import type { TimerDurations } from '../stores/pomodoro'
 
 export const focusDurationFields=[{key:'focus',min:10,max:90},{key:'shortBreak',min:3,max:30},{key:'longBreak',min:5,max:45}] as const
@@ -105,3 +107,157 @@ export class FocusSoundPlayer {
  }
  dispose(){this.pause();this.release();this.track=null;this.position=0;this.duration=0;this.pendingSeek=null;this.publish()}
 }
+
+export function createFocusEnvironment() {
+  const appearanceKey = 'pomodoro-focus-appearance-v1'
+  const saved = normalizeFocusAppearance(readStoredJSON<unknown>(appearanceKey, null, () => true))
+  const counterStyle = ref<CounterStyle>(saved.counter)
+  const background = ref<BackgroundId>(saved.background)
+  const track = ref<TrackId>(saved.track)
+  const volume = ref(saved.volume)
+  const soundStatus = ref<FocusSoundStatus>('idle')
+  const soundPosition = ref<FocusSoundPosition>({ track: null, currentTime: 0, duration: 0 })
+  const seekDraft = ref<number | null>(null)
+  const musicStarted = ref(false)
+  const backgroundAttempt = ref(0)
+  const backgroundLoading = ref(false)
+  const backgroundError = ref(false)
+  const renderedBackground = ref<typeof focusBackgrounds[number] | null>(null)
+  const settingsTab = ref<'appearance' | 'sound' | 'duration'>('appearance')
+
+  const player = new FocusSoundPlayer(
+    status => { soundStatus.value = status },
+    () => new Audio(),
+    position => { soundPosition.value = position }
+  )
+
+  const selectedBackground = computed(() => focusBackgrounds.find(scene => scene.id === background.value)!)
+  const selectedTrack = computed(() => focusTracks.find(song => song.id === track.value)!)
+  const audioDuration = computed(() => soundPosition.value.track === track.value ? soundPosition.value.duration : selectedTrack.value.duration)
+  const audioTime = computed(() => Math.min(audioDuration.value, seekDraft.value ?? (soundPosition.value.track === track.value ? soundPosition.value.currentTime : 0)))
+
+  function saveAppearance() {
+    writeStoredJSON(appearanceKey, {
+      counter: counterStyle.value,
+      background: background.value,
+      track: track.value,
+      volume: volume.value,
+    })
+  }
+
+  function chooseCounter(counter: CounterStyle) {
+    counterStyle.value = counter
+    saveAppearance()
+  }
+
+  function chooseBackground(id: BackgroundId) {
+    background.value = id
+    backgroundAttempt.value++
+    saveAppearance()
+  }
+
+  function chooseTrack(id: TrackId) {
+    if (id === track.value) return
+    const resume = soundStatus.value === 'playing' || soundStatus.value === 'loading'
+    seekDraft.value = null
+    track.value = id
+    player.select(selectedTrack.value)
+    saveAppearance()
+    if (resume) void player.play(selectedTrack.value, volume.value)
+  }
+
+  function toggleMusic() {
+    if (soundStatus.value === 'playing' || soundStatus.value === 'loading') {
+      player.pause()
+    } else {
+      musicStarted.value = true
+      void player.play(selectedTrack.value, volume.value)
+    }
+  }
+
+  function formatAudioTime(seconds: number) {
+    const value = Math.max(0, Math.floor(seconds))
+    return Math.floor(value / 60) + ':' + String(value % 60).padStart(2, '0')
+  }
+
+  function beginSeeking(event: PointerEvent) {
+    seekDraft.value = audioTime.value
+    try { (event.currentTarget as HTMLInputElement).setPointerCapture(event.pointerId) } catch {}
+  }
+
+  function seekAudio(seconds: number) {
+    if (seekDraft.value !== null) seekDraft.value = seconds
+    player.select(selectedTrack.value)
+    player.seek(seconds)
+  }
+
+  function endSeeking() {
+    seekDraft.value = null
+  }
+
+  function changeVolume(value: number) {
+    volume.value = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0.25
+    player.setVolume(volume.value)
+    saveAppearance()
+  }
+
+  function stopMusic() {
+    player.pause()
+  }
+
+  function dispose() {
+    stopMusic()
+    player.dispose()
+  }
+
+  return {
+    counterStyle,
+    background,
+    track,
+    volume,
+    soundStatus,
+    soundPosition,
+    seekDraft,
+    musicStarted,
+    backgroundAttempt,
+    backgroundLoading,
+    backgroundError,
+    renderedBackground,
+    settingsTab,
+    player,
+    selectedBackground,
+    selectedTrack,
+    audioDuration,
+    audioTime,
+    saveAppearance,
+    chooseCounter,
+    chooseBackground,
+    chooseTrack,
+    toggleMusic,
+    formatAudioTime,
+    beginSeeking,
+    seekAudio,
+    endSeeking,
+    changeVolume,
+    stopMusic,
+    dispose,
+  }
+}
+
+let activeEnv: ReturnType<typeof createFocusEnvironment> | null = null
+
+export function useFocusEnvironment() {
+  if (!activeEnv) {
+    activeEnv = createFocusEnvironment()
+  }
+  return activeEnv
+}
+
+export function resetFocusEnvironment() {
+  if (activeEnv) {
+    activeEnv.dispose()
+    activeEnv = null
+  }
+}
+
+export type FocusEnvironment = ReturnType<typeof createFocusEnvironment>
