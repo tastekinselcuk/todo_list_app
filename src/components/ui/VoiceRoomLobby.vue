@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { Headphones, Mic, Play, Radio, Search, Users, X } from 'lucide-vue-next'
+import { Headphones, Mic, Radio, Search, X } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import { useVoiceRoomsStore } from '@/stores/voiceRooms'
@@ -190,159 +190,80 @@ async function joinVoiceRoom(code: string) {
     </div>
   </header>
 
-  <!-- 2-Column Spacious Voice Rooms Grid -->
+  <!-- Compact voice room cards -->
   <section class="space-y-4 pt-1">
-    <div v-if="voiceRoomsList.length" class="grid grid-cols-1 md:grid-cols-2 gap-4.5 sm:gap-5">
+    <div v-if="voiceRoomsList.length" class="flex flex-wrap gap-3.5">
       <article
         v-for="room in voiceRoomsList"
         :key="room.id"
         :data-discover-group-id="room.id"
-        class="group relative flex flex-col justify-between rounded-2xl border bg-card/80 p-5 transition-all hover:border-primary/40 hover:bg-card hover:shadow-xs cursor-pointer"
-        :class="voiceRooms.activeRoom?.code === room.id ? 'border-primary/60 ring-1 ring-primary/25' : 'border-border/60'"
+        class="group relative flex w-full cursor-pointer flex-col rounded-2xl border bg-card/80 p-4 transition-all hover:border-primary/35 hover:bg-card hover:shadow-sm sm:w-[370px]"
+        :class="voiceRooms.activeRoom?.code === room.id ? 'border-primary/45 ring-1 ring-primary/15' : 'border-border/60'"
         @click="joinVoiceRoom(room.id)"
       >
-        <!-- Top Section: Squircle Avatar, Category Badge, Title, Description -->
-        <div class="space-y-3.5">
-          <div class="flex items-start gap-3.5">
-            <!-- Squircle Avatar -->
+        <div class="flex items-start gap-3">
+          <div class="relative shrink-0">
             <div
-              class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-2xs transition-transform group-hover:scale-102"
+              class="flex h-10 w-10 items-center justify-center rounded-xl"
               :class="room.avatarClass"
             >
-              <component :is="room.iconComponent" class="h-6 w-6 stroke-[2.2]" />
+              <component :is="room.iconComponent" class="h-5 w-5 stroke-[2.2]" />
             </div>
-
-            <div class="min-w-0 flex-1 space-y-1">
-              <!-- Category Badge & Live Pulse -->
-              <div class="flex items-center justify-between gap-2">
-                <span
-                  class="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
-                  :class="room.categoryBadgeClass"
-                >
-                  {{ room.categoryLabel }}
-                </span>
-                <span
-                  v-if="room.isLive"
-                  class="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400"
-                >
-                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  Canlı
-                </span>
-              </div>
-
-              <!-- Room Title -->
-              <h3 class="text-base font-bold tracking-tight text-foreground transition-colors group-hover:text-primary truncate">
-                {{ room.title }}
-              </h3>
-
-              <!-- Subtitle / Description (2-line clamp) -->
-              <p class="line-clamp-2 text-xs text-muted-foreground leading-relaxed">
-                {{ room.description }}
-              </p>
-            </div>
+            <span v-if="room.isLive" class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-card bg-emerald-500" />
           </div>
 
-          <!-- Host on Left of |, Other Speakers on Right of | -->
-          <div class="flex items-center gap-2.5 text-xs pt-0.5">
-            <!-- Left of | : Sesli Sohbeti Kuran / Ev Sahibi -->
-            <div class="inline-flex items-center gap-2 shrink-0">
-              <div
-                class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[10px] font-bold text-primary ring-1 ring-border/50 overflow-hidden"
-                :class="room.hostAvatarUrl ? 'cursor-zoom-in transition-transform hover:scale-105' : ''"
-                @click.stop="room.hostAvatarUrl && openProfilePhotoPreview({ url: room.hostAvatarUrl, name: room.hostName, subtitle: t('community.hostBadge') || 'Ev Sahibi' })"
-              >
-                <img v-if="room.hostAvatarUrl" :src="room.hostAvatarUrl" :alt="room.hostName" class="h-full w-full object-cover" />
-                <span v-else>{{ accountInitials(room.hostName) }}</span>
-              </div>
-              <span class="font-semibold text-foreground text-xs">{{ room.hostName }}</span>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="truncate text-sm font-bold tracking-tight text-foreground transition-colors group-hover:text-primary">
+                {{ room.title }}
+              </h3>
+              <span class="shrink-0 text-[10px] font-semibold text-muted-foreground">{{ room.categoryLabel }}</span>
             </div>
-
-            <!-- Separator | -->
-            <span class="text-muted-foreground/35 select-none font-light">|</span>
-
-            <!-- Right of | : Diğer Kişiler Profil Resimleriyle -->
-            <div class="flex items-center gap-2 overflow-hidden min-w-0">
-              <template v-if="room.speakers.length">
-                <div
-                  v-for="(speaker, speakerIndex) in room.speakers"
-                  :key="speakerIndex"
-                  class="inline-flex items-center gap-1.5 shrink-0"
-                >
-                  <div
-                    class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted/80 text-[9px] font-bold text-foreground ring-1 ring-border/50 overflow-hidden"
-                    :class="speaker.avatarUrl ? 'cursor-zoom-in transition-transform hover:scale-105' : ''"
-                    @click.stop="speaker.avatarUrl && openProfilePhotoPreview({ url: speaker.avatarUrl, name: speaker.name, subtitle: 'Konuşmacı' })"
-                  >
-                    <img v-if="speaker.avatarUrl" :src="speaker.avatarUrl" :alt="speaker.name" class="h-full w-full object-cover" />
-                    <span v-else>{{ accountInitials(speaker.name) }}</span>
-                  </div>
-                  <span class="text-xs text-muted-foreground truncate max-w-[85px]">{{ speaker.name }}</span>
-                </div>
-                <span v-if="room.speakerCount - Number(room.hostOnline) > room.speakers.length" class="text-[11px] font-medium text-muted-foreground shrink-0">
-                  +{{ room.speakerCount - Number(room.hostOnline) - room.speakers.length }}
-                </span>
-              </template>
-              <span
-                v-else
-                class="inline-flex items-center rounded-full bg-muted/70 px-2.5 py-0.5 text-[10px] font-semibold text-muted-foreground"
-              >
-                {{ t('community.hostBadge') || 'Ev Sahibi' }}
-              </span>
-            </div>
+            <p class="mt-1 truncate text-xs text-muted-foreground">{{ room.description }}</p>
           </div>
         </div>
 
-        <!-- Divider Line -->
-        <div class="border-t border-border/40 my-3.5" />
-
-        <!-- Bottom Row: Metrics & Action Button -->
-        <div class="flex items-center justify-between gap-3" @click.stop>
-          <!-- Metrics (Katılımcı, Dinleyici, Konuşmacı) -->
-          <div class="flex flex-wrap items-center gap-3 sm:gap-4 text-xs tabular-nums text-muted-foreground">
-            <span class="inline-flex items-center gap-1.5 font-medium">
-              <Users class="h-3.5 w-3.5 text-muted-foreground/75" />
-              <span><strong class="font-semibold text-foreground">{{ room.participantCount }}</strong> Katılımcı</span>
-            </span>
-            <span class="inline-flex items-center gap-1.5 font-medium">
-              <Headphones class="h-3.5 w-3.5 text-muted-foreground/75" />
-              <span><strong class="font-semibold text-foreground">{{ room.listenerCount }}</strong> Dinleyici</span>
-            </span>
-            <span class="inline-flex items-center gap-1.5 font-medium">
-              <Mic class="h-3.5 w-3.5 text-muted-foreground/75" />
-              <span><strong class="font-semibold text-foreground">{{ room.speakerCount }}</strong> Konuşmacı</span>
-            </span>
+        <div class="mt-3 flex items-center justify-between gap-3 border-t border-border/35 pt-3" @click.stop>
+          <div class="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+            <div
+              class="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-[9px] font-bold text-primary"
+              :class="room.hostAvatarUrl ? 'cursor-zoom-in' : ''"
+              @click.stop="room.hostAvatarUrl && openProfilePhotoPreview({ url: room.hostAvatarUrl, name: room.hostName, subtitle: t('community.hostBadge') || 'Ev Sahibi' })"
+            >
+              <img v-if="room.hostAvatarUrl" :src="room.hostAvatarUrl" :alt="room.hostName" class="h-full w-full object-cover" />
+              <span v-else>{{ accountInitials(room.hostName) }}</span>
+            </div>
+            <span class="truncate">{{ room.hostName }}</span>
+            <span class="shrink-0 text-muted-foreground/40">·</span>
+            <span class="shrink-0 tabular-nums">{{ room.participantCount }} kişi</span>
           </div>
 
-          <!-- Action Button: Sohbete Katıl / Dinle -->
-          <div>
+          <div class="shrink-0">
             <button
               v-if="voiceRooms.activeRoom?.code === room.id"
               type="button"
               :data-join-group="room.id"
-              class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 shadow-2xs transition-all hover:bg-emerald-500/25 active:scale-98"
+              class="inline-flex h-8 items-center justify-center rounded-lg bg-emerald-500/12 px-3 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-500/20 dark:text-emerald-300"
               @click.stop="voiceRooms.expandRoom()"
             >
-              <Radio class="h-3.5 w-3.5 animate-pulse" />
-              <span>Odadasın · Aç</span>
+              <span>Odayı aç</span>
             </button>
             <button
               v-else-if="room.defaultMode === 'listen'"
               type="button"
               :data-join-group="room.id"
-              class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-card px-3.5 text-xs font-medium text-foreground shadow-2xs transition-all hover:bg-muted/70 hover:border-border active:scale-98"
+              class="inline-flex h-8 items-center justify-center rounded-lg border border-border/60 bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted/60"
               @click.stop="joinVoiceRoom(room.id)"
             >
-              <Play class="h-3.5 w-3.5 fill-current" />
               <span>{{ t('community.listenVoiceRoom') || 'Dinle' }}</span>
             </button>
             <button
               v-else
               type="button"
               :data-join-group="room.id"
-              class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground shadow-2xs transition-all hover:opacity-90 active:scale-98"
+              class="inline-flex h-8 items-center justify-center rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
               @click.stop="joinVoiceRoom(room.id)"
             >
-              <Radio class="h-3.5 w-3.5" />
               <span>{{ t('community.joinVoiceRoom') || 'Sohbete Katıl' }}</span>
             </button>
           </div>

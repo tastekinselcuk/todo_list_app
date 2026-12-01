@@ -18,35 +18,25 @@
         tabindex="-1"
         :aria-label="voiceRooms.activeRoom.title"
         @click.capture="closeVolumeOnOutsideClick"
-        class="relative flex max-h-[92dvh] w-full max-w-[820px] flex-col overflow-hidden rounded-[28px] border border-border/70 bg-card text-foreground shadow-2xl"
+        class="relative flex max-h-[88dvh] w-full max-w-[680px] flex-col overflow-hidden rounded-[24px] border border-border/60 bg-card text-foreground shadow-2xl"
       >
         <!-- TOP HEADER -->
-        <header class="flex flex-wrap items-start justify-between gap-3 border-b border-border/40 px-5 py-4 sm:px-7 sm:py-5">
-          <div class="flex min-w-0 flex-1 items-start gap-3.5 sm:gap-4">
+        <header class="flex items-center justify-between gap-3 border-b border-border/40 px-4 py-3.5 sm:px-5">
+          <div class="flex min-w-0 flex-1 items-center gap-3">
             <!-- Category Squircle Icon -->
             <div
-              class="flex h-13 w-13 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-2xl shadow-sm"
+              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
               :class="voiceRooms.activeRoom.avatarClass"
             >
-              <component :is="categoryIcon(voiceRooms.activeRoom.category)" class="h-6 w-6 sm:h-7 sm:w-7 stroke-[2.2]" />
+              <component :is="categoryIcon(voiceRooms.activeRoom.category)" class="h-5 w-5 stroke-[2.2]" />
             </div>
 
-            <div class="min-w-0 flex-1 space-y-1">
-              <div class="flex flex-wrap items-center gap-2">
-                <span
-                  class="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
-                  :class="voiceRooms.activeRoom.categoryBadgeClass"
-                >
-                  {{ voiceRooms.activeRoom.categoryLabel }}
-                </span>
-              </div>
-
-              <h2 class="truncate text-lg font-bold tracking-tight text-foreground sm:text-xl">
+            <div class="min-w-0 flex-1">
+              <h2 class="truncate text-base font-bold tracking-tight text-foreground">
                 {{ voiceRooms.activeRoom.title }}
               </h2>
-
-              <p class="line-clamp-1 text-xs text-muted-foreground">
-                {{ voiceRooms.activeRoom.description }}
+              <p class="mt-0.5 truncate text-[11px] text-muted-foreground">
+                {{ voiceRooms.activeRoom.categoryLabel }} · {{ voiceRooms.totalParticipantCount }} kişi
               </p>
             </div>
           </div>
@@ -55,18 +45,10 @@
           <div class="flex shrink-0 items-center gap-2">
             <!-- Live Indicator Pill -->
             <span
-              class="inline-flex items-center gap-1.5 rounded-full border border-rose-500/20 bg-rose-500/10 px-3 py-1 text-xs font-semibold text-rose-600 dark:text-rose-400"
+              class="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
             >
-              <span class="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
+              <span class="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
               {{ voiceRooms.connection === 'connected' ? 'Canlı' : 'Yeniden bağlanıyor…' }}
-            </span>
-
-            <!-- Participant Count Pill -->
-            <span
-              class="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-muted/40 px-3 py-1 text-xs font-medium text-foreground"
-            >
-              <Users class="h-3.5 w-3.5 text-muted-foreground" />
-              <span><strong class="font-bold">{{ voiceRooms.totalParticipantCount }}</strong> Katılımcı</span>
             </span>
 
             <!-- Minimize Window Button (Keeps audio connection alive) -->
@@ -81,17 +63,6 @@
               <Minus class="h-4 w-4" />
             </button>
 
-            <!-- Close Window Button (Minimizes to mini-player per Section 2 rule) -->
-            <button
-              type="button"
-              data-voice-close
-              class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-muted/60 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              title="Arka Plana Al (Odadan ayrılmaz)"
-              aria-label="Pencereyi Kapat"
-              @click="voiceRooms.closePanel()"
-            >
-              <X class="h-4 w-4" />
-            </button>
           </div>
         </header>
 
@@ -136,7 +107,7 @@
         </Transition>
 
         <!-- MAIN SCROLLABLE BODY -->
-        <div class="flex-1 overflow-y-auto px-5 py-4 sm:px-7 sm:py-5 space-y-5">
+        <div class="flex-1 overflow-y-auto px-4 py-4 sm:px-5 space-y-4">
           <div v-if="voiceRooms.needsAudioGesture || voiceRooms.error" class="flex flex-wrap items-center justify-between gap-2">
             <button v-if="voiceRooms.needsAudioGesture" type="button" class="rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary" @click="voiceRooms.enableAudio()">Sesi Başlat</button>
             <p v-if="voiceRooms.error" role="alert" class="w-full text-xs text-destructive">{{ voiceRooms.error }}</p>
@@ -144,19 +115,16 @@
           <!-- =============================================================== -->
           <!-- SECTION A: EV SAHİBİ VE KONUŞMACILAR                            -->
           <!-- =============================================================== -->
-          <section class="space-y-4">
+          <section class="space-y-3">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2">
-                <Mic class="h-4.5 w-4.5 text-foreground" />
-                <h3 class="text-sm font-bold text-foreground sm:text-base">Ev Sahibi ve Konuşmacılar</h3>
-                <span class="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-2 text-xs font-semibold text-muted-foreground">
-                  {{ voiceRooms.speakersAndHost.length }}
-                </span>
+                <h3 class="text-sm font-semibold text-foreground">Konuşmacılar</h3>
+                <span class="text-xs tabular-nums text-muted-foreground">{{ voiceRooms.speakersAndHost.length }}</span>
               </div>
             </div>
 
             <!-- Speakers Avatar Grid -->
-            <div class="grid grid-cols-3 gap-4 sm:grid-cols-6">
+            <div class="grid grid-cols-4 gap-3 sm:grid-cols-7">
               <button
                 v-for="speaker in voiceRooms.speakersAndHost"
                 :key="speaker.user_id"
@@ -168,7 +136,7 @@
                 <!-- Avatar Circle with Speaking Ring & Role/Mic Badges -->
                 <div class="relative">
                   <div
-                    class="relative flex h-16 w-16 sm:h-[72px] sm:w-[72px] items-center justify-center rounded-full bg-primary/10 text-sm sm:text-base font-bold text-primary p-0.5 transition-all duration-200 group-hover:scale-103 overflow-hidden"
+                    class="relative flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-full bg-primary/10 text-xs sm:text-sm font-bold text-primary p-0.5 transition-all duration-200 group-hover:scale-103 overflow-hidden"
                     :class="
                       speaker.isSpeaking && !speaker.isMuted
                         ? 'ring-3 ring-violet-500/80 shadow-[0_0_20px_rgba(139,92,246,0.45)]'
@@ -190,76 +158,49 @@
                   <!-- 1. Active Speaking Soundwave Badge -->
                   <span
                     v-if="speaker.isSpeaking && !speaker.isMuted"
-                    class="absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-violet-600 text-white ring-2 ring-card shadow-xs"
+                    class="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-violet-600 text-white ring-2 ring-card"
                     title="Şu an konuşuyor"
                   >
-                    <AudioLines class="h-3.5 w-3.5 animate-pulse" />
+                    <AudioLines class="h-3 w-3 animate-pulse" />
                   </span>
 
                   <!-- 2. Host Crown Badge -->
                   <span
                     v-else-if="speaker.role === 'host'"
-                    class="absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-violet-600 text-white ring-2 ring-card shadow-xs"
+                    class="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-violet-600 text-white ring-2 ring-card"
                     title="Ev Sahibi"
                   >
-                    <Crown class="h-3.5 w-3.5" />
+                    <Crown class="h-3 w-3" />
                   </span>
 
                   <!-- 3. Moderator Shield Badge -->
                   <span
                     v-else-if="speaker.role === 'moderator'"
-                    class="absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-blue-500 text-white ring-2 ring-card shadow-xs"
+                    class="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-blue-500 text-white ring-2 ring-card"
                     title="Moderatör"
                   >
-                    <ShieldCheck class="h-3.5 w-3.5" />
+                    <ShieldCheck class="h-3 w-3" />
                   </span>
 
                   <!-- 4. Muted Speaker Badge -->
                   <span
                     v-else-if="speaker.isMuted"
-                    class="absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full border border-border/80 bg-card text-rose-500 ring-2 ring-card shadow-xs"
-                    title="Mikrofon Kapalı"
-                  >
-                    <MicOff class="h-3.5 w-3.5" />
-                  </span>
-
-                  <!-- 5. Unmuted Idle Speaker Badge -->
-                  <span
-                    v-else
-                    class="absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 text-white ring-2 ring-card shadow-xs"
-                    title="Mikrofon Açık"
-                  >
-                    <Mic class="h-3.5 w-3.5" />
-                  </span>
-
-                  <!-- Secondary Top-Right Mute Badge for Host/Moderator when muted -->
-                  <span
-                    v-if="(speaker.role === 'host' || speaker.role === 'moderator') && speaker.isMuted"
-                    class="absolute -top-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full border border-border/80 bg-card text-rose-500 shadow-2xs"
+                    class="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-card text-rose-500 ring-2 ring-card"
                     title="Mikrofon Kapalı"
                   >
                     <MicOff class="h-3 w-3" />
                   </span>
+
                 </div>
 
                 <!-- Name -->
-                <span class="mt-2 max-w-[96px] truncate text-xs sm:text-[13px] font-bold text-foreground group-hover:text-primary">
+                <span class="mt-1.5 max-w-[78px] truncate text-[11px] font-semibold text-foreground group-hover:text-primary">
                   {{ speaker.name }}
                   <template v-if="speaker.user_id === voiceRooms.currentUserId"> (Sen)</template>
                 </span>
 
-                <!-- Role Pill -->
-                <span
-                  v-if="speaker.role === 'host'"
-                  class="mt-1 inline-flex items-center rounded-full bg-violet-500/12 px-2.5 py-0.5 text-[10px] font-semibold text-violet-600 dark:text-violet-300"
-                >
-                  Ev Sahibi
-                </span>
-                <span
-                  v-else-if="speaker.role === 'moderator'"
-                  class="mt-1 inline-flex items-center rounded-full bg-blue-500/12 px-2.5 py-0.5 text-[10px] font-semibold text-blue-600 dark:text-blue-300"
-                >
-                  Moderatör
+                <span v-if="speaker.role !== 'speaker'" class="mt-0.5 text-[9px] font-medium text-muted-foreground">
+                  {{ speaker.role === 'host' ? 'Ev sahibi' : 'Moderatör' }}
                 </span>
               </button>
             </div>
@@ -395,20 +336,17 @@
           <!-- =============================================================== -->
           <!-- SECTION B: DİNLEYİCİLER                                         -->
           <!-- =============================================================== -->
-          <section class="space-y-4">
+          <section class="space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2">
-                <Headphones class="h-4.5 w-4.5 text-foreground" />
-                <h3 class="text-sm font-bold text-foreground sm:text-base">Dinleyiciler</h3>
-                <span class="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-2 text-xs font-semibold text-muted-foreground">
-                  {{ voiceRooms.totalListenerCount }}
-                </span>
+                <h3 class="text-sm font-semibold text-foreground">Dinleyiciler</h3>
+                <span class="text-xs tabular-nums text-muted-foreground">{{ voiceRooms.totalListenerCount }}</span>
               </div>
 
               <!-- Filter Dropdown Button (Tüm Dinleyiciler / El Kaldıranlar) -->
               <button
                 type="button"
-                class="inline-flex h-8 items-center gap-1.5 rounded-full border border-border/70 bg-card px-3.5 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-muted/60"
+                class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/60 bg-card px-3 text-[11px] font-medium text-foreground transition-colors hover:bg-muted/60"
                 @click="voiceRooms.listenerFilter = voiceRooms.listenerFilter === 'all' ? 'raised' : 'all'"
               >
                 <span>{{ voiceRooms.listenerFilter === 'all' ? 'Tüm Dinleyiciler' : `El Kaldıranlar (${voiceRooms.handRaiseRequests.length})` }}</span>
@@ -417,7 +355,7 @@
             </div>
 
             <!-- Listeners Avatar Grid -->
-            <div v-if="displayedListeners.length" class="grid grid-cols-4 gap-3.5 sm:grid-cols-8">
+            <div v-if="displayedListeners.length" class="grid grid-cols-5 gap-3 sm:grid-cols-9">
               <button
                 v-for="listener in displayedListeners"
                 :key="listener.user_id"
@@ -428,7 +366,7 @@
               >
                 <div class="relative">
                   <div
-                    class="flex h-13 w-13 sm:h-14 sm:w-14 items-center justify-center rounded-full bg-muted/80 text-xs sm:text-sm font-bold text-foreground p-0.5 transition-transform duration-150 group-hover:scale-105 overflow-hidden"
+                    class="flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-full bg-muted/80 text-xs font-bold text-foreground p-0.5 transition-transform duration-150 group-hover:scale-105 overflow-hidden"
                     :class="
                       listener.handRaised
                         ? 'ring-2 ring-violet-500'
@@ -450,21 +388,21 @@
                   <span
                     v-if="listener.handRaised"
                     data-hand-raised-badge
-                    class="absolute -top-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-violet-600 text-amber-300 ring-2 ring-card shadow-sm"
+                    class="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-violet-600 text-amber-300 ring-2 ring-card"
                     title="Konuşma isteği gönderdi"
                   >
-                    <Hand class="h-3.5 w-3.5 fill-current" />
+                    <Hand class="h-3 w-3 fill-current" />
                   </span>
                 </div>
 
-                <span class="mt-1.5 max-w-[78px] truncate text-xs font-medium text-foreground group-hover:text-primary">
+                <span class="mt-1 max-w-[68px] truncate text-[10px] font-medium text-foreground group-hover:text-primary">
                   {{ listener.name }}
                   <template v-if="listener.user_id === voiceRooms.currentUserId"> (Sen)</template>
                 </span>
               </button>
             </div>
 
-            <p v-else class="py-4 text-center text-xs text-muted-foreground">
+            <p v-else class="py-2 text-center text-xs text-muted-foreground">
               Bu filtrede dinleyici bulunmuyor.
             </p>
 
@@ -559,7 +497,7 @@
         <!-- ================================================================= -->
         <!-- BOTTOM CONTROL BAR (Tandem 4-Pill Ergonomic Bar)                  -->
         <!-- ================================================================= -->
-        <footer class="relative border-t border-border/40 bg-muted/20 px-5 py-3.5 sm:px-7 sm:py-4">
+        <footer class="relative border-t border-border/40 bg-muted/15 px-4 py-3 sm:px-5">
           <!-- Audio Volume Popover -->
           <Transition name="fade-slide">
             <div
@@ -593,14 +531,14 @@
             </div>
           </Transition>
 
-          <div class="grid grid-cols-2 gap-2.5 sm:gap-3" :class="voiceRooms.myRole === 'host' ? 'sm:grid-cols-5' : 'sm:grid-cols-4'">
+          <div class="grid grid-cols-2 gap-2" :class="voiceRooms.myRole === 'host' ? 'sm:grid-cols-4' : 'sm:grid-cols-3'">
             <!-- 1. Raise Hand (Listener) OR Step Down to Listener (Speaker) OR Requests (Host) -->
             <button
               v-if="voiceRooms.isListener"
               type="button"
               data-voice-raise-hand
               :disabled="voiceRooms.activeRoom.mode !== 'speaker'"
-              class="inline-flex h-11 items-center justify-center gap-2 rounded-2xl border px-4 text-xs sm:text-sm font-semibold transition-all active:scale-98 disabled:opacity-50"
+              class="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-all active:scale-98 disabled:opacity-50"
               :class="
                 voiceRooms.isMyHandRaised
                   ? 'border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
@@ -616,7 +554,7 @@
               v-else-if="voiceRooms.isSpeaker || voiceRooms.isModerator"
               type="button"
               data-voice-step-down
-              class="inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-border/70 bg-muted/60 px-4 text-xs sm:text-sm font-semibold text-foreground transition-all hover:bg-muted active:scale-98"
+              class="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border/60 bg-muted/50 px-3 text-xs font-semibold text-foreground transition-all hover:bg-muted active:scale-98"
               @click="handleStepDownToListener"
             >
               <Headphones class="h-4 w-4 text-muted-foreground" />
@@ -626,7 +564,7 @@
             <button
               v-else
               type="button"
-              class="inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-violet-500/25 bg-violet-500/15 px-4 text-xs sm:text-sm font-semibold text-violet-700 dark:text-violet-300 transition-all hover:bg-violet-500/25"
+              class="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-violet-500/25 bg-violet-500/12 px-3 text-xs font-semibold text-violet-700 dark:text-violet-300 transition-all hover:bg-violet-500/20"
               @click="requestsExpanded = !requestsExpanded"
             >
               <Hand class="h-4 w-4" />
@@ -634,12 +572,12 @@
             </button>
 
             <!-- 2. Microphone Toggle + Audio Output Menu Split Pill -->
-            <div class="inline-flex h-11 items-center rounded-2xl border border-border/70 bg-muted/60 p-0.5">
+            <div class="inline-flex h-9 items-center rounded-xl border border-border/60 bg-muted/50 p-0.5">
               <button
                 type="button"
                 data-voice-toggle-mic
                 :disabled="!voiceRooms.canUseMic || voiceRooms.micPending"
-                class="inline-flex h-full flex-1 items-center justify-center gap-2 rounded-l-2xl px-3 text-xs sm:text-sm font-semibold transition-colors"
+                class="inline-flex h-full flex-1 items-center justify-center gap-1.5 rounded-l-xl px-2.5 text-xs font-semibold transition-colors"
                 :class="
                   !voiceRooms.canUseMic
                     ? 'text-muted-foreground/75 cursor-not-allowed'
@@ -659,7 +597,7 @@
               <button
                 type="button"
                 data-voice-volume-menu
-                class="inline-flex h-full w-8 items-center justify-center rounded-r-2xl border-l border-border/50 text-muted-foreground hover:bg-muted hover:text-foreground"
+                class="inline-flex h-full w-8 items-center justify-center rounded-r-xl border-l border-border/50 text-muted-foreground hover:bg-muted hover:text-foreground"
                 title="Ses Kontrolü"
                 aria-label="Ses Kontrolü"
                 @click="volumePopoverOpen = !volumePopoverOpen"
@@ -668,34 +606,23 @@
               </button>
             </div>
 
-            <!-- 3. Minimize Window Pill -->
-            <button
-              type="button"
-              data-voice-minimize-bottom
-              class="inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-border/70 bg-muted/60 px-4 text-xs sm:text-sm font-semibold text-foreground transition-all hover:bg-muted active:scale-98"
-              @click="voiceRooms.minimizeRoom()"
-            >
-              <Minus class="h-4 w-4" />
-              <span>Küçült</span>
-            </button>
-
-            <!-- 4. End Room Pill (host only) -->
+            <!-- End room (host only) -->
             <button
               v-if="voiceRooms.myRole === 'host'"
               type="button"
               data-voice-end
-              class="inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-rose-500/35 bg-card px-3 text-xs font-semibold text-rose-600 dark:text-rose-400 transition-all hover:bg-rose-500/10 active:scale-98"
+              class="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-rose-500/25 bg-card px-3 text-xs font-semibold text-rose-600 dark:text-rose-400 transition-all hover:bg-rose-500/10 active:scale-98"
               @click="openEndRoomDialog"
             >
               <Power class="h-4 w-4" />
               <span>Odayı Kapat</span>
             </button>
 
-            <!-- 5. Leave Room Pill -->
+            <!-- Leave room -->
             <button
               type="button"
               data-voice-leave
-              class="inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-rose-500/25 bg-rose-500/15 px-4 text-xs sm:text-sm font-semibold text-rose-600 dark:text-rose-400 transition-all hover:bg-rose-500/25 active:scale-98"
+              class="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-rose-500/12 px-3 text-xs font-semibold text-rose-600 dark:text-rose-400 transition-all hover:bg-rose-500/20 active:scale-98"
               @click="handleLeaveRoom"
             >
               <LogOut class="h-4 w-4" />
@@ -714,12 +641,12 @@
     <aside
       v-if="voiceRooms.activeRoom && voiceRooms.isMinimized"
       data-voice-mini-player
-      class="fixed bottom-5 right-5 z-50 flex max-w-[calc(100%-2.5rem)] items-center gap-3 rounded-full border border-border/80 bg-card/95 px-3.5 py-2 text-foreground shadow-2xl backdrop-blur-md"
+      class="fixed bottom-5 right-5 z-50 flex max-w-[calc(100%-2.5rem)] items-center gap-2 rounded-full border border-border/70 bg-card/95 px-2.5 py-1.5 text-foreground shadow-xl backdrop-blur-md"
     >
       <!-- Active Speaker Avatar with Live Pulse -->
       <button
         type="button"
-        class="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary ring-2 ring-violet-500/70 transition-transform hover:scale-105 overflow-hidden"
+        class="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[10px] font-bold text-primary ring-1 ring-primary/35 transition-transform hover:scale-105 overflow-hidden"
         title="Odayı Büyüt"
         @click="voiceRooms.expandRoom()"
       >
@@ -730,36 +657,35 @@
           class="h-full w-full rounded-full object-cover"
         />
         <span v-else-if="voiceRooms.activeSpeaker">{{ accountInitials(voiceRooms.activeSpeaker.name) }}</span>
-        <Radio v-else class="h-4.5 w-4.5 text-primary" />
-        <span class="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-card bg-emerald-500" />
+        <Radio v-else class="h-4 w-4 text-primary" />
+        <span class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-card bg-emerald-500" />
       </button>
 
       <!-- Room Name & Active Speaker Info -->
       <button
         type="button"
-        class="min-w-0 max-w-[180px] text-left"
+        class="min-w-0 max-w-[140px] pr-1 text-left"
         @click="voiceRooms.expandRoom()"
       >
         <div class="flex items-center gap-1.5">
-          <span class="truncate text-xs font-bold text-foreground">{{ voiceRooms.activeRoom.title }}</span>
+          <span class="truncate text-xs font-semibold text-foreground">{{ voiceRooms.activeRoom.title }}</span>
         </div>
-        <p class="truncate text-[11px] text-muted-foreground">
-          <span class="text-emerald-600 dark:text-emerald-400 font-semibold">{{ voiceRooms.connection === 'connected' ? '● Canlı' : 'Yeniden bağlanıyor…' }}</span>
-          · {{ voiceRooms.activeSpeaker?.name || voiceRooms.activeRoom.hostName }}
+        <p class="truncate text-[10px] text-muted-foreground">
+          <span class="font-medium text-emerald-600 dark:text-emerald-400">{{ voiceRooms.connection === 'connected' ? 'Canlı' : 'Bağlanıyor…' }}</span>
         </p>
       </button>
 
       <!-- Role-Appropriate Quick Control -->
-      <div class="flex items-center gap-1.5 pl-1">
+      <div class="flex items-center gap-1">
         <!-- If Speaker/Host/Mod: Quick Mic Toggle -->
         <button
           v-if="voiceRooms.canUseMic"
           type="button"
-          class="inline-flex h-8.5 w-8.5 items-center justify-center rounded-full border transition-colors"
+          class="inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors"
           :class="
             voiceRooms.isMicMuted
-              ? 'border-border/70 bg-muted/70 text-rose-500 hover:bg-muted'
-              : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+              ? 'bg-muted/70 text-rose-500 hover:bg-muted'
+              : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
           "
           :disabled="voiceRooms.micPending"
           :title="voiceRooms.isMicMuted ? 'Mikrofonu Aç' : 'Mikrofonu Kapat'"
@@ -772,11 +698,11 @@
         <button
           v-else-if="voiceRooms.isListener && voiceRooms.activeRoom.mode === 'speaker'"
           type="button"
-          class="inline-flex h-8.5 w-8.5 items-center justify-center rounded-full border transition-colors"
+          class="inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors"
           :class="
             voiceRooms.isMyHandRaised
-              ? 'border-amber-500/40 bg-amber-500/15 text-amber-600'
-              : 'border-violet-500/30 bg-violet-500/15 text-violet-600'
+              ? 'bg-amber-500/15 text-amber-600'
+              : 'bg-violet-500/12 text-violet-600'
           "
           :title="voiceRooms.isMyHandRaised ? 'İsteği Geri Çek' : 'El Kaldır'"
           @click="handleToggleHand"
@@ -784,33 +710,9 @@
           <Hand class="h-3.5 w-3.5" />
         </button>
 
-        <!-- Expand Window Button -->
         <button
           type="button"
-          data-voice-expand
-          class="inline-flex h-8.5 w-8.5 items-center justify-center rounded-full bg-muted/70 text-foreground transition-colors hover:bg-muted"
-          title="Pencereyi Büyüt"
-          aria-label="Pencereyi Büyüt"
-          @click="voiceRooms.expandRoom()"
-        >
-          <Maximize2 class="h-3.5 w-3.5" />
-        </button>
-
-        <!-- Leave Room Quick Button -->
-        <button
-          v-if="voiceRooms.myRole === 'host'"
-          type="button"
-          class="inline-flex h-8.5 w-8.5 items-center justify-center rounded-full border border-rose-500/25 bg-card text-rose-600 transition-colors hover:bg-rose-500/10"
-          title="Odayı Herkes İçin Kapat"
-          aria-label="Odayı Herkes İçin Kapat"
-          @click="openEndRoomDialog"
-        >
-          <Power class="h-3.5 w-3.5" />
-        </button>
-
-        <button
-          type="button"
-          class="inline-flex h-8.5 w-8.5 items-center justify-center rounded-full bg-rose-500/15 text-rose-600 transition-colors hover:bg-rose-500/25"
+          class="inline-flex h-8 w-8 items-center justify-center rounded-full text-rose-600 transition-colors hover:bg-rose-500/12"
           title="Odadan Ayrıl"
           aria-label="Odadan Ayrıl"
           @click="handleLeaveRoom"
@@ -910,7 +812,6 @@ import {
   Hand,
   Headphones,
   LogOut,
-  Maximize2,
   Mic,
   MicOff,
   Minus,
@@ -920,7 +821,6 @@ import {
   Rocket,
   ShieldCheck,
   Triangle,
-  Users,
   Volume2,
   VolumeX,
   X,
