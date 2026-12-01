@@ -178,6 +178,11 @@ test('unified mutation RPCs, note write modes, digest, read, execute_actions and
     assert.match(actUpdated.item.notes, /İkinci kitap da okunacak/)
 
     const finId = '30000000-0000-0000-0000-000000000007'
+    const financePeriod = (
+      await db.query(
+        "select current_date::text as occurred_on, date_trunc('month', current_date)::date::text as month_start"
+      )
+    ).rows[0]
     const finCreated = await rpc("select finance_mutate($1,'transaction','create',$2,$3) as result", [
       wid,
       finId,
@@ -185,13 +190,14 @@ test('unified mutation RPCs, note write modes, digest, read, execute_actions and
         title: 'Bulut Sunucu',
         kind: 'expense',
         amount: 450,
-        occurred_on: '2026-11-10',
+        occurred_on: financePeriod.occurred_on,
         note: 'Kasım ayı GPU faturası',
       }),
     ])
     assert.equal(finCreated.note, 'Kasım ayı GPU faturası')
-    const finQuery = await rpc("select finance_query($1,'2026-11-01'::date,$2) as result", [
+    const finQuery = await rpc('select finance_query($1,$2::date,$3) as result', [
       wid,
+      financePeriod.month_start,
       JSON.stringify({ search: 'GPU faturası' }),
     ])
     assert.equal(finQuery.items.length, 1)
