@@ -151,7 +151,8 @@ function settingsFixture() {
   })
   const descriptor=parse(fs.readFileSync('src/components/AccountSettings.vue','utf8')).descriptor
   const component=load(compileScript(descriptor,{id:'account-settings-test'}).content,{
-    '@/stores/auth':{useAuthStore:()=>auth},'@/stores/profile':{useProfileStore:()=>({profile:null,async syncProfileMetadata(){return {success:true,code:''}}})},'@/stores/ui':{useUIStore:()=>({addToast(){}})},'@/lib/accountProfile':profile,
+    '@/stores/auth':{useAuthStore:()=>auth},'@/stores/profile':{useProfileStore:()=>({profile:null,async load(){return null},async syncProfileMetadata(){return {success:true,code:''}}})},'@/stores/ui':{useUIStore:()=>({addToast(){}})},'@/lib/accountProfile':profile,
+    '@/lib/profileAvatars':{async uploadProfileAvatar(){throw new Error('unused')},async removeUploadedProfileAvatar(){},async removeOwnedProfileAvatar(){}},
     './MfaSettings.vue':{default:{}},
     './SocialIdentitySettings.vue':{default:{}},
     './ui/AvatarCropDialog.vue':{default:{}},

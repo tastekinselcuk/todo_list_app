@@ -34,7 +34,7 @@ create unique index if not exists chat_conversations_dm_unique
 create index if not exists chat_conversations_activity_idx
   on public.chat_conversations (last_message_at desc nulls last, created_at desc);
 
--- 2. Per-user read receipts, mute, pin, favorite, archive, clear, and delete states
+-- 2. Per-user read receipts, mute, and pin states
 create table if not exists public.chat_participant_states (
   conversation_id uuid not null references public.chat_conversations(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -42,46 +42,13 @@ create table if not exists public.chat_participant_states (
   last_read_message_count integer not null default 0 check (last_read_message_count >= 0),
   muted boolean not null default false,
   pinned boolean not null default false,
-  favorited boolean not null default false,
-  marked_unread boolean not null default false,
   archived_at timestamptz,
-  cleared_at timestamptz,
-  deleted_at timestamptz,
   updated_at timestamptz not null default clock_timestamp(),
   primary key (conversation_id, user_id)
 );
 
-alter table public.chat_participant_states
-  add column if not exists favorited boolean not null default false,
-  add column if not exists marked_unread boolean not null default false,
-  add column if not exists cleared_at timestamptz,
-  add column if not exists deleted_at timestamptz;
-
 create index if not exists chat_participant_states_user_idx
   on public.chat_participant_states (user_id, pinned desc, updated_at desc);
-
--- 2b. User-defined custom conversation lists (WhatsApp Custom Lists / "Listeye ekle" & "+ Yeni liste")
-create table if not exists public.chat_custom_lists (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  name text not null check (length(btrim(name)) between 1 and 40),
-  created_at timestamptz not null default clock_timestamp(),
-  updated_at timestamptz not null default clock_timestamp()
-);
-
-create unique index if not exists chat_custom_lists_user_name_unique
-  on public.chat_custom_lists (user_id, lower(btrim(name)));
-
-create table if not exists public.chat_custom_list_items (
-  list_id uuid not null references public.chat_custom_lists(id) on delete cascade,
-  conversation_id uuid not null references public.chat_conversations(id) on delete cascade,
-  user_id uuid not null references auth.users(id) on delete cascade,
-  created_at timestamptz not null default clock_timestamp(),
-  primary key (list_id, conversation_id)
-);
-
-create index if not exists chat_custom_list_items_user_conv_idx
-  on public.chat_custom_list_items (user_id, conversation_id);
 
 -- 3. Messages with inline replies, work/study context links, @mentions, and pins
 create table if not exists public.chat_messages (
@@ -200,8 +167,6 @@ grant execute on function private.can_access_chat_conversation(uuid, uuid) to au
 
 alter table public.chat_conversations enable row level security;
 alter table public.chat_participant_states enable row level security;
-alter table public.chat_custom_lists enable row level security;
-alter table public.chat_custom_list_items enable row level security;
 alter table public.chat_messages enable row level security;
 alter table public.chat_message_reactions enable row level security;
 
@@ -222,26 +187,6 @@ create policy require_verified_mfa on public.chat_participant_states as restrict
 
 drop policy if exists chat_participant_states_self_select on public.chat_participant_states;
 create policy chat_participant_states_self_select on public.chat_participant_states
-  for select to authenticated
-  using (user_id = auth.uid() and private.can_access_chat_conversation(conversation_id, auth.uid()));
-
-drop policy if exists require_verified_mfa on public.chat_custom_lists;
-create policy require_verified_mfa on public.chat_custom_lists as restrictive for all to authenticated
-  using ((select public.session_mfa_satisfied()))
-  with check ((select public.session_mfa_satisfied()));
-
-drop policy if exists chat_custom_lists_self_select on public.chat_custom_lists;
-create policy chat_custom_lists_self_select on public.chat_custom_lists
-  for select to authenticated
-  using (user_id = auth.uid());
-
-drop policy if exists require_verified_mfa on public.chat_custom_list_items;
-create policy require_verified_mfa on public.chat_custom_list_items as restrictive for all to authenticated
-  using ((select public.session_mfa_satisfied()))
-  with check ((select public.session_mfa_satisfied()));
-
-drop policy if exists chat_custom_list_items_self_select on public.chat_custom_list_items;
-create policy chat_custom_list_items_self_select on public.chat_custom_list_items
   for select to authenticated
   using (user_id = auth.uid() and private.can_access_chat_conversation(conversation_id, auth.uid()));
 
@@ -275,8 +220,6 @@ create policy chat_message_reactions_member_select on public.chat_message_reacti
 revoke all on table
   public.chat_conversations,
   public.chat_participant_states,
-  public.chat_custom_lists,
-  public.chat_custom_list_items,
   public.chat_messages,
   public.chat_message_reactions
 from public, anon, authenticated;
@@ -284,8 +227,6 @@ from public, anon, authenticated;
 grant select on table
   public.chat_conversations,
   public.chat_participant_states,
-  public.chat_custom_lists,
-  public.chat_custom_list_items,
   public.chat_messages,
   public.chat_message_reactions
 to authenticated;
@@ -293,8 +234,6 @@ to authenticated;
 grant all on table
   public.chat_conversations,
   public.chat_participant_states,
-  public.chat_custom_lists,
-  public.chat_custom_list_items,
   public.chat_messages,
   public.chat_message_reactions
 to service_role;
@@ -325,7 +264,7 @@ as $$
     end,
     'avatar_url', case
       when c.kind = 'team' then coalesce(t.avatar_url, '')
-      else coalesce(pp.avatar_url, '')
+      else ''
     end,
     'peer_user_id', case
       when c.kind = 'dm' then (case when c.dm_user_a = p_uid then c.dm_user_b else c.dm_user_a end)
@@ -358,54 +297,17 @@ as $$
       then coalesce(pulf.focus_label, '')
       else ''
     end,
-    'last_message_at', case
-      when ps.cleared_at is not null and (c.last_message_at is null or c.last_message_at <= ps.cleared_at) then null
-      else c.last_message_at
-    end,
-    'last_message_preview', case
-      when ps.cleared_at is not null and (c.last_message_at is null or c.last_message_at <= ps.cleared_at) then ''
-      else coalesce(c.last_message_preview, '')
-    end,
-    'last_sender_id', case
-      when ps.cleared_at is not null and (c.last_message_at is null or c.last_message_at <= ps.cleared_at) then null
-      else c.last_sender_id
-    end,
-    'last_sender_name', case
-      when ps.cleared_at is not null and (c.last_message_at is null or c.last_message_at <= ps.cleared_at) then ''
-      when c.last_sender_id is null then ''
-      else coalesce(
-        nullif(btrim(lp.display_name), ''),
-        case when lp.username is not null then '@' || lp.username else '' end
-      )
-    end,
+    'last_message_at', c.last_message_at,
+    'last_message_preview', coalesce(c.last_message_preview, ''),
+    'last_sender_id', c.last_sender_id,
+    'last_sender_name', case when c.last_sender_id is null then '' else coalesce(
+      nullif(btrim(lp.display_name), ''),
+      case when lp.username is not null then '@' || lp.username else '' end
+    ) end,
     'message_count', c.message_count,
-    'unread_count', case
-      when greatest(0, c.message_count - coalesce(ps.last_read_message_count, 0)) > 0
-        then greatest(0, c.message_count - coalesce(ps.last_read_message_count, 0))
-      when coalesce(ps.marked_unread, false) then 1
-      else 0
-    end,
-    'marked_unread', coalesce(ps.marked_unread, false),
+    'unread_count', greatest(0, c.message_count - coalesce(ps.last_read_message_count, 0)),
     'muted', coalesce(ps.muted, false),
     'pinned', coalesce(ps.pinned, false),
-    'favorited', coalesce(ps.favorited, false),
-    'archived', (ps.archived_at is not null),
-    'archived_at', ps.archived_at,
-    'cleared_at', ps.cleared_at,
-    'deleted_at', ps.deleted_at,
-    'is_peer_blocked', case
-      when c.kind = 'dm' then exists (
-        select 1 from public.user_blocks ub
-        where ub.blocker_id = p_uid
-          and ub.blocked_id = (case when c.dm_user_a = p_uid then c.dm_user_b else c.dm_user_a end)
-      )
-      else false
-    end,
-    'custom_list_ids', coalesce((
-      select jsonb_agg(cli.list_id order by cli.created_at asc)
-      from public.chat_custom_list_items cli
-      where cli.conversation_id = c.id and cli.user_id = p_uid
-    ), '[]'::jsonb),
     'created_at', c.created_at
   )
   from public.chat_conversations c
@@ -433,7 +335,6 @@ as $$
     'sender_username', sp.username,
     'sender_display_name', coalesce(sp.display_name, ''),
     'sender_avatar_tone', coalesce(sp.avatar_tone, 'slate'),
-    'sender_avatar_url', coalesce(sp.avatar_url, ''),
     'body', m.body,
     'reply_to_id', m.reply_to_id,
     'reply_preview', case when rm.id is not null and rm.deleted_at is null then left(rm.body, 140) else '' end,
@@ -505,17 +406,7 @@ as $$
 declare
   uid uuid := auth.uid();
   q text := lower(btrim(coalesce(p_search, '')));
-  raw_flt text := btrim(coalesce(p_filter, 'all'));
-  flt text := case
-    when raw_flt in ('all', 'unread', 'favorites', 'dm', 'team', 'archived') then raw_flt
-    when raw_flt like 'list:%' then 'custom_list'
-    else 'all'
-  end;
-  target_list_id uuid := case
-    when raw_flt ~ '^list:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
-      then substring(raw_flt from 6)::uuid
-    else null
-  end;
+  flt text := case when p_filter in ('all', 'unread', 'dm', 'team') then p_filter else 'all' end;
 begin
   if uid is null or not public.session_mfa_satisfied() then
     raise exception 'AUTH_REQUIRED' using errcode = '42501';
@@ -539,42 +430,14 @@ begin
     from (
       select
         c.id as conv_id,
-        c.last_message_at as raw_last_message_at,
-        ps.deleted_at as user_deleted_at,
-        ps.cleared_at as user_cleared_at,
         private.chat_conversation_summary_json(c.id, uid) as summary
       from public.chat_conversations c
-      left join public.chat_participant_states ps on ps.conversation_id = c.id and ps.user_id = uid
       where private.can_access_chat_conversation(c.id, uid)
     ) item
-    where (
-        item.user_deleted_at is null
-        or (item.raw_last_message_at is not null and item.raw_last_message_at > item.user_deleted_at)
-      )
-      and (
-        (flt = 'archived' and (item.summary->>'archived')::boolean = true)
-        or (
-          flt <> 'archived'
-          and (item.summary->>'archived')::boolean = false
-          and (
-            flt = 'all'
-            or (flt = 'dm' and item.summary->>'kind' = 'dm')
-            or (flt = 'team' and item.summary->>'kind' = 'team')
-            or (flt = 'unread' and (item.summary->>'unread_count')::integer > 0)
-            or (flt = 'favorites' and (item.summary->>'favorited')::boolean = true)
-            or (
-              flt = 'custom_list'
-              and target_list_id is not null
-              and exists (
-                select 1 from public.chat_custom_list_items cli
-                where cli.list_id = target_list_id
-                  and cli.conversation_id = item.conv_id
-                  and cli.user_id = uid
-              )
-            )
-          )
-        )
-      )
+    where (flt = 'all'
+        or (flt = 'dm' and item.summary->>'kind' = 'dm')
+        or (flt = 'team' and item.summary->>'kind' = 'team')
+        or (flt = 'unread' and (item.summary->>'unread_count')::integer > 0))
       and (
         q = ''
         or lower(coalesce(item.summary->>'title', '')) like '%' || q || '%'
@@ -586,7 +449,6 @@ begin
           from public.chat_messages m
           where m.conversation_id = item.conv_id
             and m.deleted_at is null
-            and (item.user_cleared_at is null or m.created_at > item.user_cleared_at)
             and (
               lower(m.body) like '%' || q || '%'
               or lower(coalesce(m.context_title, '')) like '%' || q || '%'
@@ -679,12 +541,10 @@ begin
     end if;
   end if;
 
-  insert into public.chat_participant_states (conversation_id, user_id, last_read_at, last_read_message_count, deleted_at, updated_at)
-  select conv_id, uid, clock_timestamp(), c.message_count, null, clock_timestamp()
+  insert into public.chat_participant_states (conversation_id, user_id, last_read_at, last_read_message_count)
+  select conv_id, uid, clock_timestamp(), c.message_count
   from public.chat_conversations c where c.id = conv_id
-  on conflict (conversation_id, user_id) do update set
-    deleted_at = null,
-    updated_at = clock_timestamp();
+  on conflict (conversation_id, user_id) do nothing;
 
   return private.chat_conversation_summary_json(conv_id, uid);
 end;
@@ -728,12 +588,10 @@ begin
     where kind = 'team' and team_id = t.id;
   end if;
 
-  insert into public.chat_participant_states (conversation_id, user_id, last_read_at, last_read_message_count, deleted_at, updated_at)
-  select conv_id, uid, clock_timestamp(), c.message_count, null, clock_timestamp()
+  insert into public.chat_participant_states (conversation_id, user_id, last_read_at, last_read_message_count)
+  select conv_id, uid, clock_timestamp(), c.message_count
   from public.chat_conversations c where c.id = conv_id
-  on conflict (conversation_id, user_id) do update set
-    deleted_at = null,
-    updated_at = clock_timestamp();
+  on conflict (conversation_id, user_id) do nothing;
 
   return private.chat_conversation_summary_json(conv_id, uid);
 end;
@@ -758,7 +616,6 @@ declare
   lim integer := least(greatest(coalesce(p_limit, 80), 1), 200);
   q text := lower(btrim(coalesce(p_search, '')));
   cur_msg_count integer;
-  user_cleared_at timestamptz;
 begin
   if uid is null or not public.session_mfa_satisfied() then
     raise exception 'AUTH_REQUIRED' using errcode = '42501';
@@ -769,14 +626,12 @@ begin
 
   select message_count into cur_msg_count from public.chat_conversations where id = p_conversation_id;
 
-  insert into public.chat_participant_states (conversation_id, user_id, last_read_at, last_read_message_count, marked_unread, updated_at)
-  values (p_conversation_id, uid, clock_timestamp(), coalesce(cur_msg_count, 0), false, clock_timestamp())
+  insert into public.chat_participant_states (conversation_id, user_id, last_read_at, last_read_message_count, updated_at)
+  values (p_conversation_id, uid, clock_timestamp(), coalesce(cur_msg_count, 0), clock_timestamp())
   on conflict (conversation_id, user_id) do update set
     last_read_at = clock_timestamp(),
     last_read_message_count = greatest(chat_participant_states.last_read_message_count, coalesce(cur_msg_count, 0)),
-    marked_unread = false,
-    updated_at = clock_timestamp()
-  returning cleared_at into user_cleared_at;
+    updated_at = clock_timestamp();
 
   -- Mark unread chat notifications for this conversation as read when the user opens it
   update public.notifications
@@ -795,7 +650,6 @@ begin
       from public.chat_messages m
       where m.conversation_id = p_conversation_id
         and m.deleted_at is null
-        and (user_cleared_at is null or m.created_at > user_cleared_at)
         and (
           q = ''
           or lower(m.body) like '%' || q || '%'
@@ -928,13 +782,11 @@ begin
       updated_at = clock_timestamp()
   where id = conv.id;
 
-  insert into public.chat_participant_states (conversation_id, user_id, last_read_at, last_read_message_count, marked_unread, deleted_at, updated_at)
-  values (conv.id, uid, clock_timestamp(), next_count, false, null, clock_timestamp())
+  insert into public.chat_participant_states (conversation_id, user_id, last_read_at, last_read_message_count, updated_at)
+  values (conv.id, uid, clock_timestamp(), next_count, clock_timestamp())
   on conflict (conversation_id, user_id) do update set
     last_read_at = clock_timestamp(),
     last_read_message_count = next_count,
-    marked_unread = false,
-    deleted_at = null,
     updated_at = clock_timestamp();
 
   -- Deliver notifications respecting muted state
@@ -1215,7 +1067,7 @@ $$;
 revoke all on function public.toggle_pin_chat_message(uuid) from public, anon, authenticated;
 grant execute on function public.toggle_pin_chat_message(uuid) to authenticated;
 
--- 11. Read marker & conversation state (mute, pin, favorite, archive, mark unread, clear, delete, channel topic)
+-- 11. Read marker & conversation state (mute, pin, channel topic)
 create or replace function public.mark_chat_conversation_read(p_conversation_id uuid)
 returns jsonb
 language plpgsql
@@ -1236,12 +1088,11 @@ begin
 
   select message_count into cur_msg_count from public.chat_conversations where id = p_conversation_id;
 
-  insert into public.chat_participant_states (conversation_id, user_id, last_read_at, last_read_message_count, marked_unread, updated_at)
-  values (p_conversation_id, uid, clock_timestamp(), coalesce(cur_msg_count, 0), false, clock_timestamp())
+  insert into public.chat_participant_states (conversation_id, user_id, last_read_at, last_read_message_count, updated_at)
+  values (p_conversation_id, uid, clock_timestamp(), coalesce(cur_msg_count, 0), clock_timestamp())
   on conflict (conversation_id, user_id) do update set
     last_read_at = clock_timestamp(),
     last_read_message_count = greatest(chat_participant_states.last_read_message_count, coalesce(cur_msg_count, 0)),
-    marked_unread = false,
     updated_at = clock_timestamp();
 
   update public.notifications
@@ -1251,21 +1102,17 @@ begin
     and kind in ('chat_message', 'chat_mention')
     and payload->>'conversation_id' = p_conversation_id::text;
 
-  return jsonb_build_object('conversation_id', p_conversation_id, 'unread_count', 0, 'marked_unread', false);
+  return jsonb_build_object('conversation_id', p_conversation_id, 'unread_count', 0);
 end;
 $$;
 revoke all on function public.mark_chat_conversation_read(uuid) from public, anon, authenticated;
 grant execute on function public.mark_chat_conversation_read(uuid) to authenticated;
 
-drop function if exists public.update_chat_conversation_state(uuid, boolean, boolean, text);
 create or replace function public.update_chat_conversation_state(
   p_conversation_id uuid,
   p_muted boolean default null,
   p_pinned boolean default null,
-  p_topic text default null,
-  p_favorited boolean default null,
-  p_archived boolean default null,
-  p_marked_unread boolean default null
+  p_topic text default null
 )
 returns jsonb
 language plpgsql
@@ -1287,40 +1134,18 @@ begin
     raise exception 'NOT_AUTHORIZED' using errcode = '42501';
   end if;
 
-  if p_muted is not null
-     or p_pinned is not null
-     or p_favorited is not null
-     or p_archived is not null
-     or p_marked_unread is not null then
+  if p_muted is not null or p_pinned is not null then
     insert into public.chat_participant_states (
       conversation_id, user_id, last_read_message_count,
-      muted, pinned, favorited, marked_unread, archived_at, updated_at
+      muted, pinned, updated_at
     )
     values (
-      conv.id,
-      uid,
-      case when p_marked_unread = false then conv.message_count else greatest(0, conv.message_count - case when p_marked_unread = true then 1 else 0 end) end,
-      coalesce(p_muted, false),
-      coalesce(p_pinned, false),
-      coalesce(p_favorited, false),
-      coalesce(p_marked_unread, false),
-      case when p_archived = true then clock_timestamp() else null end,
-      clock_timestamp()
+      conv.id, uid, conv.message_count,
+      coalesce(p_muted, false), coalesce(p_pinned, false), clock_timestamp()
     )
     on conflict (conversation_id, user_id) do update set
       muted = coalesce(p_muted, chat_participant_states.muted),
       pinned = coalesce(p_pinned, chat_participant_states.pinned),
-      favorited = coalesce(p_favorited, chat_participant_states.favorited),
-      marked_unread = coalesce(p_marked_unread, chat_participant_states.marked_unread),
-      last_read_message_count = case
-        when p_marked_unread = false then conv.message_count
-        else chat_participant_states.last_read_message_count
-      end,
-      archived_at = case
-        when p_archived = true then coalesce(chat_participant_states.archived_at, clock_timestamp())
-        when p_archived = false then null
-        else chat_participant_states.archived_at
-      end,
       updated_at = clock_timestamp();
   end if;
 
@@ -1340,313 +1165,7 @@ begin
   return private.chat_conversation_summary_json(conv.id, uid);
 end;
 $$;
-revoke all on function public.update_chat_conversation_state(uuid, boolean, boolean, text, boolean, boolean, boolean) from public, anon, authenticated;
-grant execute on function public.update_chat_conversation_state(uuid, boolean, boolean, text, boolean, boolean, boolean) to authenticated;
-
-create or replace function public.clear_chat_conversation(p_conversation_id uuid)
-returns jsonb
-language plpgsql
-volatile
-security definer
-set search_path = public, private, pg_temp
-as $$
-declare
-  uid uuid := auth.uid();
-  conv public.chat_conversations%rowtype;
-  now_ts timestamptz := clock_timestamp();
-begin
-  if uid is null or not public.session_mfa_satisfied() then
-    raise exception 'AUTH_REQUIRED' using errcode = '42501';
-  end if;
-
-  select * into conv from public.chat_conversations where id = p_conversation_id;
-  if conv.id is null or not private.can_access_chat_conversation(conv.id, uid) then
-    raise exception 'NOT_AUTHORIZED' using errcode = '42501';
-  end if;
-
-  insert into public.chat_participant_states (
-    conversation_id, user_id, last_read_at, last_read_message_count,
-    marked_unread, cleared_at, updated_at
-  )
-  values (
-    conv.id, uid, now_ts, conv.message_count,
-    false, now_ts, now_ts
-  )
-  on conflict (conversation_id, user_id) do update set
-    last_read_at = now_ts,
-    last_read_message_count = conv.message_count,
-    marked_unread = false,
-    cleared_at = now_ts,
-    updated_at = now_ts;
-
-  update public.notifications
-  set read_at = coalesce(read_at, now_ts)
-  where user_id = uid
-    and read_at is null
-    and kind in ('chat_message', 'chat_mention')
-    and payload->>'conversation_id' = conv.id::text;
-
-  return private.chat_conversation_summary_json(conv.id, uid);
-end;
-$$;
-revoke all on function public.clear_chat_conversation(uuid) from public, anon, authenticated;
-grant execute on function public.clear_chat_conversation(uuid) to authenticated;
-
-create or replace function public.delete_chat_conversation(p_conversation_id uuid)
-returns jsonb
-language plpgsql
-volatile
-security definer
-set search_path = public, private, pg_temp
-as $$
-declare
-  uid uuid := auth.uid();
-  conv public.chat_conversations%rowtype;
-  now_ts timestamptz := clock_timestamp();
-begin
-  if uid is null or not public.session_mfa_satisfied() then
-    raise exception 'AUTH_REQUIRED' using errcode = '42501';
-  end if;
-
-  select * into conv from public.chat_conversations where id = p_conversation_id;
-  if conv.id is null or not private.can_access_chat_conversation(conv.id, uid) then
-    raise exception 'NOT_AUTHORIZED' using errcode = '42501';
-  end if;
-
-  insert into public.chat_participant_states (
-    conversation_id, user_id, last_read_at, last_read_message_count,
-    pinned, favorited, marked_unread, archived_at, cleared_at, deleted_at, updated_at
-  )
-  values (
-    conv.id, uid, now_ts, conv.message_count,
-    false, false, false, null, now_ts, now_ts, now_ts
-  )
-  on conflict (conversation_id, user_id) do update set
-    last_read_at = now_ts,
-    last_read_message_count = conv.message_count,
-    pinned = false,
-    favorited = false,
-    marked_unread = false,
-    archived_at = null,
-    cleared_at = now_ts,
-    deleted_at = now_ts,
-    updated_at = now_ts;
-
-  update public.notifications
-  set read_at = coalesce(read_at, now_ts)
-  where user_id = uid
-    and read_at is null
-    and kind in ('chat_message', 'chat_mention')
-    and payload->>'conversation_id' = conv.id::text;
-
-  return jsonb_build_object('deleted', true, 'conversation_id', conv.id);
-end;
-$$;
-revoke all on function public.delete_chat_conversation(uuid) from public, anon, authenticated;
-grant execute on function public.delete_chat_conversation(uuid) to authenticated;
-
--- 12. User-defined custom conversation lists ("Listeye ekle", "+ Yeni liste", custom filter tabs)
-create or replace function public.list_chat_custom_lists()
-returns jsonb
-language plpgsql
-stable
-security definer
-set search_path = public, private, pg_temp
-as $$
-declare
-  uid uuid := auth.uid();
-begin
-  if uid is null or not public.session_mfa_satisfied() then
-    raise exception 'AUTH_REQUIRED' using errcode = '42501';
-  end if;
-
-  return coalesce((
-    select jsonb_agg(jsonb_build_object(
-      'id', cl.id,
-      'name', cl.name,
-      'conversation_ids', coalesce((
-        select jsonb_agg(cli.conversation_id order by cli.created_at asc)
-        from public.chat_custom_list_items cli
-        where cli.list_id = cl.id and cli.user_id = uid
-      ), '[]'::jsonb),
-      'conversation_count', (
-        select count(*)::integer
-        from public.chat_custom_list_items cli
-        where cli.list_id = cl.id and cli.user_id = uid
-      ),
-      'created_at', cl.created_at
-    ) order by cl.created_at asc)
-    from public.chat_custom_lists cl
-    where cl.user_id = uid
-  ), '[]'::jsonb);
-end;
-$$;
-revoke all on function public.list_chat_custom_lists() from public, anon, authenticated;
-grant execute on function public.list_chat_custom_lists() to authenticated;
-
-create or replace function public.create_chat_custom_list(
-  p_name text,
-  p_conversation_ids uuid[] default '{}'
-)
-returns jsonb
-language plpgsql
-volatile
-security definer
-set search_path = public, private, pg_temp
-as $$
-declare
-  uid uuid := auth.uid();
-  cleaned_name text := btrim(coalesce(p_name, ''));
-  new_list_id uuid;
-  cid uuid;
-begin
-  if uid is null or not public.session_mfa_satisfied() then
-    raise exception 'AUTH_REQUIRED' using errcode = '42501';
-  end if;
-  if length(cleaned_name) < 1 or length(cleaned_name) > 40 then
-    raise exception 'INVALID_LIST_NAME' using errcode = '22023';
-  end if;
-  if (select count(*) from public.chat_custom_lists where user_id = uid) >= 20 then
-    raise exception 'LIST_LIMIT_REACHED' using errcode = 'P0001';
-  end if;
-  if exists (
-    select 1 from public.chat_custom_lists
-    where user_id = uid and lower(btrim(name)) = lower(cleaned_name)
-  ) then
-    raise exception 'DUPLICATE_LIST_NAME' using errcode = '23505';
-  end if;
-
-  insert into public.chat_custom_lists (user_id, name)
-  values (uid, cleaned_name)
-  returning id into new_list_id;
-
-  if p_conversation_ids is not null and array_length(p_conversation_ids, 1) > 0 then
-    foreach cid in array p_conversation_ids loop
-      if cid is not null and private.can_access_chat_conversation(cid, uid) then
-        insert into public.chat_custom_list_items (list_id, conversation_id, user_id)
-        values (new_list_id, cid, uid)
-        on conflict do nothing;
-      end if;
-    end loop;
-  end if;
-
-  return jsonb_build_object(
-    'id', new_list_id,
-    'name', cleaned_name,
-    'conversation_ids', coalesce((
-      select jsonb_agg(cli.conversation_id order by cli.created_at asc)
-      from public.chat_custom_list_items cli
-      where cli.list_id = new_list_id and cli.user_id = uid
-    ), '[]'::jsonb),
-    'conversation_count', (
-      select count(*)::integer
-      from public.chat_custom_list_items cli
-      where cli.list_id = new_list_id and cli.user_id = uid
-    ),
-    'created_at', clock_timestamp()
-  );
-end;
-$$;
-revoke all on function public.create_chat_custom_list(text, uuid[]) from public, anon, authenticated;
-grant execute on function public.create_chat_custom_list(text, uuid[]) to authenticated;
-
-create or replace function public.delete_chat_custom_list(p_list_id uuid)
-returns jsonb
-language plpgsql
-volatile
-security definer
-set search_path = public, private, pg_temp
-as $$
-declare
-  uid uuid := auth.uid();
-begin
-  if uid is null or not public.session_mfa_satisfied() then
-    raise exception 'AUTH_REQUIRED' using errcode = '42501';
-  end if;
-
-  delete from public.chat_custom_lists
-  where id = p_list_id and user_id = uid;
-
-  return jsonb_build_object('deleted', true, 'id', p_list_id);
-end;
-$$;
-revoke all on function public.delete_chat_custom_list(uuid) from public, anon, authenticated;
-grant execute on function public.delete_chat_custom_list(uuid) to authenticated;
-
-create or replace function public.toggle_chat_conversation_in_list(
-  p_list_id uuid,
-  p_conversation_id uuid
-)
-returns jsonb
-language plpgsql
-volatile
-security definer
-set search_path = public, private, pg_temp
-as $$
-declare
-  uid uuid := auth.uid();
-  lst public.chat_custom_lists%rowtype;
-  added boolean;
-begin
-  if uid is null or not public.session_mfa_satisfied() then
-    raise exception 'AUTH_REQUIRED' using errcode = '42501';
-  end if;
-
-  select * into lst from public.chat_custom_lists where id = p_list_id and user_id = uid;
-  if lst.id is null then
-    raise exception 'LIST_NOT_FOUND' using errcode = 'P0002';
-  end if;
-
-  if not private.can_access_chat_conversation(p_conversation_id, uid) then
-    raise exception 'NOT_AUTHORIZED' using errcode = '42501';
-  end if;
-
-  if exists (
-    select 1 from public.chat_custom_list_items
-    where list_id = lst.id and conversation_id = p_conversation_id and user_id = uid
-  ) then
-    delete from public.chat_custom_list_items
-    where list_id = lst.id and conversation_id = p_conversation_id and user_id = uid;
-    added := false;
-  else
-    insert into public.chat_custom_list_items (list_id, conversation_id, user_id)
-    values (lst.id, p_conversation_id, uid)
-    on conflict do nothing;
-    added := true;
-  end if;
-
-  return jsonb_build_object(
-    'list_id', lst.id,
-    'conversation_id', p_conversation_id,
-    'added', added,
-    'conversation', private.chat_conversation_summary_json(p_conversation_id, uid)
-  );
-end;
-$$;
-revoke all on function public.toggle_chat_conversation_in_list(uuid, uuid) from public, anon, authenticated;
-grant execute on function public.toggle_chat_conversation_in_list(uuid, uuid) to authenticated;
-
-do $$
-begin
-  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
-    begin
-      alter publication supabase_realtime add table public.chat_conversations;
-    exception when duplicate_object then null;
-    end;
-    begin
-      alter publication supabase_realtime add table public.chat_messages;
-    exception when duplicate_object then null;
-    end;
-    begin
-      alter publication supabase_realtime add table public.chat_message_reactions;
-    exception when duplicate_object then null;
-    end;
-    begin
-      alter publication supabase_realtime add table public.chat_participant_states;
-    exception when duplicate_object then null;
-    end;
-  end if;
-end;
-$$;
+revoke all on function public.update_chat_conversation_state(uuid, boolean, boolean, text) from public, anon, authenticated;
+grant execute on function public.update_chat_conversation_state(uuid, boolean, boolean, text) to authenticated;
 
 commit;

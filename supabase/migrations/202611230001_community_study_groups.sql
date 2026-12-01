@@ -705,7 +705,6 @@ begin
           'username', p.username,
           'display_name', coalesce(p.display_name, ''),
           'avatar_tone', coalesce(p.avatar_tone, 'slate'),
-          'avatar_url', coalesce(p.avatar_url, ''),
           'joined_at', tm.joined_at
         ) order by (tm.role = 'owner') desc, tm.joined_at asc), '[]'::jsonb)
         from public.team_members tm
@@ -789,8 +788,7 @@ begin
         'owner', jsonb_build_object(
           'username', op.username,
           'display_name', coalesce(op.display_name, ''),
-          'avatar_tone', coalesce(op.avatar_tone, 'slate'),
-          'avatar_url', coalesce(op.avatar_url, '')
+          'avatar_tone', coalesce(op.avatar_tone, 'slate')
         ),
         'created_at', t.created_at
       ) as row_json
@@ -981,51 +979,6 @@ $$;
 revoke all on function public.leave_community_group(uuid) from public, anon, authenticated;
 grant execute on function public.leave_community_group(uuid) to authenticated;
 
-create or replace function public.delete_community_group(p_team_id uuid)
-returns jsonb
-language plpgsql
-volatile
-security definer
-set search_path = public, private, pg_temp
-as $$
-declare
-  uid uuid := auth.uid();
-  target public.teams%rowtype;
-  deleted_members integer;
-begin
-  if uid is null or not public.session_mfa_satisfied() then
-    raise exception 'AUTH_REQUIRED' using errcode = '42501';
-  end if;
-
-  select * into target
-  from public.teams
-  where id = p_team_id
-  for update;
-
-  if target.id is null then
-    raise exception 'TEAM_NOT_FOUND' using errcode = 'P0002';
-  end if;
-  if target.owner_id <> uid or private.team_member_role(target.id, uid) <> 'owner' then
-    raise exception 'TEAM_OWNER_REQUIRED' using errcode = '42501';
-  end if;
-
-  select count(*)::integer into deleted_members
-  from public.team_members
-  where team_id = target.id;
-
-  delete from public.teams
-  where id = target.id and owner_id = uid;
-
-  return jsonb_build_object(
-    'deleted', true,
-    'team_id', target.id,
-    'member_count', coalesce(deleted_members, 0)
-  );
-end;
-$$;
-revoke all on function public.delete_community_group(uuid) from public, anon, authenticated;
-grant execute on function public.delete_community_group(uuid) to authenticated;
-
 create or replace function public.list_group_join_requests(p_team_id uuid)
 returns jsonb
 language plpgsql
@@ -1056,8 +1009,7 @@ begin
       'created_at', jr.created_at,
       'username', p.username,
       'display_name', coalesce(p.display_name, ''),
-      'avatar_tone', coalesce(p.avatar_tone, 'slate'),
-      'avatar_url', coalesce(p.avatar_url, '')
+      'avatar_tone', coalesce(p.avatar_tone, 'slate')
     ) order by jr.created_at asc), '[]'::jsonb)
     from public.team_join_requests jr
     left join public.profiles p on p.id = jr.user_id
@@ -1585,7 +1537,6 @@ begin
         'username', p.username,
         'display_name', coalesce(p.display_name, ''),
         'avatar_tone', coalesce(p.avatar_tone, 'slate'),
-        'avatar_url', coalesce(p.avatar_url, ''),
         'joined_at', tm.joined_at,
         'is_focusing', (
           ulf.is_focusing = true
@@ -1615,7 +1566,6 @@ begin
         'username', lb.username,
         'display_name', lb.display_name,
         'avatar_tone', lb.avatar_tone,
-        'avatar_url', lb.avatar_url,
         'focus_seconds', lb.focus_seconds,
         'is_focusing', lb.is_focusing,
         'focus_label', lb.focus_label
@@ -1628,7 +1578,6 @@ begin
           p.username,
           coalesce(p.display_name, '') as display_name,
           coalesce(p.avatar_tone, 'slate') as avatar_tone,
-          coalesce(p.avatar_url, '') as avatar_url,
           coalesce((
             select sum(ufl.duration_seconds)::bigint
             from public.user_focus_logs ufl

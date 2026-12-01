@@ -5,6 +5,8 @@ const { PGlite } = require('@electric-sql/pglite')
 
 const apiBudgetsSql = fs.readFileSync('supabase/migrations/202610230001_api_budgets.sql', 'utf8')
 const identitySql = fs.readFileSync('supabase/migrations/202611210001_user_profiles_identity.sql', 'utf8')
+const avatarForwardSql = fs.readFileSync('supabase/migrations/202611300003_profile_avatar_consistency.sql', 'utf8')
+const avatarProjectionSql = fs.readFileSync('supabase/migrations/202612010002_profile_avatar_projections.sql', 'utf8')
 
 const ALICE = '11111111-1111-4111-8111-111111111111'
 const BOB = '22222222-2222-4222-8222-222222222222'
@@ -35,6 +37,8 @@ async function createDb() {
   `)
   await db.exec(apiBudgetsSql)
   await db.exec(identitySql)
+  await db.exec(avatarForwardSql)
+  await db.exec(avatarProjectionSql)
   return db
 }
 

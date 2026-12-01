@@ -9,10 +9,12 @@ test('application baseline installs into empty platform schemas and refuses to r
  try{
   // Provider-owned schemas are a test fixture, not a replacement for Auth/Storage.
   await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;create role authenticator;
-   create schema auth;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,raw_user_meta_data jsonb);
+   create schema auth;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,raw_user_meta_data jsonb,updated_at timestamptz);
    create table auth.mfa_factors(user_id uuid,status text);create table auth.sessions(id uuid,user_id uuid);
    create function auth.uid() returns uuid language sql as 'select nullif(current_setting(''request.jwt.claim.sub'',true),'''')::uuid';
-   create schema storage;create table storage.objects(id uuid);alter table storage.objects enable row level security;
+   create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+   create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text,owner_id text);alter table storage.objects enable row level security;
+   create function storage.foldername(path text) returns text[] language sql immutable as 'select string_to_array(path, ''/'')';
    create schema cron;create table cron.job(jobname text,active boolean,schedule text);
    create schema vault;create table vault.secrets(name text);create table vault.decrypted_secrets(name text,decrypted_secret text);
    create schema extensions;create schema net;`)

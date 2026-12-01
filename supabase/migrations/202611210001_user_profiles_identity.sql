@@ -10,7 +10,6 @@ create table if not exists public.profiles (
   username text,
   display_name text not null default '' check (length(display_name) <= 80),
   avatar_tone text not null default 'slate' check (avatar_tone in ('slate', 'indigo', 'emerald', 'amber', 'rose')),
-  avatar_url text not null default '' check (length(avatar_url) <= 65536),
   bio text not null default '' check (length(bio) <= 160),
   username_changed_at timestamptz,
   created_at timestamptz not null default clock_timestamp(),
@@ -23,8 +22,6 @@ create table if not exists public.profiles (
     )
   )
 );
-
-alter table public.profiles add column if not exists avatar_url text not null default '' check (length(avatar_url) <= 65536);
 
 create unique index if not exists profiles_username_unique
   on public.profiles (username)
@@ -173,24 +170,8 @@ alter table private.username_history enable row level security;
 revoke all on table private.username_history from public, anon, authenticated;
 grant all on table private.username_history to service_role;
 
-create or replace function private.is_valid_profile_avatar_url(val text)
-returns boolean
-language sql
-immutable
-set search_path = pg_catalog
-as $$
-  select val is not null
-    and length(val) <= 65536
-    and (
-      val = ''
-      or val ~* '^https?://[^\s<>"]+$'
-      or val ~* '^data:image/(png|jpeg|jpg|webp|gif|svg\+xml);(base64,[a-z0-9+/=\s]+|utf8,[^\s<>"]+)$'
-    );
-$$;
-revoke all on function private.is_valid_profile_avatar_url(text) from public, anon, authenticated;
-
 -- 6. Backfill existing accounts safely from auth.users metadata
-insert into public.profiles (id, display_name, avatar_tone, avatar_url)
+insert into public.profiles (id, display_name, avatar_tone)
 select
   u.id,
   left(coalesce(
@@ -202,11 +183,6 @@ select
     when (u.raw_user_meta_data->>'avatar_tone') in ('slate', 'indigo', 'emerald', 'amber', 'rose')
       then u.raw_user_meta_data->>'avatar_tone'
     else 'slate'
-  end,
-  case
-    when private.is_valid_profile_avatar_url(coalesce(nullif(btrim(u.raw_user_meta_data->>'avatar_url'), ''), nullif(btrim(u.raw_user_meta_data->>'picture'), ''), ''))
-      then coalesce(nullif(btrim(u.raw_user_meta_data->>'avatar_url'), ''), nullif(btrim(u.raw_user_meta_data->>'picture'), ''), '')
-    else ''
   end
 from auth.users u
 on conflict (id) do nothing;
@@ -249,7 +225,6 @@ declare
   meta jsonb;
   dname text;
   tone text;
-  av_url text;
 begin
   if not exists (select 1 from public.profiles where id = uid) then
     select u.raw_user_meta_data into meta from auth.users u where u.id = uid;
@@ -263,12 +238,8 @@ begin
         then meta->>'avatar_tone'
       else 'slate'
     end;
-    av_url := coalesce(nullif(btrim(meta->>'avatar_url'), ''), nullif(btrim(meta->>'picture'), ''), '');
-    if not private.is_valid_profile_avatar_url(av_url) then
-      av_url := '';
-    end if;
-    insert into public.profiles (id, display_name, avatar_tone, avatar_url)
-    values (uid, dname, tone, av_url)
+    insert into public.profiles (id, display_name, avatar_tone)
+    values (uid, dname, tone)
     on conflict (id) do nothing;
   end if;
 
@@ -291,7 +262,6 @@ as $$
     'username', p.username,
     'display_name', p.display_name,
     'avatar_tone', p.avatar_tone,
-    'avatar_url', p.avatar_url,
     'bio', p.bio,
     'username_changed_at', p.username_changed_at,
     'can_change_username_at',
@@ -459,12 +429,10 @@ $$;
 revoke all on function public.claim_or_update_username(text) from public, anon, authenticated;
 grant execute on function public.claim_or_update_username(text) to authenticated;
 
-drop function if exists public.update_my_profile(text, text, text);
 create or replace function public.update_my_profile(
   p_display_name text,
   p_avatar_tone text,
-  p_bio text default null,
-  p_avatar_url text default null
+  p_bio text default null
 )
 returns jsonb
 language plpgsql
@@ -477,7 +445,6 @@ declare
   cleaned_name text := btrim(coalesce(p_display_name, ''));
   cleaned_tone text := coalesce(p_avatar_tone, 'slate');
   cleaned_bio text;
-  cleaned_avatar_url text;
 begin
   if uid is null or not public.session_mfa_satisfied() then
     raise exception 'PROFILE_ACCESS_DENIED' using errcode = '42501';
@@ -500,18 +467,10 @@ begin
     end if;
   end if;
 
-  if p_avatar_url is not null then
-    cleaned_avatar_url := btrim(p_avatar_url);
-    if not private.is_valid_profile_avatar_url(cleaned_avatar_url) then
-      raise exception 'INVALID_AVATAR_URL' using errcode = '22023';
-    end if;
-  end if;
-
   update public.profiles
   set
     display_name = cleaned_name,
     avatar_tone = cleaned_tone,
-    avatar_url = coalesce(cleaned_avatar_url, avatar_url),
     bio = coalesce(cleaned_bio, bio),
     updated_at = clock_timestamp()
   where id = uid;
@@ -519,8 +478,8 @@ begin
   return private.build_my_profile_json(uid);
 end;
 $$;
-revoke all on function public.update_my_profile(text, text, text, text) from public, anon, authenticated;
-grant execute on function public.update_my_profile(text, text, text, text) to authenticated;
+revoke all on function public.update_my_profile(text, text, text) from public, anon, authenticated;
+grant execute on function public.update_my_profile(text, text, text) to authenticated;
 
 create or replace function public.update_social_settings(
   p_discoverability text,
@@ -603,8 +562,7 @@ begin
       'id', p.id,
       'username', p.username,
       'display_name', p.display_name,
-      'avatar_tone', p.avatar_tone,
-      'avatar_url', p.avatar_url
+      'avatar_tone', p.avatar_tone
     ) as row_json
     from public.profiles p
     join public.user_social_settings s on s.user_id = p.id
@@ -707,7 +665,6 @@ begin
     'username', p.username,
     'display_name', coalesce(p.display_name, ''),
     'avatar_tone', coalesce(p.avatar_tone, 'slate'),
-    'avatar_url', coalesce(p.avatar_url, ''),
     'blocked_at', b.created_at
   ) order by b.created_at desc), '[]'::jsonb)
   into results

@@ -42,6 +42,7 @@ async function createChatFixture() {
     '202611230002_chat_messaging_system',
     '202611300001_chat_filters_and_lists',
     '202611300002_chat_clear_and_group_delete',
+    '202612010001_chat_forward_compatibility',
   ]) {
     await f.db.exec(fs.readFileSync(`supabase/migrations/${name}.sql`, 'utf8'))
   }
