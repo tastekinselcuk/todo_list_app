@@ -149,7 +149,7 @@ function settingsFixture() {
     async updateEmail(...args){calls.push(['email',...args]);return {success:true}},
     async changePassword(...args){calls.push(['password',...args]);return {success:true}}
   })
-  const profileStore={profile:null,async load(){return null},async syncProfileMetadata(){return {success:true,code:''}},async getPublicProfile(){return {profile:{photos:[]},error:''}},async addProfilePhoto(){return {success:true,error:''}},async deleteProfilePhoto(){return {success:true,error:''}}}
+  const profileStore={profile:null,async load(){return null},async syncProfileMetadata(){return {success:true,code:''}},async getPublicProfile(){return {profile:{photos:[]},error:''}},async addProfilePhoto(){return {success:true,error:''}},async deleteProfilePhoto(){return {success:true,error:''}},async updateProfilePhotoFocalPoint(){return {photo:null,error:''}}}
   const descriptor=parse(fs.readFileSync('src/components/AccountSettings.vue','utf8')).descriptor
   const component=load(compileScript(descriptor,{id:'account-settings-test'}).content,{
     '@/stores/auth':{useAuthStore:()=>auth},'@/stores/profile':{useProfileStore:()=>profileStore},'@/stores/ui':{useUIStore:()=>({addToast(){}})},'@/lib/accountProfile':profile,
@@ -158,6 +158,7 @@ function settingsFixture() {
     './MfaSettings.vue':{default:{}},
     './SocialIdentitySettings.vue':{default:{}},
     './ui/AvatarCropDialog.vue':{default:{}},
+    './ui/ProfilePhotoPositionDialog.vue':{default:{}},
     'vue-i18n':{useI18n:()=>({t:key=>key,locale:vue.ref('tr')})}
   },{cancelAnimationFrame(){},requestAnimationFrame:()=>1,clearTimeout}).default
   const renderer=vue.createRenderer({createElement:()=>({}),createText:()=>({}),createComment:()=>({}),insert(){},remove(){},setText(){},setElementText(){},patchProp(){},parentNode(){},nextSibling(){}})

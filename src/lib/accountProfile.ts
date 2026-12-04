@@ -105,6 +105,7 @@ export interface ProfilePhotoPreviewPayload {
   url: string
   name: string
   subtitle?: string
+  fit?: 'cover' | 'contain'
 }
 
 export const PROFILE_PHOTO_PREVIEW_EVENT = 'app-open-profile-photo'
@@ -118,6 +119,7 @@ export function openProfilePhotoPreview(payload: ProfilePhotoPreviewPayload) {
         url,
         name: payload.name || '',
         subtitle: payload.subtitle || '',
+        fit: payload.fit === 'contain' ? 'contain' : 'cover',
       },
     }),
   )

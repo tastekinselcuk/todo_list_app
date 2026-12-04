@@ -67,7 +67,7 @@
                   class="group relative aspect-[4/3] overflow-hidden rounded-xl bg-muted"
                   @click="openPhoto(photo.url, photo.caption)"
                 >
-                  <img :src="photo.url" :alt="photo.caption || profile.display_name" class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
+                  <img :src="photo.url" :alt="photo.caption || profile.display_name" class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" :style="{ objectPosition: `${photo.focal_x}% ${photo.focal_y}%` }" />
                   <span v-if="photo.caption" class="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/70 to-transparent px-2.5 pb-2 pt-6 text-left text-[11px] text-white">{{ photo.caption }}</span>
                 </button>
               </div>
@@ -185,7 +185,7 @@ function previewAvatar() {
 
 function openPhoto(url: string, caption: string) {
   if (!profile.value) return
-  openProfilePhotoPreview({ url, name: profile.value.display_name, subtitle: caption })
+  openProfilePhotoPreview({ url, name: profile.value.display_name, subtitle: caption, fit: 'contain' })
 }
 
 function openAuthor(userId: string) {

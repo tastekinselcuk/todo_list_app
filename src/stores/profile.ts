@@ -36,6 +36,8 @@ export interface ProfilePhoto {
   url: string
   caption: string
   position: number
+  focal_x: number
+  focal_y: number
   created_at: string
 }
 
@@ -123,6 +125,8 @@ function normalizePublicProfile(raw: Record<string, unknown> | null | undefined)
         url: validAvatarUrl(item.url),
         caption: typeof item.caption === 'string' ? item.caption : '',
         position: Number.isFinite(Number(item.position)) ? Number(item.position) : 0,
+        focal_x: Number.isFinite(Number(item.focal_x)) ? Math.max(0, Math.min(100, Number(item.focal_x))) : 50,
+        focal_y: Number.isFinite(Number(item.focal_y)) ? Math.max(0, Math.min(100, Number(item.focal_y))) : 50,
         created_at: typeof item.created_at === 'string' ? item.created_at : '',
       }))
       .filter((item) => Boolean(item.url)),
@@ -390,6 +394,20 @@ export const useProfileStore = defineStore('profile', () => {
     }
   }
 
+  async function updateProfilePhotoFocalPoint(photoId: string, focalX: number, focalY: number): Promise<{ photo: ProfilePhoto | null; error: string }> {
+    try {
+      const data = await callRpc<Record<string, unknown>>('update_profile_photo_focal_point', {
+        photo_id: photoId,
+        p_focal_x: Math.round(focalX),
+        p_focal_y: Math.round(focalY),
+      })
+      const normalized = normalizePublicProfile({ id: auth.user?.id || '', photos: [data], references: [] })
+      return { photo: normalized?.photos[0] || null, error: '' }
+    } catch (err) {
+      return { photo: null, error: profileErrorCode(err) }
+    }
+  }
+
   async function saveProfileReference(targetId: string, body: string): Promise<{ success: boolean; error: string }> {
     try {
       await callRpc('save_profile_reference', { target_id: targetId, p_body: body.trim() })
@@ -487,6 +505,7 @@ export const useProfileStore = defineStore('profile', () => {
     getPublicProfile,
     addProfilePhoto,
     deleteProfilePhoto,
+    updateProfilePhotoFocalPoint,
     saveProfileReference,
     deleteProfileReference,
     loadBlockedUsers,

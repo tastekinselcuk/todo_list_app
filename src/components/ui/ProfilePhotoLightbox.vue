@@ -49,7 +49,7 @@
           </div>
         </header>
 
-        <!-- Centered Full-Size Square Image Stage -->
+        <!-- Centered full image stage. Gallery photos retain their original aspect ratio. -->
         <div
           class="flex flex-1 items-center justify-center overflow-hidden p-4 sm:p-8"
           @click.self="close"
@@ -57,8 +57,11 @@
           <img
             :src="preview.url"
             :alt="preview.name"
-            class="aspect-square max-h-[78dvh] w-full max-w-[min(88vw,520px)] select-none rounded-sm object-cover shadow-2xl transition-transform duration-200"
-            :class="zoomed ? 'scale-135 cursor-zoom-out' : 'scale-100 cursor-zoom-in'"
+            class="max-h-[78dvh] max-w-[90vw] select-none rounded-sm shadow-2xl transition-transform duration-200"
+            :class="[
+              preview.fit === 'contain' ? 'h-auto w-auto object-contain' : 'aspect-square w-full max-w-[min(88vw,520px)] object-cover',
+              zoomed ? 'scale-135 cursor-zoom-out' : 'scale-100 cursor-zoom-in',
+            ]"
             @click="zoomed = !zoomed"
           />
         </div>

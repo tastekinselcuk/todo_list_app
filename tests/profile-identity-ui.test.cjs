@@ -131,6 +131,7 @@ test('profile identity settings, public profile, avatar tools, and user search c
     'src/components/ui/UserProfileMenu.vue',
     'src/components/ui/AvatarCropDialog.vue',
     'src/components/ui/ProfilePhotoLightbox.vue',
+    'src/components/ui/ProfilePhotoPositionDialog.vue',
     'src/components/ui/PublicProfileDialog.vue',
   ]) {
     const source = fs.readFileSync(file, 'utf8')

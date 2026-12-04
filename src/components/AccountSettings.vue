@@ -168,7 +168,10 @@
           <div v-if="galleryPhotos.length" class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
             <div v-for="photo in galleryPhotos" :key="photo.id" class="group relative aspect-[4/3] overflow-hidden rounded-xl bg-muted">
               <button type="button" class="h-full w-full" @click="previewGalleryPhoto(photo)">
-                <img :src="photo.url" :alt="photo.caption || displayName" class="h-full w-full object-cover" />
+                <img :src="photo.url" :alt="photo.caption || displayName" class="h-full w-full object-cover" :style="{ objectPosition: `${photo.focal_x}% ${photo.focal_y}%` }" />
+              </button>
+              <button type="button" class="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-lg bg-black/55 px-2 py-1.5 text-[10px] font-medium text-white opacity-100 backdrop-blur-sm transition-opacity sm:opacity-0 sm:group-hover:opacity-100" :disabled="galleryBusy" @click="openGalleryPosition(photo)">
+                <Crop class="h-3 w-3" /> Kadraj
               </button>
               <button type="button" class="absolute right-2 top-2 rounded-full bg-black/55 p-1.5 text-white opacity-100 backdrop-blur-sm transition-opacity sm:opacity-0 sm:group-hover:opacity-100" aria-label="Fotoğrafı kaldır" :disabled="galleryBusy" @click="removeGalleryPhoto(photo)">
                 <X class="h-3.5 w-3.5" />
@@ -178,6 +181,14 @@
           <p v-else class="mt-3 rounded-xl border border-dashed border-border/55 px-4 py-6 text-center text-xs text-muted-foreground">Henüz profil fotoğrafı eklemedin.</p>
           <p v-if="galleryError" role="status" class="mt-2 text-[11px] text-destructive">{{ galleryError }}</p>
         </div>
+
+        <ProfilePhotoPositionDialog
+          :open="Boolean(galleryPositionPhoto)"
+          :photo="galleryPositionPhoto"
+          :saving="galleryBusy"
+          @save="saveGalleryPosition"
+          @cancel="closeGalleryPosition"
+        />
       </section>
 
       <slot name="preferences" />
@@ -284,6 +295,7 @@ import { useUIStore } from '@/stores/ui'
 import { accountInitials, accountName, avatarClasses, avatarTones, isValidAvatarUrl, openProfilePhotoPreview, validAvatarTone, validAvatarUrl } from '@/lib/accountProfile'
 import { removeOwnedProfileAvatar, removeUploadedProfileAvatar, uploadProfileAvatar, uploadProfileGalleryPhoto } from '@/lib/profileAvatars'
 import { openPublicProfile } from '@/lib/publicProfile'
+import ProfilePhotoPositionDialog from './ui/ProfilePhotoPositionDialog.vue'
 const props = withDefaults(defineProps<{ focusRequest?: number; section?: 'profile' | 'security' | 'all' }>(), { focusRequest: 0, section: 'all' })
 const emit = defineEmits<{ logout: [scope: 'local' | 'global'] }>()
 const auth = useAuthStore(), profileStore = useProfileStore(), ui = useUIStore(), { t, locale } = useI18n()
@@ -295,6 +307,7 @@ const avatarBusy = ref(false)
 const galleryPhotos = ref<ProfilePhoto[]>([])
 const galleryBusy = ref(false)
 const galleryError = ref('')
+const galleryPositionPhoto = ref<ProfilePhoto | null>(null)
 const profileWriteInFlight = ref(false)
 const cropModalOpen = ref(false)
 const cropSourceUrl = ref('')
@@ -456,7 +469,25 @@ async function handleGalleryFile(event: Event) {
   }
 }
 function previewGalleryPhoto(photo: ProfilePhoto) {
-  openProfilePhotoPreview({ url: photo.url, name: displayName.value, subtitle: photo.caption })
+  openProfilePhotoPreview({ url: photo.url, name: displayName.value, subtitle: photo.caption, fit: 'contain' })
+}
+function openGalleryPosition(photo: ProfilePhoto) {
+  if (!galleryBusy.value) galleryPositionPhoto.value = photo
+}
+function closeGalleryPosition() {
+  if (!galleryBusy.value) galleryPositionPhoto.value = null
+}
+async function saveGalleryPosition(focalX: number, focalY: number) {
+  const photo = galleryPositionPhoto.value
+  if (!photo || galleryBusy.value) return
+  galleryBusy.value = true
+  galleryError.value = ''
+  const result = await profileStore.updateProfilePhotoFocalPoint(photo.id, focalX, focalY)
+  if (result.photo) {
+    galleryPhotos.value = galleryPhotos.value.map((item) => item.id === photo.id ? result.photo! : item)
+    galleryPositionPhoto.value = null
+  } else galleryError.value = result.error || 'Fotoğraf görünümü kaydedilemedi.'
+  galleryBusy.value = false
 }
 async function removeGalleryPhoto(photo: ProfilePhoto) {
   const uid = auth.user?.id

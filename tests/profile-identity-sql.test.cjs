@@ -8,6 +8,7 @@ const identitySql = fs.readFileSync('supabase/migrations/202611210001_user_profi
 const avatarForwardSql = fs.readFileSync('supabase/migrations/202611300003_profile_avatar_consistency.sql', 'utf8')
 const avatarProjectionSql = fs.readFileSync('supabase/migrations/202612010002_profile_avatar_projections.sql', 'utf8')
 const profileShowcaseSql = fs.readFileSync('supabase/migrations/202612040001_user_profile_showcase.sql', 'utf8')
+const profileFocalPointSql = fs.readFileSync('supabase/migrations/202612040002_profile_photo_focal_points.sql', 'utf8')
 
 const ALICE = '11111111-1111-4111-8111-111111111111'
 const BOB = '22222222-2222-4222-8222-222222222222'
@@ -41,6 +42,7 @@ async function createDb() {
   await db.exec(avatarForwardSql)
   await db.exec(avatarProjectionSql)
   await db.exec(profileShowcaseSql)
+  await db.exec(profileFocalPointSql)
   return db
 }
 
@@ -162,6 +164,22 @@ test('public profiles expose owned galleries and moderated member references wit
     ).rows[0].photo)
     await db.exec('commit')
     assert.equal(photo.url, photoUrl)
+    assert.equal(photo.focal_x ?? 50, 50)
+
+    await db.exec('begin')
+    const positionedPhoto = await asUser(db, ALICE, async () => (
+      await db.query('select public.update_profile_photo_focal_point($1, $2, $3) as photo', [photo.id, 28, 72])
+    ).rows[0].photo)
+    await db.exec('commit')
+    assert.equal(positionedPhoto.focal_x, 28)
+    assert.equal(positionedPhoto.focal_y, 72)
+
+    await db.exec('begin')
+    await assert.rejects(
+      asUser(db, BOB, () => db.query('select public.update_profile_photo_focal_point($1, $2, $3)', [photo.id, 50, 50])),
+      /PROFILE_PHOTO_NOT_FOUND/,
+    )
+    await db.exec('rollback')
 
     await db.exec('begin')
     const reference = await asUser(db, BOB, async () => (
@@ -175,6 +193,8 @@ test('public profiles expose owned galleries and moderated member references wit
       await db.query('select public.get_public_profile($1) as profile', [ALICE])
     ).rows[0].profile)
     assert.equal(publicProfile.photos.length, 1)
+    assert.equal(publicProfile.photos[0].focal_x, 28)
+    assert.equal(publicProfile.photos[0].focal_y, 72)
     assert.equal(publicProfile.references.length, 1)
     assert.equal(publicProfile.references[0].author.display_name, 'Bob Builder')
     await assert.rejects(asUser(db, BOB, () => db.query('select * from public.profile_photos')), /permission denied/)
