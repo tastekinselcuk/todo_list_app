@@ -44,6 +44,59 @@ export async function uploadProfileAvatar(dataUrl: string, userId: string) {
   return { url: data.publicUrl, path }
 }
 
+async function compressGalleryPhoto(file: File): Promise<Blob> {
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || !file.size || file.size > 10 * 1024 * 1024) {
+    throw new Error('INVALID_PROFILE_PHOTO')
+  }
+  const objectUrl = URL.createObjectURL(file)
+  const image = new Image()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve()
+      image.onerror = () => reject(new Error('INVALID_PROFILE_PHOTO'))
+      image.src = objectUrl
+    })
+    const maxSide = 1600
+    const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('INVALID_PROFILE_PHOTO')
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+
+    for (const type of ['image/webp', 'image/jpeg']) {
+      for (const quality of [0.84, 0.72, 0.6, 0.48]) {
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality))
+        if (blob && blob.size > 0 && blob.size <= 1024 * 1024) return blob
+      }
+    }
+    throw new Error('PROFILE_PHOTO_TOO_LARGE')
+  } finally {
+    image.onload = null
+    image.onerror = null
+    URL.revokeObjectURL(objectUrl)
+  }
+}
+
+export async function uploadProfileGalleryPhoto(file: File, userId: string) {
+  if (!userId) throw new Error('PROFILE_ACCESS_DENIED')
+  const blob = await compressGalleryPhoto(file)
+  const path = `${userId}/gallery/${Date.now()}-${crypto.randomUUID()}.${extensionFor(blob.type)}`
+  const { error } = await supabase.storage.from(profileAvatarBucket).upload(path, blob, {
+    contentType: blob.type,
+    cacheControl: '31536000',
+    upsert: false,
+  })
+  if (error) throw new Error('PROFILE_PHOTO_UPLOAD_FAILED')
+  const { data } = supabase.storage.from(profileAvatarBucket).getPublicUrl(path)
+  if (!data.publicUrl) {
+    await supabase.storage.from(profileAvatarBucket).remove([path])
+    throw new Error('PROFILE_PHOTO_UPLOAD_FAILED')
+  }
+  return { url: data.publicUrl, path }
+}
+
 export async function removeUploadedProfileAvatar(path: string) {
   if (!path) return
   await supabase.storage.from(profileAvatarBucket).remove([path])

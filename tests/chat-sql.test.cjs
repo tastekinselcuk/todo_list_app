@@ -659,6 +659,7 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
             '@/stores/teams': { useTeamsStore: () => ({ teams: [], selectedGroupDetail: null, async loadTeams() {}, async loadGroupDetail() {} }) },
             '@/stores/ui': { useUIStore: () => ({ addToast() {}, async showConfirm() { return true } }) },
             '@/lib/accountProfile': accountProfile,
+            '@/lib/publicProfile': { openPublicProfile() {} },
             '@/stores/focusRooms': { useFocusRoomsStore: () => ({ dialogOpen: false, async openRoom() {} }) },
             '@/components/ui/CustomSelect.vue': { default: placeholder },
             '@/components/ui/GroupAvatar.vue': { default: placeholder },

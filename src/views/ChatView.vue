@@ -746,9 +746,9 @@
                 type="button"
                 data-chat-header-avatar
                 class="relative shrink-0 outline-none transition-transform"
-                :class="selectedConv.avatar_url ? 'cursor-zoom-in hover:scale-105' : 'cursor-default'"
-                :title="selectedConv.avatar_url ? 'Profil fotoğrafını büyüt' : undefined"
-                @click="selectedConv.avatar_url && openProfilePhotoPreview({ url: selectedConv.avatar_url, name: selectedConv.title, subtitle: selectedConv.kind === 'dm' && selectedConv.peer_username ? `@${selectedConv.peer_username}` : '' })"
+                :class="selectedConv.kind === 'dm' || selectedConv.avatar_url ? 'cursor-pointer hover:scale-105' : 'cursor-default'"
+                :title="selectedConv.kind === 'dm' ? 'Profili görüntüle' : selectedConv.avatar_url ? 'Fotoğrafı büyüt' : undefined"
+                @click="selectedConv.kind === 'dm' && selectedConv.peer_user_id ? openPublicProfile(selectedConv.peer_user_id) : selectedConv.avatar_url && openProfilePhotoPreview({ url: selectedConv.avatar_url, name: selectedConv.title })"
               >
                 <GroupAvatar
                   v-if="selectedConv.kind === 'team'"
@@ -1579,9 +1579,9 @@
                   <button
                     type="button"
                     class="outline-none transition-transform"
-                    :class="selectedConv.avatar_url ? 'cursor-zoom-in hover:scale-105' : 'cursor-default'"
-                    :title="selectedConv.avatar_url ? 'Profil fotoğrafını büyüt' : undefined"
-                    @click="selectedConv.avatar_url && openProfilePhotoPreview({ url: selectedConv.avatar_url, name: selectedConv.title, subtitle: selectedConv.kind === 'dm' && selectedConv.peer_username ? `@${selectedConv.peer_username}` : '' })"
+                    :class="selectedConv.kind === 'dm' || selectedConv.avatar_url ? 'cursor-pointer hover:scale-105' : 'cursor-default'"
+                    :title="selectedConv.kind === 'dm' ? 'Profili görüntüle' : selectedConv.avatar_url ? 'Fotoğrafı büyüt' : undefined"
+                    @click="selectedConv.kind === 'dm' && selectedConv.peer_user_id ? openPublicProfile(selectedConv.peer_user_id) : selectedConv.avatar_url && openProfilePhotoPreview({ url: selectedConv.avatar_url, name: selectedConv.title })"
                   >
                     <GroupAvatar
                       v-if="selectedConv.kind === 'team'"
@@ -3077,6 +3077,7 @@ import {
 } from '@/stores/teams'
 import { useUIStore } from '@/stores/ui'
 import { accountInitials, avatarClasses, openProfilePhotoPreview, type AvatarTone } from '@/lib/accountProfile'
+import { openPublicProfile } from '@/lib/publicProfile'
 import GroupAvatar from '@/components/ui/GroupAvatar.vue'
 import UserSearchPicker from '@/components/ui/UserSearchPicker.vue'
 

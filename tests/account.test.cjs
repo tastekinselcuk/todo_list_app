@@ -149,10 +149,12 @@ function settingsFixture() {
     async updateEmail(...args){calls.push(['email',...args]);return {success:true}},
     async changePassword(...args){calls.push(['password',...args]);return {success:true}}
   })
+  const profileStore={profile:null,async load(){return null},async syncProfileMetadata(){return {success:true,code:''}},async getPublicProfile(){return {profile:{photos:[]},error:''}},async addProfilePhoto(){return {success:true,error:''}},async deleteProfilePhoto(){return {success:true,error:''}}}
   const descriptor=parse(fs.readFileSync('src/components/AccountSettings.vue','utf8')).descriptor
   const component=load(compileScript(descriptor,{id:'account-settings-test'}).content,{
-    '@/stores/auth':{useAuthStore:()=>auth},'@/stores/profile':{useProfileStore:()=>({profile:null,async load(){return null},async syncProfileMetadata(){return {success:true,code:''}}})},'@/stores/ui':{useUIStore:()=>({addToast(){}})},'@/lib/accountProfile':profile,
-    '@/lib/profileAvatars':{async uploadProfileAvatar(){throw new Error('unused')},async removeUploadedProfileAvatar(){},async removeOwnedProfileAvatar(){}},
+    '@/stores/auth':{useAuthStore:()=>auth},'@/stores/profile':{useProfileStore:()=>profileStore},'@/stores/ui':{useUIStore:()=>({addToast(){}})},'@/lib/accountProfile':profile,
+    '@/lib/profileAvatars':{async uploadProfileAvatar(){throw new Error('unused')},async uploadProfileGalleryPhoto(){throw new Error('unused')},async removeUploadedProfileAvatar(){},async removeOwnedProfileAvatar(){}},
+    '@/lib/publicProfile':{openPublicProfile(){}},
     './MfaSettings.vue':{default:{}},
     './SocialIdentitySettings.vue':{default:{}},
     './ui/AvatarCropDialog.vue':{default:{}},

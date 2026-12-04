@@ -123,7 +123,7 @@ test('useProfileStore loads profile, checks/claims username, searches, and manag
   assert.equal(search.hits[0].username, 'ayse.dev')
 })
 
-test('SocialIdentitySettings, UserSearchPicker, AccountSettings, UserProfileMenu, AvatarCropDialog, and ProfilePhotoLightbox compile cleanly', () => {
+test('profile identity settings, public profile, avatar tools, and user search compile cleanly', () => {
   for (const file of [
     'src/components/SocialIdentitySettings.vue',
     'src/components/ui/UserSearchPicker.vue',
@@ -131,6 +131,7 @@ test('SocialIdentitySettings, UserSearchPicker, AccountSettings, UserProfileMenu
     'src/components/ui/UserProfileMenu.vue',
     'src/components/ui/AvatarCropDialog.vue',
     'src/components/ui/ProfilePhotoLightbox.vue',
+    'src/components/ui/PublicProfileDialog.vue',
   ]) {
     const source = fs.readFileSync(file, 'utf8')
     const { descriptor, errors } = parse(source, { filename: file })

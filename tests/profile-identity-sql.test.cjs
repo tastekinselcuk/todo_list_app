@@ -7,6 +7,7 @@ const apiBudgetsSql = fs.readFileSync('supabase/migrations/202610230001_api_budg
 const identitySql = fs.readFileSync('supabase/migrations/202611210001_user_profiles_identity.sql', 'utf8')
 const avatarForwardSql = fs.readFileSync('supabase/migrations/202611300003_profile_avatar_consistency.sql', 'utf8')
 const avatarProjectionSql = fs.readFileSync('supabase/migrations/202612010002_profile_avatar_projections.sql', 'utf8')
+const profileShowcaseSql = fs.readFileSync('supabase/migrations/202612040001_user_profile_showcase.sql', 'utf8')
 
 const ALICE = '11111111-1111-4111-8111-111111111111'
 const BOB = '22222222-2222-4222-8222-222222222222'
@@ -39,6 +40,7 @@ async function createDb() {
   await db.exec(identitySql)
   await db.exec(avatarForwardSql)
   await db.exec(avatarProjectionSql)
+  await db.exec(profileShowcaseSql)
   return db
 }
 
@@ -142,6 +144,54 @@ test('backfills existing users, claims handles atomically, enforces reserved lis
     await assert.rejects(
       asUser(db, BOB, () => db.query("select public.claim_or_update_username('alicedev')")),
       /USERNAME_RECENTLY_RESERVED/,
+    )
+    await db.exec('rollback')
+  } finally {
+    await db.close()
+  }
+})
+
+test('public profiles expose owned galleries and moderated member references without direct table access', async () => {
+  const db = await createDb()
+  try {
+    const photoUrl = `https://project.supabase.co/storage/v1/object/public/profile-avatars/${ALICE}/gallery/alice.webp`
+
+    await db.exec('begin')
+    const photo = await asUser(db, ALICE, async () => (
+      await db.query('select public.add_profile_photo($1, $2) as photo', [photoUrl, 'Çalışma masam'])
+    ).rows[0].photo)
+    await db.exec('commit')
+    assert.equal(photo.url, photoUrl)
+
+    await db.exec('begin')
+    const reference = await asUser(db, BOB, async () => (
+      await db.query('select public.save_profile_reference($1, $2) as reference', [ALICE, 'Alice ile odak odalarında çalışmak çok düzenli ve motive ediciydi.'])
+    ).rows[0].reference)
+    await db.exec('commit')
+    assert.equal(reference.author_id, BOB)
+
+    await db.exec('begin')
+    const publicProfile = await asUser(db, BOB, async () => (
+      await db.query('select public.get_public_profile($1) as profile', [ALICE])
+    ).rows[0].profile)
+    assert.equal(publicProfile.photos.length, 1)
+    assert.equal(publicProfile.references.length, 1)
+    assert.equal(publicProfile.references[0].author.display_name, 'Bob Builder')
+    await assert.rejects(asUser(db, BOB, () => db.query('select * from public.profile_photos')), /permission denied/)
+    await db.exec('rollback')
+
+    await db.exec('begin')
+    await asUser(db, ALICE, () => db.query('select public.delete_profile_reference($1)', [reference.id]))
+    await db.exec('commit')
+
+    await db.exec('begin')
+    await asUser(db, ALICE, () => db.query('select public.block_user($1)', [BOB]))
+    await db.exec('commit')
+
+    await db.exec('begin')
+    await assert.rejects(
+      asUser(db, BOB, () => db.query('select public.get_public_profile($1)', [ALICE])),
+      /PROFILE_NOT_AVAILABLE/,
     )
     await db.exec('rollback')
   } finally {

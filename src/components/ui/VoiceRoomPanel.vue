@@ -217,10 +217,9 @@
                 <div class="flex items-center gap-3 min-w-0">
                   <button
                     type="button"
-                    class="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-bold text-primary ring-2 ring-border transition-transform"
-                    :class="voiceRooms.selectedParticipant.avatarUrl ? 'hover:scale-105 cursor-zoom-in' : 'cursor-default'"
-                    :title="voiceRooms.selectedParticipant.avatarUrl ? 'Profil fotoğrafını büyüt' : ''"
-                    @click="voiceRooms.selectedParticipant.avatarUrl && openProfilePhotoPreview({ url: voiceRooms.selectedParticipant.avatarUrl, name: voiceRooms.selectedParticipant.name, subtitle: roleDisplayLabel(voiceRooms.selectedParticipant.role) })"
+                    class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-bold text-primary ring-2 ring-border transition-transform hover:scale-105"
+                    title="Profili görüntüle"
+                    @click="openPublicProfile(voiceRooms.selectedParticipant.user_id)"
                   >
                     <img
                       v-if="voiceRooms.selectedParticipant.avatarUrl"
@@ -829,7 +828,8 @@ import {
 import { useVoiceRoomsStore } from '@/stores/voiceRooms'
 import type { GroupCategory } from '@/stores/teams'
 import { useUIStore } from '@/stores/ui'
-import { accountInitials, openProfilePhotoPreview } from '@/lib/accountProfile'
+import { accountInitials } from '@/lib/accountProfile'
+import { openPublicProfile } from '@/lib/publicProfile'
 
 const voiceRooms = useVoiceRoomsStore()
 const ui = useUIStore()

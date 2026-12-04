@@ -89,6 +89,7 @@ function harness(authOverride) {
     '@/features/pomodoro/components/FocusRoomDialog.vue': { default: placeholder('FocusRoom') },
     '@/components/ui/VoiceRoomPanel.vue': { default: placeholder('VoiceRoom') },
     '@/components/ui/ProfilePhotoLightbox.vue': { default: placeholder('Profile photo') },
+    '@/components/ui/PublicProfileDialog.vue': { default: placeholder('Public profile') },
     '@/components/MfaGate.vue': { default: {setup:(_props,{slots})=>()=>slots.default?.()} },
     '@/stores/ui': { useUIStore: () => ({ clearUndoToasts() {}, resolveConfirm() {}, async showConfirm() { return false }, addToast() {} }) },
     '@/lib/workspaceScroll': { createWorkspaceScroll: () => ({refresh(){},reset(){},settle(){},reveal(){},dispose(){}}) },

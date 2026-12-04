@@ -23,7 +23,7 @@
               <p class="truncate text-[11px] text-muted-foreground">{{ auth.user?.email }}</p>
             </div>
           </div>
-          <span class="text-[11px] text-muted-foreground">{{ t('account.scope') }}</span>
+          <button type="button" class="account-secondary" @click="openMyPublicProfile">Profili görüntüle</button>
         </header>
 
         <!-- Profile Photo & Avatar Tone Row -->
@@ -134,6 +134,50 @@
           <!-- @username column -->
           <SocialIdentitySettings section="username" />
         </div>
+
+        <div class="border-t border-border/40 px-4 py-4">
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <h3 class="text-xs font-semibold text-foreground">Kendini tanıt</h3>
+              <p class="mt-0.5 text-[11px] text-muted-foreground">Profilini görüntüleyenlere kısa ve samimi bir tanıtım gösterilir.</p>
+            </div>
+            <span class="text-[10px] tabular-nums text-muted-foreground">{{ bio.length }}/160</span>
+          </div>
+          <textarea v-model="bio" rows="3" maxlength="160" class="account-textarea mt-3" placeholder="İlgi alanların, çalışma biçimin veya burada ne aradığın…" :disabled="auth.accountBusy" />
+          <div class="mt-2 flex justify-end">
+            <button type="button" class="account-primary" :disabled="auth.accountBusy || !profileChanged || !displayName.trim()" @click="saveProfile">
+              <Loader2 v-if="pending === 'profile'" class="h-3.5 w-3.5 animate-spin" />
+              {{ t(pending === 'profile' ? 'settingsPage.saving' : 'common.save') }}
+            </button>
+          </div>
+        </div>
+
+        <div class="border-t border-border/40 px-4 py-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="text-xs font-semibold text-foreground">Profil fotoğrafları</h3>
+              <p class="mt-0.5 text-[11px] text-muted-foreground">Profilinde en fazla 6 fotoğraf gösterebilirsin.</p>
+            </div>
+            <label class="account-secondary cursor-pointer" :class="{ 'pointer-events-none opacity-45': galleryBusy || galleryPhotos.length >= 6 }">
+              <Camera class="h-3.5 w-3.5 text-muted-foreground" />
+              <span>Fotoğraf ekle</span>
+              <input type="file" accept="image/png,image/jpeg,image/webp" class="sr-only" :disabled="galleryBusy || galleryPhotos.length >= 6" @change="handleGalleryFile" />
+            </label>
+          </div>
+
+          <div v-if="galleryPhotos.length" class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <div v-for="photo in galleryPhotos" :key="photo.id" class="group relative aspect-[4/3] overflow-hidden rounded-xl bg-muted">
+              <button type="button" class="h-full w-full" @click="previewGalleryPhoto(photo)">
+                <img :src="photo.url" :alt="photo.caption || displayName" class="h-full w-full object-cover" />
+              </button>
+              <button type="button" class="absolute right-2 top-2 rounded-full bg-black/55 p-1.5 text-white opacity-100 backdrop-blur-sm transition-opacity sm:opacity-0 sm:group-hover:opacity-100" aria-label="Fotoğrafı kaldır" :disabled="galleryBusy" @click="removeGalleryPhoto(photo)">
+                <X class="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+          <p v-else class="mt-3 rounded-xl border border-dashed border-border/55 px-4 py-6 text-center text-xs text-muted-foreground">Henüz profil fotoğrafı eklemedin.</p>
+          <p v-if="galleryError" role="status" class="mt-2 text-[11px] text-destructive">{{ galleryError }}</p>
+        </div>
       </section>
 
       <slot name="preferences" />
@@ -235,24 +279,29 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { BadgeCheck, Camera, Check, Copy, Crop, KeyRound, Loader2, LogOut, Mail, ShieldCheck, X } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
-import { useProfileStore } from '@/stores/profile'
+import { useProfileStore, type ProfilePhoto } from '@/stores/profile'
 import { useUIStore } from '@/stores/ui'
 import { accountInitials, accountName, avatarClasses, avatarTones, isValidAvatarUrl, openProfilePhotoPreview, validAvatarTone, validAvatarUrl } from '@/lib/accountProfile'
-import { removeOwnedProfileAvatar, removeUploadedProfileAvatar, uploadProfileAvatar } from '@/lib/profileAvatars'
+import { removeOwnedProfileAvatar, removeUploadedProfileAvatar, uploadProfileAvatar, uploadProfileGalleryPhoto } from '@/lib/profileAvatars'
+import { openPublicProfile } from '@/lib/publicProfile'
 const props = withDefaults(defineProps<{ focusRequest?: number; section?: 'profile' | 'security' | 'all' }>(), { focusRequest: 0, section: 'all' })
 const emit = defineEmits<{ logout: [scope: 'local' | 'global'] }>()
 const auth = useAuthStore(), profileStore = useProfileStore(), ui = useUIStore(), { t, locale } = useI18n()
 const sectionRef = ref<HTMLElement>(), nameInput = ref<HTMLInputElement>()
 const displayName = ref(accountName(auth.user)), tone = ref(validAvatarTone(auth.user?.avatarTone))
+const bio = ref(profileStore.profile?.bio || '')
 const avatarUrl = ref(validAvatarUrl(profileStore.profile?.avatar_url || auth.user?.avatarUrl))
 const avatarBusy = ref(false)
+const galleryPhotos = ref<ProfilePhoto[]>([])
+const galleryBusy = ref(false)
+const galleryError = ref('')
 const profileWriteInFlight = ref(false)
 const cropModalOpen = ref(false)
 const cropSourceUrl = ref('')
 const initials = computed(() => accountInitials(displayName.value || accountName(auth.user)))
 const savedAvatarUrl = computed(() => validAvatarUrl(profileStore.profile?.avatar_url || auth.user?.avatarUrl))
 const avatarChanged = computed(() => avatarUrl.value !== savedAvatarUrl.value || tone.value !== validAvatarTone(auth.user?.avatarTone))
-const profileChanged = computed(() => displayName.value.trim() !== accountName(auth.user) || avatarChanged.value)
+const profileChanged = computed(() => displayName.value.trim() !== accountName(auth.user) || bio.value.trim() !== (profileStore.profile?.bio || '') || avatarChanged.value)
 const editor = ref<'email' | 'password' | null>(null), pending = ref('')
 const email = ref(''), emailPassword = ref('')
 const emailChanged = computed(() => email.value.trim().toLowerCase() !== auth.user?.email.toLowerCase() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim()))
@@ -301,7 +350,7 @@ async function saveProfile() {
       message('profile', result, 'account.profileSaved')
       return
     }
-    const profileResult = await profileStore.syncProfileMetadata(displayName.value, tone.value, undefined, persistentAvatarUrl)
+    const profileResult = await profileStore.syncProfileMetadata(displayName.value, tone.value, bio.value, persistentAvatarUrl)
     if (!profileResult.success) {
       if (uploadedPath) await removeUploadedProfileAvatar(uploadedPath)
       avatarUrl.value = previousAvatarUrl
@@ -367,6 +416,60 @@ function previewMyPhoto() {
     name: displayName.value.trim() || accountName(auth.user),
     subtitle: profileStore.profile?.username ? `@${profileStore.profile.username}` : auth.user?.email,
   })
+}
+function openMyPublicProfile() {
+  if (auth.user?.id) openPublicProfile(auth.user.id)
+}
+async function loadGallery() {
+  const uid = auth.user?.id
+  if (!uid) { galleryPhotos.value = []; return }
+  const result = await profileStore.getPublicProfile(uid)
+  if (auth.user?.id === uid) {
+    galleryPhotos.value = result.profile?.photos || []
+    galleryError.value = result.error
+  }
+}
+async function handleGalleryFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  const uid = auth.user?.id
+  if (!file || !uid || galleryBusy.value || galleryPhotos.value.length >= 6) return
+  galleryBusy.value = true
+  galleryError.value = ''
+  let uploadedPath = ''
+  try {
+    const uploaded = await uploadProfileGalleryPhoto(file, uid)
+    uploadedPath = uploaded.path
+    const result = await profileStore.addProfilePhoto(uploaded.url)
+    if (!result.photo) {
+      await removeUploadedProfileAvatar(uploaded.path)
+      galleryError.value = result.error || 'Fotoğraf kaydedilemedi.'
+      return
+    }
+    galleryPhotos.value = [...galleryPhotos.value, result.photo]
+  } catch (error) {
+    if (uploadedPath) await removeUploadedProfileAvatar(uploadedPath)
+    galleryError.value = (error as Error).message || 'Fotoğraf yüklenemedi.'
+  } finally {
+    galleryBusy.value = false
+  }
+}
+function previewGalleryPhoto(photo: ProfilePhoto) {
+  openProfilePhotoPreview({ url: photo.url, name: displayName.value, subtitle: photo.caption })
+}
+async function removeGalleryPhoto(photo: ProfilePhoto) {
+  const uid = auth.user?.id
+  if (!uid || galleryBusy.value) return
+  galleryBusy.value = true
+  galleryError.value = ''
+  const result = await profileStore.deleteProfilePhoto(photo.id)
+  if (result.error) galleryError.value = result.error
+  else {
+    galleryPhotos.value = galleryPhotos.value.filter((item) => item.id !== photo.id)
+    void removeOwnedProfileAvatar(result.url || photo.url, uid)
+  }
+  galleryBusy.value = false
 }
 async function removeAvatarPhoto() {
   if (!avatarUrl.value || auth.accountBusy || avatarBusy.value) return
@@ -447,11 +550,13 @@ async function focusAccount() {
 }
 watch(() => props.focusRequest, focusAccount)
 watch(() => savedAvatarUrl.value, (nextUrl) => { if (!profileWriteInFlight.value && !avatarBusy.value) avatarUrl.value = nextUrl })
-watch(() => auth.user?.id, () => { clearPasswords(); editor.value = null; displayName.value = accountName(auth.user); tone.value = validAvatarTone(auth.user?.avatarTone); avatarUrl.value = savedAvatarUrl.value })
+watch(() => auth.user?.id, () => { clearPasswords(); editor.value = null; displayName.value = accountName(auth.user); tone.value = validAvatarTone(auth.user?.avatarTone); avatarUrl.value = savedAvatarUrl.value; bio.value = profileStore.profile?.bio || ''; void loadGallery() })
 onMounted(async () => {
   focusAccount()
   await profileStore.load(true)
   if (!profileWriteInFlight.value && !avatarBusy.value) avatarUrl.value = savedAvatarUrl.value
+  bio.value = profileStore.profile?.bio || ''
+  await loadGallery()
   await migrateLegacyAvatar()
 })
 onBeforeUnmount(() => { disposed = true; closeCropModal(); clearPasswords(); cancelAnimationFrame(focusFrame); clearTimeout(copyTimer) })
@@ -466,7 +571,9 @@ onBeforeUnmount(() => { disposed = true; closeCropModal(); clearPasswords(); can
 .account-card-header { display: flex; min-height: 2.75rem; align-items: center; justify-content: space-between; gap: .75rem; border-bottom: 1px solid hsl(var(--border) / .4); padding: .55rem 1rem; }
 .account-label { font-size: .75rem; color: hsl(var(--muted-foreground)); }
 .account-input { width: 100%; min-width: 0; height: 2.25rem; border: 1px solid hsl(var(--border) / .5); border-radius: .7rem; background: hsl(var(--background) / .4); padding: 0 .7rem; font-size: .8125rem; outline: none; transition: border-color 150ms, box-shadow 150ms; }
+.account-textarea { width: 100%; min-width: 0; resize: vertical; border: 1px solid hsl(var(--border) / .5); border-radius: .8rem; background: hsl(var(--background) / .4); padding: .7rem; font-size: .8125rem; line-height: 1.5; outline: none; transition: border-color 150ms, box-shadow 150ms; }
 .account-input:focus { border-color: hsl(var(--primary) / .5); box-shadow: 0 0 0 2px hsl(var(--primary) / .1); }
+.account-textarea:focus { border-color: hsl(var(--primary) / .5); box-shadow: 0 0 0 2px hsl(var(--primary) / .1); }
 .account-primary, .account-secondary { display: inline-flex; min-height: 2.25rem; align-items: center; justify-content: center; gap: .4rem; border-radius: .7rem; padding: .35rem .8rem; font-size: .75rem; font-weight: 500; transition: background-color 150ms, opacity 150ms; }
 .account-primary { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
 .account-primary:hover { opacity: .9; }

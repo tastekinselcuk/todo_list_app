@@ -31,6 +31,40 @@ export interface ProfileSearchHit {
   avatar_url: string
 }
 
+export interface ProfilePhoto {
+  id: string
+  url: string
+  caption: string
+  position: number
+  created_at: string
+}
+
+export interface ProfileReference {
+  id: string
+  author_id: string
+  body: string
+  created_at: string
+  updated_at: string
+  author: {
+    username: string | null
+    display_name: string
+    avatar_tone: AvatarTone
+    avatar_url: string
+  }
+}
+
+export interface PublicProfile {
+  id: string
+  username: string | null
+  display_name: string
+  avatar_tone: AvatarTone
+  avatar_url: string
+  bio: string
+  is_owner: boolean
+  photos: ProfilePhoto[]
+  references: ProfileReference[]
+}
+
 export interface BlockedUserEntry {
   id: string
   username: string | null
@@ -67,6 +101,49 @@ function normalizeProfile(raw: Record<string, unknown> | null | undefined): User
     allow_invites_from: allowInvitesFrom,
     show_focus_status: raw.show_focus_status !== false,
     updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : null,
+  }
+}
+
+function normalizePublicProfile(raw: Record<string, unknown> | null | undefined): PublicProfile | null {
+  if (!raw || typeof raw.id !== 'string') return null
+  const photos = Array.isArray(raw.photos) ? raw.photos : []
+  const references = Array.isArray(raw.references) ? raw.references : []
+  return {
+    id: raw.id,
+    username: typeof raw.username === 'string' && raw.username ? raw.username : null,
+    display_name: typeof raw.display_name === 'string' ? raw.display_name : '',
+    avatar_tone: validAvatarTone(raw.avatar_tone),
+    avatar_url: validAvatarUrl(raw.avatar_url),
+    bio: typeof raw.bio === 'string' ? raw.bio : '',
+    is_owner: raw.is_owner === true,
+    photos: photos
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object' && typeof item.id === 'string'))
+      .map((item) => ({
+        id: String(item.id),
+        url: validAvatarUrl(item.url),
+        caption: typeof item.caption === 'string' ? item.caption : '',
+        position: Number.isFinite(Number(item.position)) ? Number(item.position) : 0,
+        created_at: typeof item.created_at === 'string' ? item.created_at : '',
+      }))
+      .filter((item) => Boolean(item.url)),
+    references: references
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object' && typeof item.id === 'string'))
+      .map((item) => {
+        const author = item.author && typeof item.author === 'object' ? item.author as Record<string, unknown> : {}
+        return {
+          id: String(item.id),
+          author_id: typeof item.author_id === 'string' ? item.author_id : '',
+          body: typeof item.body === 'string' ? item.body : '',
+          created_at: typeof item.created_at === 'string' ? item.created_at : '',
+          updated_at: typeof item.updated_at === 'string' ? item.updated_at : '',
+          author: {
+            username: typeof author.username === 'string' && author.username ? author.username : null,
+            display_name: typeof author.display_name === 'string' ? author.display_name : '',
+            avatar_tone: validAvatarTone(author.avatar_tone),
+            avatar_url: validAvatarUrl(author.avatar_url),
+          },
+        }
+      }),
   }
 }
 
@@ -281,6 +358,56 @@ export const useProfileStore = defineStore('profile', () => {
     }
   }
 
+  async function getPublicProfile(targetId: string): Promise<{ profile: PublicProfile | null; error: string }> {
+    if (!targetId) return { profile: null, error: 'PROFILE_NOT_FOUND' }
+    try {
+      const data = await callRpc<Record<string, unknown>>('get_public_profile', { target_id: targetId })
+      return { profile: normalizePublicProfile(data), error: '' }
+    } catch (err) {
+      return { profile: null, error: profileErrorCode(err) }
+    }
+  }
+
+  async function addProfilePhoto(photoUrl: string, caption = ''): Promise<{ photo: ProfilePhoto | null; error: string }> {
+    try {
+      const data = await callRpc<Record<string, unknown>>('add_profile_photo', {
+        p_photo_url: photoUrl,
+        p_caption: caption,
+      })
+      const normalized = normalizePublicProfile({ id: auth.user?.id || '', photos: [data], references: [] })
+      return { photo: normalized?.photos[0] || null, error: '' }
+    } catch (err) {
+      return { photo: null, error: profileErrorCode(err) }
+    }
+  }
+
+  async function deleteProfilePhoto(photoId: string): Promise<{ url: string; error: string }> {
+    try {
+      const data = await callRpc<Record<string, unknown>>('delete_profile_photo', { photo_id: photoId })
+      return { url: validAvatarUrl(data?.url), error: '' }
+    } catch (err) {
+      return { url: '', error: profileErrorCode(err) }
+    }
+  }
+
+  async function saveProfileReference(targetId: string, body: string): Promise<{ success: boolean; error: string }> {
+    try {
+      await callRpc('save_profile_reference', { target_id: targetId, p_body: body.trim() })
+      return { success: true, error: '' }
+    } catch (err) {
+      return { success: false, error: profileErrorCode(err) }
+    }
+  }
+
+  async function deleteProfileReference(referenceId: string): Promise<{ success: boolean; error: string }> {
+    try {
+      await callRpc('delete_profile_reference', { reference_id: referenceId })
+      return { success: true, error: '' }
+    } catch (err) {
+      return { success: false, error: profileErrorCode(err) }
+    }
+  }
+
   async function loadBlockedUsers() {
     const uid = auth.user?.id
     if (!uid) {
@@ -357,6 +484,11 @@ export const useProfileStore = defineStore('profile', () => {
     syncProfileMetadata,
     updateSocialSettings,
     searchProfiles,
+    getPublicProfile,
+    addProfilePhoto,
+    deleteProfilePhoto,
+    saveProfileReference,
+    deleteProfileReference,
     loadBlockedUsers,
     blockUser,
     unblockUser,
