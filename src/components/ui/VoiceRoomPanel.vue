@@ -219,7 +219,7 @@
                     type="button"
                     class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-bold text-primary ring-2 ring-border transition-transform hover:scale-105"
                     title="Profili görüntüle"
-                    @click="openPublicProfile(voiceRooms.selectedParticipant.user_id)"
+                    @click="visitParticipantProfile(voiceRooms.selectedParticipant.user_id)"
                   >
                     <img
                       v-if="voiceRooms.selectedParticipant.avatarUrl"
@@ -231,9 +231,13 @@
                   </button>
                   <div class="min-w-0">
                     <div class="flex flex-wrap items-center gap-1.5">
-                      <span class="text-xs sm:text-sm font-bold text-foreground">
+                      <button
+                        type="button"
+                        class="text-left text-xs font-bold text-foreground transition-colors hover:text-primary sm:text-sm"
+                        @click="visitParticipantProfile(voiceRooms.selectedParticipant.user_id)"
+                      >
                         {{ voiceRooms.selectedParticipant.name }}
-                      </span>
+                      </button>
                       <span class="rounded-full bg-primary/10 px-2 py-0.2 text-[10px] font-semibold text-primary">
                         {{ roleDisplayLabel(voiceRooms.selectedParticipant.role) }}
                       </span>
@@ -246,6 +250,15 @@
 
                 <!-- Role-Authorized Actions -->
                 <div class="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-action-view-profile
+                    class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/80 bg-card px-3 text-xs font-medium text-foreground hover:bg-muted"
+                    @click="visitParticipantProfile(voiceRooms.selectedParticipant.user_id)"
+                  >
+                    <UserRound class="h-3.5 w-3.5 text-muted-foreground" />
+                    <span>Profile git</span>
+                  </button>
                   <!-- Invite Listener to Speak (Host or Moderator) -->
                   <button
                     v-if="voiceRooms.selectedParticipant.role === 'listener' && voiceRooms.canManageRoomSpeakers && voiceRooms.activeRoom.mode === 'speaker'"
@@ -820,6 +833,7 @@ import {
   Rocket,
   ShieldCheck,
   Triangle,
+  UserRound,
   Volume2,
   VolumeX,
   X,
@@ -833,6 +847,12 @@ import { openPublicProfile } from '@/lib/publicProfile'
 
 const voiceRooms = useVoiceRoomsStore()
 const ui = useUIStore()
+
+function visitParticipantProfile(userId: string) {
+  if (!userId) return
+  voiceRooms.minimizeRoom()
+  openPublicProfile(userId)
+}
 
 const requestsExpanded = ref(false)
 const volumePopoverOpen = ref(false)

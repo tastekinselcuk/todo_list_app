@@ -3,7 +3,7 @@ import { computed,ref } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkspacesStore } from '@/stores/workspaces'
 import { supabase } from '@/lib/supabase'
-import { activityLibraryError,collectionItems,generalCollection,type ActivityCollection,type ActivityMembership } from '../lib/collections'
+import { activityLibraryError,collectionItems,generalCollection,type ActivityCollection,type ActivityCustomCategory,type ActivityMembership } from '../lib/collections'
 import type { ActivitySource,ActivityType,SearchResult } from '../lib/providers'
 export type ActivityStatus='want'|'done'
 export interface ActivityItem {
@@ -14,12 +14,12 @@ export interface ActivityItem {
 export const useActivityListsStore=defineStore('activityLists',()=>{
  const auth=useAuthStore(),workspaces=useWorkspacesStore(),client=useWorkspaceClient()
  const owner=auth.user?.id,wid=workspaces.activeId,scope=workspaces.sessionKey,current=()=>owner===auth.user?.id&&scope===workspaces.sessionKey
- const items=ref<ActivityItem[]>([]),collections=ref<ActivityCollection[]>([]),memberships=ref<ActivityMembership[]>([]),isLoading=ref(false),saving=ref(0),error=ref<string|null>(null),setupRequired=ref(false)
+ const items=ref<ActivityItem[]>([]),collections=ref<ActivityCollection[]>([]),categories=ref<ActivityCustomCategory[]>([]),memberships=ref<ActivityMembership[]>([]),isLoading=ref(false),saving=ref(0),error=ref<string|null>(null),setupRequired=ref(false)
  const pending=ref<string[]>([]),flights=new Map<string,Promise<any>>()
  const busy=computed(()=>saving.value>0)
  const availableItems=computed(()=>{const active=new Set(collections.value.filter(c=>!c.archived_at).map(c=>c.id)),assigned=new Map<string,string[]>();for(const m of memberships.value)assigned.set(m.item_id,[...(assigned.get(m.item_id)||[]),m.group_id]);return items.value.filter(i=>!assigned.has(i.id)||assigned.get(i.id)!.some(id=>active.has(id)))})
  const wantCount=computed(()=>availableItems.value.filter(i=>i.status==='want').length),doneCount=computed(()=>availableItems.value.filter(i=>i.status==='done').length)
- const itemsByType=computed(()=>{const result:Record<ActivityType,ActivityItem[]>={movie:[],series:[],place:[],book:[]};for(const item of availableItems.value)result[item.type]?.push(item);return result})
+ const itemsByType=computed(()=>{const result:Record<ActivityType,ActivityItem[]>={movie:[],series:[],place:[],book:[],custom:[]};for(const item of availableItems.value)result[item.type]?.push(item);return result})
  const inCollection=(id:string)=>collectionItems(items.value,memberships.value,id)
  let loading:Promise<boolean>|undefined
  async function load(){
@@ -27,16 +27,17 @@ export const useActivityListsStore=defineStore('activityLists',()=>{
   isLoading.value=true
   try{
    const {data,error:failure}=await supabase.rpc('activity_library_load',{wid});if(failure)throw failure;if(!current())return false
-   items.value=data.items||[];collections.value=data.collections||[];memberships.value=data.memberships||[];error.value=null;setupRequired.value=false;return true
+   items.value=data.items||[];collections.value=data.collections||[];categories.value=data.categories||[];memberships.value=data.memberships||[];error.value=null;setupRequired.value=false;return true
   }catch(failure){
    if(!current())return false;error.value=activityLibraryError(failure);setupRequired.value=error.value==='setup'
-   if(setupRequired.value){const response=await client.from('activity_items').select('*').eq('user_id',owner).order('created_at',{ascending:false});if(current()&&!response.error){items.value=response.data||[];collections.value=[];memberships.value=[]}}
+   if(setupRequired.value){const response=await client.from('activity_items').select('*').eq('user_id',owner).order('created_at',{ascending:false});if(current()&&!response.error){items.value=response.data||[];collections.value=[];categories.value=[];memberships.value=[]}}
    return false
   }finally{isLoading.value=false}
  }
  function loadItems(_targetId?:string){if(busy.value)return Promise.resolve(false);if(!loading)loading=load().finally(()=>{loading=undefined});return loading}
  function putItem(row:ActivityItem){const i=items.value.findIndex(item=>item.id===row.id);if(i<0)items.value.unshift(row);else if(items.value[i]!.version<=row.version)items.value[i]=row}
  function putCollection(row:ActivityCollection){const i=collections.value.findIndex(c=>c.id===row.id);if(i<0)collections.value.push(row);else if(collections.value[i]!.version<=row.version)collections.value[i]=row}
+ function putCategory(row:ActivityCustomCategory){const i=categories.value.findIndex(c=>c.id===row.id);if(i<0)categories.value.push(row);else categories.value[i]=row}
  async function write(operation:string,rid:string,payload:Record<string,unknown>,version?:number){
   if(loading)await loading
   if(!current())throw Error('ACTIVITY_ACCESS_DENIED')
@@ -45,7 +46,12 @@ export const useActivityListsStore=defineStore('activityLists',()=>{
    const {data,error:failure}=await supabase.rpc('activity_library_mutate',{wid,operation,rid,payload,expected_version:version??null})
    if(failure)throw failure;if(!current())throw Error('ACTIVITY_ACCESS_DENIED')
    if(data.item){putItem(data.item);memberships.value=[...memberships.value.filter(m=>m.item_id!==data.item.id),...(data.group_ids||[]).map((group_id:string)=>({group_id,item_id:data.item.id}))]}
-   if(data.collection)putCollection(data.collection);error.value=null;return data
+   if(data.collection)putCollection(data.collection)
+   if(Array.isArray(data.memberships)){const copied=data.memberships as ActivityMembership[];for(const m of copied)if(!memberships.value.some(x=>x.group_id===m.group_id&&x.item_id===m.item_id))memberships.value.push(m)}
+   if(data.deleted_collection_id){const delId=String(data.deleted_collection_id);collections.value=collections.value.filter(c=>c.id!==delId);memberships.value=memberships.value.filter(m=>m.group_id!==delId)}
+   if(data.category)putCategory(data.category)
+   if(data.deleted_category_id){const delCat=String(data.deleted_category_id);categories.value=categories.value.filter(c=>c.id!==delCat)}
+   error.value=null;return data
   }catch(failure){if(current())error.value=activityLibraryError(failure);throw failure}
   finally{saving.value--;pending.value=pending.value.filter(id=>id!==rid)}
  }
@@ -85,5 +91,5 @@ export const useActivityListsStore=defineStore('activityLists',()=>{
   }catch(failure){if(current()){error.value=activityLibraryError(failure);if(error.value==='conflict')void loadItems()}return false}
  }
  client.listen({activity_items:loadItems},()=>isLoading.value||busy.value)
- return {items,collections,memberships,isLoading,busy,pending,error,setupRequired,wantCount,doneCount,itemsByType,inCollection,loadItems,mutate,addFromSearch,toggleStatus,updateItemNotes,deleteItem}
+ return {items,collections,categories,memberships,isLoading,busy,pending,error,setupRequired,wantCount,doneCount,itemsByType,inCollection,loadItems,mutate,addFromSearch,toggleStatus,updateItemNotes,deleteItem}
 })

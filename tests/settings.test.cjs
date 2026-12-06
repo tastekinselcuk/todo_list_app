@@ -126,7 +126,7 @@ test('workspace and account requests activate the matching settings tab', async 
 
     props.focusAccount++
     await vue.nextTick()
-    assert.equal(f.state.activeTab.value, 'profile')
+    assert.equal(f.state.activeTab.value, 'appearance')
     assert.equal(f.calls.length, 0)
   } finally {
     f.close()

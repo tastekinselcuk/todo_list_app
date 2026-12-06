@@ -23,7 +23,7 @@
               <p class="truncate text-[11px] text-muted-foreground">{{ auth.user?.email }}</p>
             </div>
           </div>
-          <button type="button" class="account-secondary" @click="openMyPublicProfile">Profili görüntüle</button>
+          <button v-if="!embeddedInProfile" type="button" class="account-secondary" @click="openMyPublicProfile">Profili görüntüle</button>
         </header>
 
         <!-- Profile Photo & Avatar Tone Row -->
@@ -296,7 +296,7 @@ import { accountInitials, accountName, avatarClasses, avatarTones, isValidAvatar
 import { removeOwnedProfileAvatar, removeUploadedProfileAvatar, uploadProfileAvatar, uploadProfileGalleryPhoto } from '@/lib/profileAvatars'
 import { openPublicProfile } from '@/lib/publicProfile'
 import ProfilePhotoPositionDialog from './ui/ProfilePhotoPositionDialog.vue'
-const props = withDefaults(defineProps<{ focusRequest?: number; section?: 'profile' | 'security' | 'all' }>(), { focusRequest: 0, section: 'all' })
+const props = withDefaults(defineProps<{ focusRequest?: number; section?: 'profile' | 'security' | 'all'; embeddedInProfile?: boolean }>(), { focusRequest: 0, section: 'all', embeddedInProfile: false })
 const emit = defineEmits<{ logout: [scope: 'local' | 'global'] }>()
 const auth = useAuthStore(), profileStore = useProfileStore(), ui = useUIStore(), { t, locale } = useI18n()
 const sectionRef = ref<HTMLElement>(), nameInput = ref<HTMLInputElement>()

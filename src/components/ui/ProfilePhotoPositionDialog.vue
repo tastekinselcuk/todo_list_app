@@ -13,8 +13,8 @@
         <section class="w-full max-w-lg overflow-hidden rounded-[24px] border border-border/65 bg-card text-foreground shadow-2xl">
           <header class="flex items-start justify-between gap-4 border-b border-border/40 px-5 py-4">
             <div>
-              <h2 id="gallery-position-title" class="text-sm font-bold">Fotoğraf görünümünü ayarla</h2>
-              <p class="mt-0.5 text-[11px] text-muted-foreground">Fotoğrafı sürükleyerek profil kartında görünecek alanı seç.</p>
+              <h2 id="gallery-position-title" class="text-sm font-bold">{{ title || 'Fotoğraf görünümünü ayarla' }}</h2>
+              <p class="mt-0.5 text-[11px] text-muted-foreground">{{ subtitle || 'Fotoğrafı sürükleyerek profil kartında görünecek alanı seç.' }}</p>
             </div>
             <button type="button" class="rounded-full p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Kapat" @click="emit('cancel')">
               <X class="h-4 w-4" />
@@ -24,8 +24,8 @@
           <div class="space-y-4 p-5">
             <div
               ref="stage"
-              class="relative aspect-[4/3] touch-none select-none overflow-hidden rounded-2xl bg-muted shadow-inner"
-              :class="dragging ? 'cursor-grabbing' : 'cursor-grab'"
+              class="relative touch-none select-none overflow-hidden rounded-2xl bg-muted shadow-inner"
+              :class="[aspectClass, dragging ? 'cursor-grabbing' : 'cursor-grab']"
               @pointerdown="startDrag"
               @pointermove="moveDrag"
               @pointerup="endDrag"
@@ -76,7 +76,14 @@ import { ref, watch } from 'vue'
 import { X } from 'lucide-vue-next'
 import type { ProfilePhoto } from '@/stores/profile'
 
-const props = defineProps<{ open: boolean; photo: ProfilePhoto | null; saving?: boolean }>()
+const props = withDefaults(defineProps<{
+  open: boolean
+  photo: Pick<ProfilePhoto, 'id' | 'url' | 'caption' | 'focal_x' | 'focal_y'> | null
+  saving?: boolean
+  aspectClass?: string
+  title?: string
+  subtitle?: string
+}>(), { aspectClass: 'aspect-[4/3]' })
 const emit = defineEmits<{ save: [focalX: number, focalY: number]; cancel: [] }>()
 const stage = ref<HTMLElement | null>(null)
 const focalX = ref(50)

@@ -32,3 +32,7 @@ verify_jwt = false
 [functions.voice-room-webhook]
 # LiveKit signs the raw request body; the handler verifies that signature itself.
 verify_jwt = false
+
+[functions.place-search]
+# The handler verifies the Supabase JWT and MFA assurance before calling Google Places.
+verify_jwt = false

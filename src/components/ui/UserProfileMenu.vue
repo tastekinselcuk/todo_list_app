@@ -28,7 +28,8 @@
             <p class="mt-0.5 truncate text-xs text-muted-foreground">{{ auth.user?.email }}</p>
           </div>
         </div>
-        <button ref="editButton" type="button" role="menuitem" class="profile-item mt-1" @click="select('edit')"><UserRound class="h-4 w-4 text-muted-foreground" />{{ t('account.editProfile') }}<ArrowUpRight class="ml-auto h-3.5 w-3.5 text-muted-foreground/60" /></button>
+        <button ref="profileButton" type="button" role="menuitem" class="profile-item mt-1" @click="select('profile')"><UserRound class="h-4 w-4 text-muted-foreground" />{{ t('account.viewProfile') }}<ArrowUpRight class="ml-auto h-3.5 w-3.5 text-muted-foreground/60" /></button>
+        <button ref="settingsButton" type="button" role="menuitem" class="profile-item" @click="select('settings')"><SlidersHorizontal class="h-4 w-4 text-muted-foreground" />{{ t('app.settings') }}</button>
         <button ref="logoutButton" type="button" role="menuitem" class="profile-item text-muted-foreground hover:!bg-destructive/5 hover:!text-destructive" @click="select('logout')"><LogOut class="h-4 w-4" />{{ t('app.signOut') }}</button>
       </div>
     </Transition>
@@ -38,7 +39,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowUpRight, ChevronDown, LogOut, UserRound } from 'lucide-vue-next'
+import { ArrowUpRight, ChevronDown, LogOut, SlidersHorizontal, UserRound } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { workspaceHeaderHeight } from '@/lib/navigationScroll'
 import { useAuthStore } from '@/stores/auth'
@@ -46,13 +47,16 @@ import { useProfileStore } from '@/stores/profile'
 import NotificationCenter from '@/components/ui/NotificationCenter.vue'
 import { accountInitials, accountName, openProfilePhotoPreview, validAvatarUrl } from '@/lib/accountProfile'
 const props = defineProps<{ visible: boolean; docked: boolean; activeView: string; attached?: boolean; headerOffset?: number; embedded?:boolean }>()
-const emit = defineEmits<{ edit: []; logout: []; reveal: [] }>()
+const emit = defineEmits<{ profile: []; settings: []; edit: []; logout: []; reveal: [] }>()
 const auth = useAuthStore(), profileStore = useProfileStore(), { t } = useI18n()
 const root = ref<HTMLElement>(), trigger = ref<HTMLButtonElement>()
-const editButton = ref<HTMLButtonElement>(), logoutButton = ref<HTMLButtonElement>()
+const profileButton = ref<HTMLButtonElement>(), settingsButton = ref<HTMLButtonElement>(), logoutButton = ref<HTMLButtonElement>()
 const open = ref(false)
 const name = computed(() => accountName(auth.user)), initials = computed(() => accountInitials(name.value))
-const avatarUrl = computed(() => validAvatarUrl(profileStore.profile?.avatar_url || auth.user?.avatarUrl))
+const avatarUrl = computed(() => validAvatarUrl(profileStore.profile?.avatar_url || auth.user?.avatarUrl || profileStore.cachedAvatarFor?.(auth.user?.id)))
+watch(() => auth.user?.id, (uid) => {
+  if (uid && !profileStore.loaded) void profileStore.load?.()
+}, { immediate: true })
 function previewAvatar() {
   if (!avatarUrl.value) return
   close()
@@ -67,14 +71,24 @@ async function show(last = false) {
   open.value = true
   emit('reveal')
   await nextTick()
-  if (open.value) (last ? logoutButton.value : editButton.value)?.focus()
+  if (open.value) (last ? logoutButton.value : profileButton.value)?.focus()
 }
 function close(restore = false) { open.value = false; if (restore) trigger.value?.focus() }
-function select(action: 'edit' | 'logout') { close(true); if (action === 'edit') emit('edit'); else emit('logout') }
+function select(action: 'profile' | 'settings' | 'logout') {
+  close(true)
+  if (action === 'profile') {
+    emit('profile')
+    emit('edit')
+  } else if (action === 'settings') {
+    emit('settings')
+  } else {
+    emit('logout')
+  }
+}
 function outside(event: PointerEvent) { if (!root.value?.contains(event.target as Node)) close() }
 function focusOutside(event: FocusEvent) { if (!root.value?.contains(event.target as Node)) close() }
 function handleKey(event: KeyboardEvent) {
-  const items = [editButton.value, logoutButton.value].filter(Boolean) as HTMLButtonElement[]
+  const items = [profileButton.value, settingsButton.value, logoutButton.value].filter(Boolean) as HTMLButtonElement[]
   const index = items.indexOf(document.activeElement as HTMLButtonElement)
   if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
     event.preventDefault()

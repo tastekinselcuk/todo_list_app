@@ -14,6 +14,9 @@ export interface UserProfile {
   display_name: string
   avatar_tone: AvatarTone
   avatar_url: string
+  cover_url: string
+  cover_focal_x: number
+  cover_focal_y: number
   bio: string
   username_changed_at: string | null
   can_change_username_at: string | null
@@ -61,6 +64,9 @@ export interface PublicProfile {
   display_name: string
   avatar_tone: AvatarTone
   avatar_url: string
+  cover_url: string
+  cover_focal_x: number
+  cover_focal_y: number
   bio: string
   is_owner: boolean
   photos: ProfilePhoto[]
@@ -82,6 +88,29 @@ export interface UsernameAvailabilityResult {
   reason: 'INVALID_FORMAT' | 'RESERVED' | 'TAKEN' | 'RECENTLY_RESERVED' | 'UNCHANGED' | 'RATE_LIMITED' | 'PROFILE_SETUP_REQUIRED' | 'PROFILE_SAVE_FAILED' | null
 }
 
+function avatarCacheKey(userId: string) {
+  return `pomodolist:avatar:${userId}`
+}
+
+function writeCachedAvatar(userId: string, url: string) {
+  try {
+    if (typeof localStorage === 'undefined' || !userId) return
+    if (url) localStorage.setItem(avatarCacheKey(userId), url)
+    else localStorage.removeItem(avatarCacheKey(userId))
+  } catch {
+    // Ignore storage quota / privacy mode errors.
+  }
+}
+
+export function readCachedAvatar(userId?: string | null): string {
+  try {
+    if (typeof localStorage === 'undefined' || !userId) return ''
+    return validAvatarUrl(localStorage.getItem(avatarCacheKey(userId)))
+  } catch {
+    return ''
+  }
+}
+
 function normalizeProfile(raw: Record<string, unknown> | null | undefined): UserProfile | null {
   if (!raw || typeof raw.id !== 'string') return null
   const discoverability = (['everyone', 'exact_only', 'nobody'].includes(String(raw.discoverability))
@@ -96,6 +125,9 @@ function normalizeProfile(raw: Record<string, unknown> | null | undefined): User
     display_name: typeof raw.display_name === 'string' ? raw.display_name : '',
     avatar_tone: validAvatarTone(raw.avatar_tone),
     avatar_url: validAvatarUrl(raw.avatar_url),
+    cover_url: validAvatarUrl(raw.cover_url),
+    cover_focal_x: Number.isFinite(Number(raw.cover_focal_x)) ? Math.max(0, Math.min(100, Number(raw.cover_focal_x))) : 50,
+    cover_focal_y: Number.isFinite(Number(raw.cover_focal_y)) ? Math.max(0, Math.min(100, Number(raw.cover_focal_y))) : 50,
     bio: typeof raw.bio === 'string' ? raw.bio : '',
     username_changed_at: typeof raw.username_changed_at === 'string' ? raw.username_changed_at : null,
     can_change_username_at: typeof raw.can_change_username_at === 'string' ? raw.can_change_username_at : null,
@@ -116,6 +148,9 @@ function normalizePublicProfile(raw: Record<string, unknown> | null | undefined)
     display_name: typeof raw.display_name === 'string' ? raw.display_name : '',
     avatar_tone: validAvatarTone(raw.avatar_tone),
     avatar_url: validAvatarUrl(raw.avatar_url),
+    cover_url: validAvatarUrl(raw.cover_url),
+    cover_focal_x: Number.isFinite(Number(raw.cover_focal_x)) ? Math.max(0, Math.min(100, Number(raw.cover_focal_x))) : 50,
+    cover_focal_y: Number.isFinite(Number(raw.cover_focal_y)) ? Math.max(0, Math.min(100, Number(raw.cover_focal_y))) : 50,
     bio: typeof raw.bio === 'string' ? raw.bio : '',
     is_owner: raw.is_owner === true,
     photos: photos
@@ -202,7 +237,9 @@ export const useProfileStore = defineStore('profile', () => {
     try {
       const data = await callRpc<Record<string, unknown>>('get_my_profile')
       if (reqGen !== generation || auth.user?.id !== uid) return null
-      profile.value = normalizeProfile(data)
+      const normalized = normalizeProfile(data)
+      if (normalized) writeCachedAvatar(uid, normalized.avatar_url)
+      profile.value = normalized
       unavailable.value = false
       loaded.value = true
       return profile.value
@@ -260,7 +297,9 @@ export const useProfileStore = defineStore('profile', () => {
         new_username: local.normalized,
       })
       if (reqGen !== generation || auth.user?.id !== uid) return { success: false, code: 'SESSION_CHANGED' }
-      profile.value = normalizeProfile(data)
+      const normalized = normalizeProfile(data)
+      if (normalized) writeCachedAvatar(uid, normalized.avatar_url)
+      profile.value = normalized
       unavailable.value = false
       loaded.value = true
       return { success: true, code: '' }
@@ -276,7 +315,13 @@ export const useProfileStore = defineStore('profile', () => {
     }
   }
 
-  async function syncProfileMetadata(displayName: string, avatarTone: AvatarTone, bio?: string, avatarUrl?: string) {
+  async function syncProfileMetadata(
+    displayName: string,
+    avatarTone: AvatarTone,
+    bio?: string,
+    avatarUrl?: string,
+    cover?: { url?: string; focalX?: number; focalY?: number },
+  ) {
     const uid = auth.user?.id
     if (!uid) return { success: false, code: 'PROFILE_ACCESS_DENIED' }
     if (unavailable.value) {
@@ -286,15 +331,23 @@ export const useProfileStore = defineStore('profile', () => {
     if (avatarUrl !== undefined && !isValidAvatarUrl(avatarUrl)) {
       return { success: false, code: 'INVALID_AVATAR_URL' }
     }
+    if (cover?.url !== undefined && !isValidAvatarUrl(cover.url)) {
+      return { success: false, code: 'INVALID_AVATAR_URL' }
+    }
     try {
       const data = await callRpc<Record<string, unknown>>('update_my_profile', {
         p_display_name: displayName.trim(),
         p_avatar_tone: validAvatarTone(avatarTone),
         p_bio: bio ?? null,
         ...(avatarUrl !== undefined ? { p_avatar_url: validAvatarUrl(avatarUrl) } : {}),
+        ...(cover?.url !== undefined ? { p_cover_url: validAvatarUrl(cover.url) } : {}),
+        ...(cover?.focalX !== undefined ? { p_cover_focal_x: Math.max(0, Math.min(100, Math.round(cover.focalX))) } : {}),
+        ...(cover?.focalY !== undefined ? { p_cover_focal_y: Math.max(0, Math.min(100, Math.round(cover.focalY))) } : {}),
       })
       if (auth.user?.id === uid) {
-        profile.value = normalizeProfile(data)
+        const normalized = normalizeProfile(data)
+        if (normalized) writeCachedAvatar(uid, normalized.avatar_url)
+        profile.value = normalized
         loaded.value = true
       }
       return { success: true, code: '' }
@@ -485,6 +538,10 @@ export const useProfileStore = defineStore('profile', () => {
     { flush: 'sync' },
   )
 
+  function cachedAvatarFor(userId?: string | null) {
+    return readCachedAvatar(userId || auth.user?.id)
+  }
+
   return {
     profile,
     blockedUsers,
@@ -495,6 +552,7 @@ export const useProfileStore = defineStore('profile', () => {
     error,
     hasUsername,
     isUsernameInCooldown,
+    cachedAvatarFor,
     load,
     reset,
     checkUsername,

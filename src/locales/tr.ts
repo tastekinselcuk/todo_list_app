@@ -9,9 +9,34 @@ export default {
     collections:'Koleksiyonlar',newCollection:'Yeni koleksiyon',editCollection:'Koleksiyonu düzenle',collectionName:'Koleksiyon adı',collectionPlaceholder:'Koleksiyon oluştur… Örn. Favorilerim, Bilim kitapları',create:'Oluştur',color:'Koleksiyon rengi',general:'Genel',
     openCollection:'{name} koleksiyonunu aç',back:'Koleksiyonlara dön',itemCount:'{count} öğe',completedCount:'{count} tamamlandı',emptyCollection:'Henüz içerik yok',startHint:'Kitapları, filmleri, dizileri ve yerleri kendi koleksiyonlarında bir araya getir.',emptyHint:'Bu koleksiyon henüz boş. Yukarıdan arayabilir veya doğrudan adıyla ekleyebilirsin.',noMatches:'Bu filtrelere uygun içerik yok.',
     archivedCollections:'Arşivlenen koleksiyonlar',showArchived:'Arşivi göster',showActive:'Koleksiyonları göster',archived:'Arşivde',archive:'Arşivle',restore:'Geri al',undo:'Geri al',noArchives:'Arşivlenen koleksiyon bulunmuyor.',archiveHint:'Koleksiyonu arşivlediğinde içerikleri korunur. Dilediğin zaman arşivden geri alabilirsin.',collectionArchived:'Bu koleksiyon arşivlenmiş.',collectionArchivedToast:'Koleksiyon arşivlendi.',
+    duplicate:'Kopyala',collectionDuplicated:'Koleksiyon kopyalandı.',
+    deleteCollectionTitle:'Koleksiyonu sil',deleteCollectionConfirm:'“{name}” koleksiyonu kalıcı olarak silinecek. İçindeki öğeler silinmez; Genel veya diğer koleksiyonlarında korunur.',collectionDeleted:'Koleksiyon silindi.',
+    previewImage:'{title} görselini büyüt',
+    openExternalLink:'Bağlantıyı aç',openExternalLinkItem:'{title}: bağlantıyı aç',
+    uploadCoverPhoto:'Görsel yükle',uploadingPhoto:'Yükleniyor…',removeCoverPhoto:'Görseli kaldır',
+    customSubtitle:'Alt başlık / kısa not',customSubtitlePlaceholder:'Kısa not veya açıklama… (isteğe bağlı)',
+    customLinkUrl:'Bağlantı URL’si',customLinkPlaceholder:'https://... (isteğe bağlı bağlantı)',invalidLinkUrl:'Geçerli bir https:// bağlantısı gir.',
+    customTitlePlaceholder:'İçerik başlığı yaz…',
+    categoriesLabel:'Kategoriler',newCategory:'Yeni kategori',categoryNamePlaceholder:'Kategori adı… Örn. Oyunlar, Kafeler, İstek Listesi',
+    wantStatusLabel:'Bekliyor etiketi',doneStatusLabel:'Tamamlandı etiketi',categoryWantPlaceholder:'Bekliyor',categoryDonePlaceholder:'Tamamlandı',
+    categoryCreated:'Kategori oluşturuldu.',categoryDeleted:'Kategori silindi.',
+    deleteCategoryTitle:'Kategoriyi sil',deleteCategoryConfirm:'“{name}” özel kategorisi kaldırılacak. Bu kategorideki mevcut kartların korunur.',
     organize:'Koleksiyonları seç',organizeItem:'{title}: koleksiyonları seç',organizeHint:'Aynı içeriği birden fazla koleksiyonda tutabilirsin. Hiçbiri seçili değilse Genel içinde görünür.',noCollectionsHint:'Önce koleksiyonlar ekranından bir koleksiyon oluştur.',saved:'Değişiklikler kaydedildi.',added:'Koleksiyona eklendi.',alreadyInCollection:'Bu içerik zaten koleksiyonda.',deleteItem:'{title}: çöp kutusuna taşı',
     type:'İçerik türü',allTypes:'Tüm türler',filterType:'Türe göre filtrele',filterStatus:'Duruma göre filtrele',add:'Ekle',addByName:'Bu adla doğrudan ekle',catalogUnavailable:'Film ve dizi araması şu anda kullanılamıyor. Adını yazarak Ekle ile kaydedebilirsin.',loading:'Yükleniyor…',retry:'Yeniden dene',toggleStatus:'{title}: {status}, değiştirmek için tıkla',
-    states:{book:{want:'Okunmadı',done:'Okundu'},movie:{want:'İzlenmedi',done:'İzlendi'},series:{want:'İzlenmedi',done:'İzlendi'},place:{want:'Gidilmedi',done:'Gidildi'}},
+    states:{book:{want:'Okunmadı',done:'Okundu'},movie:{want:'İzlenmedi',done:'İzlendi'},series:{want:'İzlenmedi',done:'İzlendi'},place:{want:'Gidilmedi',done:'Gidildi'},custom:{want:'Bekliyor',done:'Tamamlandı'}},
+    openInMaps:'Haritalar’da aç',
+    openInMapsItem:'{title}: Haritalar’da aç',
+    manualMapUrlPlaceholder:'Google Maps bağlantısı yapıştır (https://...)',
+    addManualPlace:'Konum Ekle',
+    manualPlaceHint:'Aradığın yer çıkmadıysa Google Maps bağlantısını yapıştırarak doğrudan ekleyebilirsin.',
+    photoAttribution:'Fotoğraf: {name} · Google',
+    invalidMapUrl:'Geçerli bir https:// harita bağlantısı gir.',
+    coverImageUrl:'Kapak fotoğrafı URL’si',
+    coverImagePlaceholder:'https://... (isteğe bağlı resim bağlantısı)',
+    findPlacePhoto:'Profil fotoğrafını bul',
+    fetchingPhoto:'Aranıyor…',
+    photoNotFound:'Bu yer için profil fotoğrafı bulunamadı.',
+    invalidImageUrl:'Geçerli bir https:// görsel bağlantısı gir.',
     errors:{setup:'Koleksiyonları kullanmak için Listelerim veritabanı güncellemesi gerekiyor. Mevcut içeriklerin Genel içinde korunuyor.',conflict:'Bu kayıt başka bir yerde değişti. Güncelleyip tekrar dene.',permission:'Bu işlem için düzenleme yetkin bulunmuyor.',archived:'Seçilen koleksiyon arşivlenmiş veya erişilebilir değil.',inTrash:'Bu içerik çöp kutusunda. Önce çöp kutusundan geri al.',duplicate:'Bu isimde bir koleksiyon zaten var. Başka bir isim kullan.',failed:'İşlem tamamlanamadı. Bağlantını kontrol edip tekrar dene.'}
   },
   study:{
@@ -393,7 +418,7 @@ export default {
     weekly: 'Bu hafta', viewReport: 'Analizi aç', weeklySummary: '{focus} odak · {count} not tamamlandı',
   },
   account: {
-    title: 'Hesabım', scope: 'Tüm çalışma alanlarında geçerli', menuLabel: 'Kullanıcı menüsü', editProfile: 'Profili düzenle',
+    title: 'Hesabım', scope: 'Tüm çalışma alanlarında geçerli', menuLabel: 'Kullanıcı menüsü', editProfile: 'Profili düzenle', viewProfile: 'Profilim',
     displayName: 'Görünen ad', namePlaceholder: 'Adın', profileHint: 'Profilinde ve kullanıcı menüsünde görünür.', profileSaved: 'Profilin kaydedildi.',
     avatarPhoto: 'Profil fotoğrafı', uploadPhoto: 'Fotoğraf Yükle', removePhoto: 'Fotoğrafı Kaldır', photoUrlPlaceholder: 'veya fotoğraf bağlantısı (https://...)', photoHint: 'PNG, JPG veya WebP (maks. 5 MB). Otomatik kare kırpılır.',
     avatarColor: 'Profil rengi', tones: { slate: 'Nötr', indigo: 'İndigo', emerald: 'Yeşil', amber: 'Kehribar', rose: 'Gül' },
@@ -799,15 +824,21 @@ export default {
   settingsNav: {
     searchPlaceholder: 'Ayarlarda ara...',
     searchEmpty: 'Eşleşen ayar bölümü bulunamadı.',
+    profileShortcutHint: 'Profil fotoğrafın, tanıtım yazın ve fotoğraf vitrinin kendi sayfasında yönetilir.',
     groups: {
-      account: 'Hesabım',
+      account: 'Hesap ve Görünüm',
       workspace: 'Çalışma Alanı',
     },
     tabs: {
+      appearance: {
+        label: 'Görünüm ve Dil',
+        description: 'Uygulama dili, açık veya koyu tema ve renk paletini özelleştir.',
+        keywords: 'dil görünüm tema koyu açık renk paleti tercihler',
+      },
       profile: {
-        label: 'Profil ve Tercihler',
-        description: 'Görünen ad, kullanıcı adı, dil, tema ve renk paleti.',
-        keywords: 'profil ad kullanıcı adı handle dil görünüm tema koyu açık renk paleti',
+        label: 'Görünüm ve Dil',
+        description: 'Uygulama dili, açık veya koyu tema ve renk paletini özelleştir.',
+        keywords: 'dil görünüm tema koyu açık renk paleti',
       },
       security: {
         label: 'Güvenlik ve Oturum',
@@ -1509,13 +1540,15 @@ periodicTasks: {
       movie: 'Film',
       series: 'Dizi',
       place: 'Yer',
-      book: 'Kitap'
+      book: 'Kitap',
+      custom: 'Özel'
     },
     searchPlaceholders: {
       movie: 'Film adı ara…',
       series: 'Dizi adı ara…',
-      place: 'Şehir, mekan veya yer ara…',
-      book: 'Kitap veya yazar ara…'
+      place: 'İşletme, yer adı ara veya Google Maps bağlantısı yapıştır…',
+      book: 'Kitap veya yazar ara…',
+      custom: 'Özel içerik başlığı yaz…'
     },
     filters: {
       all: 'Hepsi',

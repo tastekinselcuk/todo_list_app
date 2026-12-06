@@ -1,9 +1,12 @@
 import type { ActivityItem } from '../stores/activityLists'
 import type { ActivityType } from './providers'
 export interface ActivityCollection { id:string; collection_id:string; name:string; color:string; version:number; created_at:string; archived_at:string|null }
+export interface ActivityCustomCategory { id:string; collection_id:string; name:string; color:string; want_label:string; done_label:string; created_at:string }
 export interface ActivityMembership { group_id:string; item_id:string }
 export const generalCollection='general'
 export const activityTypes:ActivityType[]=['movie','series','book','place']
+export function customCategoryKey(id:string){return `custom:${id}`}
+export function parseCustomCategoryKey(value:string){return value.startsWith('custom:')?value.slice(7):null}
 export const collectionColors=['#64748B','#8265A7','#4E8467','#AB8252','#4C809F','#AE657B'].map(color=>({value:color,color,label:color}))
 export function collectionItems(items:ActivityItem[],memberships:ActivityMembership[],id:string){
  const assigned=new Set(memberships.filter(m=>id===generalCollection||m.group_id===id).map(m=>m.item_id))

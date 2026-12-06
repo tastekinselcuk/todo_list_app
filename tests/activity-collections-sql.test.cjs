@@ -67,3 +67,104 @@ test('shared viewers can browse collections but cannot mutate or link foreign ca
   await as(owner,'anon');await assert.rejects(load(),/permission denied/)
  }finally{await db.close()}
 })
+test('google places migration allows google_places source and place-search/place-photo edge budgets',async()=>{
+ const f=await fixture(),{db,mutate}=f
+ try{
+  const budgets=fs.readFileSync('supabase/migrations/202610230001_api_budgets.sql','utf8')
+  await f.as(f.owner,'postgres')
+  await db.exec(budgets.slice(0,budgets.indexOf('-- Register as a PostgREST'))+'commit;')
+  await db.exec("create or replace function public.ai_apply_note_write_mode(existing_text text,incoming_text text,write_mode text default 'replace',section_heading text default null,target_format text default 'plain') returns text language sql immutable as $$ select coalesce(incoming_text,'') $$;")
+  await db.exec(fs.readFileSync('supabase/migrations/202612040001_google_places_activities.sql','utf8'))
+
+  await f.as(f.owner)
+  const place=(await mutate('item.add',uuid(30),{type:'place',title:'Moda Kahve',subtitle:'Kadıköy',external_source:'google_places',external_id:'ChIJ123456',meta:{googleMapsUri:'https://maps.google.com/?cid=123'}})).item
+  assert.equal(place.external_source,'google_places')
+  assert.equal(place.external_id,'ChIJ123456')
+
+  const ttPlace=(await mutate('item.add',uuid(31),{type:'place',title:'Tepe Lounge',subtitle:'Kadıköy, İstanbul',external_source:'tomtom',external_id:'tt-poi-31',meta:{lat:40.99,lon:29.03,website:'https://tepelounge.example.com'}})).item
+  assert.equal(ttPlace.external_source,'tomtom')
+  assert.equal(ttPlace.external_id,'tt-poi-31')
+
+  const updatedPlace=(await mutate('item.collections',ttPlace.id,{group_ids:[],image_url:'https://lh5.googleusercontent.com/p/photo-updated'},ttPlace.version)).item
+  assert.equal(updatedPlace.image_url,'https://lh5.googleusercontent.com/p/photo-updated')
+  await assert.rejects(mutate('item.collections',ttPlace.id,{group_ids:[],image_url:'http://insecure.example.com/a.jpg'},updatedPlace.version),/INVALID_ACTIVITY_INPUT/)
+
+  await f.rpc("select trash_change($1,'activities',$2,'move',$3) as result",[f.wid,updatedPlace.id,updatedPlace.version])
+  const readdedPlace=(await mutate('item.add',uuid(32),{type:'place',title:'Tepe Lounge',subtitle:'Kadıköy, İstanbul',external_source:'tomtom',external_id:'tt-poi-31',meta:{lat:40.99,lon:29.03}})).item
+  assert.notEqual(readdedPlace.id,updatedPlace.id)
+  assert.equal(readdedPlace.external_id,'tt-poi-31')
+  await f.rpc("select trash_change($1,'activities',$2,'restore',$3) as result",[f.wid,updatedPlace.id,updatedPlace.version+1])
+  assert.equal((await f.load()).items.filter(i=>i.title==='Tepe Lounge').length,2)
+
+  await f.as(f.owner,'service_role')
+  for(const op of ['place-search','place-photo']){
+   const {rows:[res]}=await db.query('select public.consume_edge_budget($1::uuid,$2::text) as ok',[f.owner,op])
+   assert.equal(res.ok,true)
+  }
+ }finally{await db.close()}
+})
+test('custom categories, collection duplication and collection deletion respect memberships and permissions',async()=>{
+ const f=await fixture(),{db,mutate,load,as,owner,guest,wid,gwid,rpc}=f
+ try{
+  const budgets=fs.readFileSync('supabase/migrations/202610230001_api_budgets.sql','utf8')
+  await as(owner,'postgres')
+  await db.exec(budgets.slice(0,budgets.indexOf('-- Register as a PostgREST'))+'commit;')
+  await db.exec("create or replace function public.ai_apply_note_write_mode(existing_text text,incoming_text text,write_mode text default 'replace',section_heading text default null,target_format text default 'plain') returns text language sql immutable as $$ select coalesce(incoming_text,'') $$;")
+  await db.exec(fs.readFileSync('supabase/migrations/202612040001_google_places_activities.sql','utf8'))
+  await db.exec(fs.readFileSync('supabase/migrations/202612050002_activity_custom_categories.sql','utf8'))
+
+  await as(owner)
+  const cat=(await mutate('category.create',uuid(40),{name:'Oyunlar',color:'#8265A7',want_label:'Oynanacak',done_label:'Bitti'})).category
+  assert.equal(cat.name,'Oyunlar')
+  assert.equal((await load()).categories.length,1)
+
+  const colA=(await mutate('collection.create',uuid(41),{name:'Wishlist',color:'#4C809F'})).collection
+  const customItem=(await mutate('item.add',uuid(42),{
+   group_id:colA.id,
+   type:'custom',
+   title:'Hades II',
+   subtitle:'Roguelike',
+   image_url:'https://cdn.example.com/hades2.jpg',
+   meta:{customCategoryId:cat.id,customCategoryName:cat.name,linkUrl:'https://supergiantgames.com'}
+  })).item
+  assert.equal(customItem.type,'custom')
+  assert.equal(customItem.meta.linkUrl,'https://supergiantgames.com')
+
+  await assert.rejects(mutate('item.add',uuid(43),{type:'custom',title:'Bad link',meta:{linkUrl:'javascript:alert(1)'}}),/INVALID_ACTIVITY_INPUT/)
+
+  const updatedCustom=(await mutate('item.collections',customItem.id,{group_ids:[colA.id],subtitle:'Action Roguelike',link_url:'https://store.steampowered.com/app/1145350'},customItem.version)).item
+  assert.equal(updatedCustom.subtitle,'Action Roguelike')
+  assert.equal(updatedCustom.meta.linkUrl,'https://store.steampowered.com/app/1145350')
+
+  const dupRes=await mutate('collection.duplicate',colA.id,{new_id:uuid(44)},colA.version)
+  assert.equal(dupRes.collection.name,'Wishlist (Kopya)')
+  assert.equal(dupRes.memberships.length,1)
+  assert.equal(dupRes.memberships[0].item_id,customItem.id)
+
+  const dupRetry=await mutate('collection.duplicate',colA.id,{new_id:uuid(44)},colA.version)
+  assert.equal(dupRetry.collection.id,uuid(44))
+
+  const dupSecond=await mutate('collection.duplicate',colA.id,{new_id:uuid(45)},colA.version)
+  assert.equal(dupSecond.collection.name,'Wishlist (Kopya) 2')
+
+  const invite=await rpc("select create_collection_invite($1,'activities','viewer') as result",[wid])
+  await as(guest);await rpc('select accept_collection_invite($1,$2) as result',[invite.token,gwid])
+  await assert.rejects(mutate('collection.duplicate',colA.id,{new_id:uuid(46)},colA.version,gwid),/ACTIVITY_ACCESS_DENIED/)
+  await assert.rejects(mutate('collection.delete',colA.id,{},colA.version,gwid),/ACTIVITY_ACCESS_DENIED/)
+  await assert.rejects(mutate('category.create',uuid(47),{name:'Guest'},null,gwid),/ACTIVITY_ACCESS_DENIED/)
+  await assert.rejects(mutate('category.delete',cat.id,{},null,gwid),/ACTIVITY_ACCESS_DENIED/)
+
+  await as(owner)
+  await mutate('collection.delete',dupSecond.collection.id,{},dupSecond.collection.version)
+  await mutate('collection.delete',dupRes.collection.id,{},dupRes.collection.version)
+  await mutate('collection.delete',colA.id,{},colA.version)
+  const afterDelete=await load()
+  assert.equal(afterDelete.collections.length,0)
+  assert.equal(afterDelete.memberships.length,0)
+  assert.equal(afterDelete.items.length,1)
+
+  await mutate('category.delete',cat.id,{})
+  assert.equal((await load()).categories.length,0)
+ }finally{await db.close()}
+})
+

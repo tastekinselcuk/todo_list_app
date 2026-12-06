@@ -6,7 +6,7 @@ import { chooseWorkspaceSectionModule, getWorkspaceSections, workspaceSectionFor
 import { useWorkspaceDraft } from '@/lib/workspaceScope'
 import WorkspacePicker from './WorkspacePicker.vue'
 
-const props = withDefaults(defineProps<{ modelValue: string; enabled?: string[]; workspaceName?: string; activePage?: 'workspace' | 'community' | 'chat' | 'analytics' | 'settings'; chatUnreadCount?: number }>(),{enabled:()=>[], activePage:'workspace', chatUnreadCount:0})
+const props = withDefaults(defineProps<{ modelValue: string; enabled?: string[]; workspaceName?: string; activePage?: 'workspace' | 'community' | 'chat' | 'analytics' | 'settings' | 'profile'; chatUnreadCount?: number }>(),{enabled:()=>[], activePage:'workspace', chatUnreadCount:0})
 const emit = defineEmits<{ 'update:modelValue': [id: string]; search: []; manage: []; trash: []; community: []; chat: []; analytics: []; settings: [] }>()
 const { t } = useI18n()
 const sections = computed(() => getWorkspaceSections(props.enabled))

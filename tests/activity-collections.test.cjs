@@ -2,7 +2,8 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const {parse,compileScript}=require('@vue/compiler-sfc'),{renderToString}=require('@vue/server-renderer'),{JSDOM}=require('jsdom')
 function load(source,deps={},globals={}){const exports={},env={exports,require:name=>deps[name]||require(name),console,crypto,Intl,Date,URL,AbortController,setTimeout,clearTimeout,...globals};vm.compileFunction(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,Object.keys(env))(...Object.values(env));return exports}
 const lib=load(fs.readFileSync('src/features/activity_lists/lib/collections.ts','utf8'))
-const item=(id,type='book',status='want')=>({id,type,status,title:'Title '+id,user_id:'owner',version:1,created_at:'2026-10-24',meta:{},image_url:null})
+const providers=load(fs.readFileSync('src/features/activity_lists/lib/providers.ts','utf8').replace(/\bimport\.meta\.env\b/g,'({})'),{'@/lib/supabase':{supabase:null}},{fetch:globalThis.fetch})
+const item=(id,type='book',status='want',extra={})=>({id,type,status,title:'Title '+id,user_id:'owner',version:1,created_at:'2026-10-24',meta:{},image_url:null,...extra})
 const group=id=>({id,name:'Collection '+id,color:'#64748B',version:1,archived_at:null,created_at:'2026-10-24'})
 const copy=value=>JSON.parse(JSON.stringify(value))
 test('General contains existing unassigned cards, mixed collections share one card and archived memberships stay intact',()=>{
@@ -54,24 +55,99 @@ test('before the collection migration, existing cards remain available inside Ge
 })
 test('cards expose type-specific completion checks and viewers cannot alter them',async()=>{
  for(const type of ['book','movie','series','place'])for(const role of ['editor','viewer']){
+  const previewCalls=[]
   const compiled=compileScript(parse(fs.readFileSync('src/features/activity_lists/components/ActivityCard.vue','utf8')).descriptor,{id:'library-card',inlineTemplate:true}).content
-  const component=load(compiled,{'vue-i18n':{useI18n:()=>({t:key=>key})},'@/lib/workspaceScope':{useModuleAccess:()=>({canWrite:vue.computed(()=>role==='editor')})},'../lib/collections':lib}).default
+  const component=load(compiled,{'vue-i18n':{useI18n:()=>({t:key=>key})},'@/lib/accountProfile':{openProfilePhotoPreview:payload=>previewCalls.push(payload)},'@/lib/workspaceScope':{useModuleAccess:()=>({canWrite:vue.computed(()=>role==='editor')})},'../lib/collections':lib,'../lib/providers':providers}).default
   const doc=new JSDOM(await renderToString(vue.createSSRApp(component,{item:item('1',type)}))).window.document
   const checkbox=doc.querySelector('[role=checkbox]');assert.equal(checkbox.getAttribute('aria-checked'),'false');assert.match(checkbox.textContent,new RegExp(`states.${type}.want`));assert.equal(checkbox.disabled,role==='viewer')
   assert.equal(doc.querySelectorAll('button').length,role==='viewer'?1:3)
+  if(type==='place')assert.ok(doc.querySelector('[data-open-in-maps]')?.getAttribute('href')?.includes('google.com/maps'))
+  else assert.equal(doc.querySelector('[data-open-in-maps]'),null)
  }
 })
+test('place helpers parse Google Maps URLs, build safe Maps deep links, and card renders Google Places photo & attribution',async()=>{
+ const parsed=providers.parseManualPlaceInput('https://www.google.com.tr/maps/place/Moda+Sahil/@40.9812,29.0251,17z')
+ assert.equal(parsed.isGoogleMapsUrl,true)
+ assert.equal(parsed.title,'Moda Sahil')
+ assert.equal(parsed.lat,40.9812)
+ assert.equal(parsed.lon,29.0251)
+
+ assert.equal(providers.placeMapUrl({type:'book',title:'Dune'}),null)
+ assert.equal(
+  providers.placeMapUrl({type:'place',title:'Cafe',external_source:'google_places',external_id:'ChIJ999',meta:{googleMapsUri:'https://maps.google.com/?cid=999'}}),
+  'https://maps.google.com/?cid=999',
+ )
+ assert.equal(
+  providers.placeMapUrl({type:'place',title:'Cafe',external_source:'google_places',external_id:'ChIJ999',meta:{}}),
+  'https://www.google.com/maps/search/?api=1&query=Cafe&query_place_id=ChIJ999',
+ )
+ assert.equal(
+  providers.placeMapUrl({type:'place',title:'Hidden Spot',external_source:'manual',meta:{mapUrl:'https://maps.app.goo.gl/xyz'}}),
+  'https://maps.app.goo.gl/xyz',
+ )
+ assert.equal(
+  providers.placeMapUrl({type:'place',title:'Tepe Lounge',subtitle:'Kadıköy',external_source:'tomtom',external_id:'tt-1',meta:{lat:40.99,lon:29.02}}),
+  'https://www.google.com/maps/search/?api=1&query=Tepe%20Lounge%2C%20Kad%C4%B1k%C3%B6y',
+ )
+ assert.equal(await providers.fetchPlacePhoto({cacheKey:'tomtom:tt-1',source:'tomtom',title:'Tepe Lounge',lat:40.99,lon:29.02}),null)
+ assert.match(providers.placeMapPreviewUrl({type:'place',meta:{lat:41.1065,lon:29.0512}})||'',/^https:\/\/server\.arcgisonline\.com\/ArcGIS\/rest\/services\/World_Street_Map\/MapServer\/tile\/16\/\d+\/\d+$/)
+ assert.equal(providers.placeMapPreviewUrl({type:'book',meta:{lat:41.1,lon:29.0}}),null)
+ assert.equal(providers.placeMapPreviewUrl({type:'place',meta:{}}),null)
+
+ const previewCalls=[]
+ const compiled=compileScript(parse(fs.readFileSync('src/features/activity_lists/components/ActivityCard.vue','utf8')).descriptor,{id:'library-card-photo',inlineTemplate:true}).content
+ const component=load(compiled,{
+  'vue-i18n':{useI18n:()=>({t:key=>key})},
+  '@/lib/accountProfile':{openProfilePhotoPreview:payload=>previewCalls.push(payload)},
+  '@/lib/workspaceScope':{useModuleAccess:()=>({canWrite:vue.computed(()=>false)})},
+  '../lib/collections':lib,
+  '../lib/providers':{
+   itemExternalUrl:providers.itemExternalUrl,
+   placeMapUrl:providers.placeMapUrl,
+   placeMapPreviewUrl:providers.placeMapPreviewUrl,
+   fetchPlacePhoto:async()=>({uri:'https://lh3.googleusercontent.com/p/photo-abc',googleMapsUri:'https://maps.google.com/?cid=1',attributions:[{displayName:'Mehmet Demir',uri:'https://maps.google.com/contrib/2'}]}),
+  },
+ }).default
+ const doc=new JSDOM(await renderToString(vue.createSSRApp(component,{item:item('p1','place','want',{title:'Moda Kahve',external_source:'google_places',external_id:'ChIJabc',meta:{googleMapsUri:'https://maps.google.com/?cid=1'}})}))).window.document
+ assert.equal(doc.querySelector('[data-open-in-maps]')?.getAttribute('href'),'https://maps.google.com/?cid=1')
+})
+test('custom category cards expose custom labels, external link and cover image lightbox',async()=>{
+ assert.equal(providers.itemExternalUrl({type:'custom',meta:{linkUrl:'https://store.steampowered.com/app/413150'}}),'https://store.steampowered.com/app/413150')
+ assert.equal(providers.itemExternalUrl({type:'custom',meta:{linkUrl:'javascript:alert(1)'}}),null)
+ assert.equal(providers.itemExternalUrl({type:'book',meta:{linkUrl:'https://example.com'}}),null)
+
+ const dom=new JSDOM(),doc=dom.window.document,runtime=require('@vue/runtime-dom'),previewCalls=[]
+ const compiled=compileScript(parse(fs.readFileSync('src/features/activity_lists/components/ActivityCard.vue','utf8')).descriptor,{id:'library-card-custom',inlineTemplate:true}).content
+ const component=load(compiled,{'vue-i18n':{useI18n:()=>({t:key=>key})},'@/lib/accountProfile':{openProfilePhotoPreview:payload=>previewCalls.push(payload)},'@/lib/workspaceScope':{useModuleAccess:()=>({canWrite:vue.computed(()=>true)})},'../lib/collections':lib,'../lib/providers':providers},{document:doc}).default
+ const renderer=vue.createRenderer({...runtime.nodeOps,patchProp:runtime.patchProp,createElement:(tag,ns)=>ns==='svg'?doc.createElementNS('http://www.w3.org/2000/svg',tag):doc.createElement(tag),createText:v=>doc.createTextNode(v),createComment:v=>doc.createComment(v),querySelector:s=>doc.querySelector(s),insertStaticContent(content,parent,anchor){const tpl=doc.createElement('template');tpl.innerHTML=content;const first=tpl.content.firstChild,last=tpl.content.lastChild;parent.insertBefore(tpl.content,anchor);return[first,last]}})
+ const target=doc.createElement('div');doc.body.append(target)
+ const customCategory={id:'cat-1',collection_id:'col-1',name:'Oyunlar',color:'#8265A7',want_label:'Oynanacak',done_label:'Oynandı',created_at:'2026-12-05'}
+ const customItem=item('c1','custom','want',{title:'Stardew Valley',subtitle:'Co-op RPG',image_url:'https://cdn.example.com/stardew.jpg',meta:{customCategoryId:'cat-1',customCategoryName:'Oyunlar',linkUrl:'https://www.stardewvalley.net'}})
+ const app=renderer.createApp({setup:()=>()=>vue.h(component,{item:customItem,customCategory})})
+ try{
+  app.mount(target);await vue.nextTick()
+  assert.equal(doc.querySelector('.activity-entry-type')?.textContent?.trim(),'Oyunlar')
+  assert.match(doc.querySelector('[role=checkbox]')?.textContent||'',/Oynanacak/)
+  assert.equal(doc.querySelectorAll('button').length,3)
+  assert.equal(doc.querySelector('[data-open-external-link]')?.getAttribute('href'),'https://www.stardewvalley.net/')
+  const cover=doc.querySelector('.activity-entry-cover')
+  assert.equal(cover?.getAttribute('role'),'button')
+  cover.dispatchEvent(new dom.window.MouseEvent('click',{bubbles:true}))
+  assert.equal(previewCalls.length,1)
+  assert.deepEqual(previewCalls[0],{url:'https://cdn.example.com/stardew.jpg',name:'Stardew Valley',subtitle:'Co-op RPG',fit:'contain'})
+ }finally{app.unmount();target.remove()}
+})
 function controllerFixture(){
- const store=vue.reactive({items:[item('1'),item('2','movie')],collections:[group('a')],memberships:[{group_id:'a',item_id:'1'}],isLoading:false,busy:false,setupRequired:false,pending:[],error:null,loadItems:async()=>true})
+ const store=vue.reactive({items:[item('1'),item('2','movie')],collections:[group('a')],categories:[],memberships:[{group_id:'a',item_id:'1'}],isLoading:false,busy:false,setupRequired:false,pending:[],error:null,loadItems:async()=>true})
  store.inCollection=id=>lib.collectionItems(store.items,store.memberships,id)
  const calls=[],toasts=[],reveals=[],scrolls=[],drafts=new Map(),workspace={sessionKey:'owner:workspace'}
- let respond=async()=>({collection:group('new')}),search=async()=>[]
+ let respond=async()=>({collection:group('new')}),search=async()=>[],confirmOk=true
  store.mutate=async(...args)=>{calls.push(args);return respond(...args)}
  store.addFromSearch=async(...args)=>{calls.push(args);return respond(...args)}
  const hooks={onDeactivated(){},onBeforeUnmount(){}}
- const component=load(compileScript(parse(fs.readFileSync('src/features/activity_lists/components/ActivityLists.vue','utf8')).descriptor,{id:'library-controller'}).content,{vue:{...vue,...hooks,inject:()=>((...args)=>scrolls.push(args))},'vue-i18n':{useI18n:()=>({t:key=>key})},'lucide-vue-next':{},'@/components/ui/CustomSelect.vue':{},'@/lib/workspaceScope':{useModuleAccess:()=>({canWrite:vue.ref(true)}),useModuleLoad(){},useWorkspaceDraft:(key,value)=>{const state=vue.ref(value);drafts.set(key,state);return state}},'@/lib/searchNavigation':{searchScrollKey:Symbol(),useSearchReveal:(_module,callback)=>reveals.push(callback)},'@/stores/ui':{useUIStore:()=>({addToast:(...args)=>toasts.push(args),addUndoToast(){}})},'@/stores/workspaces':{useWorkspacesStore:()=>workspace},'../stores/activityLists':{useActivityListsStore:()=>store},'../lib/collections':lib,'../lib/providers':{isTmdbConfigured:()=>true,searchActivities:(...args)=>search(...args)},'./ActivityCard.vue':{},'./ActivityCollectionEditor.vue':{}}).default
+ const component=load(compileScript(parse(fs.readFileSync('src/features/activity_lists/components/ActivityLists.vue','utf8')).descriptor,{id:'library-controller'}).content,{vue:{...vue,...hooks,inject:()=>((...args)=>scrolls.push(args))},'vue-i18n':{useI18n:()=>({t:key=>key})},'lucide-vue-next':{},'@/components/ui/ColorPalette.vue':{},'@/components/ui/CustomSelect.vue':{},'@/lib/profileAvatars':{uploadActivityCoverPhoto:async()=>({url:'https://cdn.example.com/custom.webp',path:'owner/activities/custom.webp'})},'@/lib/workspaceScope':{useModuleAccess:()=>({canWrite:vue.ref(true)}),useModuleLoad(){},useWorkspaceDraft:(key,value)=>{const state=vue.ref(value);drafts.set(key,state);return state}},'@/lib/searchNavigation':{searchScrollKey:Symbol(),useSearchReveal:(_module,callback)=>reveals.push(callback)},'@/stores/auth':{useAuthStore:()=>({user:{id:'owner'}})},'@/stores/ui':{useUIStore:()=>({addToast:(...args)=>toasts.push(args),addUndoToast(){},showConfirm:async()=>confirmOk})},'@/stores/workspaces':{useWorkspacesStore:()=>workspace},'../stores/activityLists':{useActivityListsStore:()=>store},'../lib/collections':lib,'../lib/providers':{isTmdbConfigured:()=>true,searchActivities:(...args)=>search(...args),parseManualPlaceInput:providers.parseManualPlaceInput,resolvePlaceFromUrl:async()=>null,fetchPlacePhoto:async()=>null,getCachedPlacePhoto:()=>undefined,safeHttpsUrl:providers.safeHttpsUrl},'./ActivityCard.vue':{},'./ActivityCollectionEditor.vue':{}}).default
  const scope=vue.effectScope(),state=scope.run(()=>component.setup({}, {expose(){}}))
- return {state,store,calls,toasts,scrolls,workspace,respond:fn=>respond=fn,search:fn=>search=fn,reveal:reveals[0],stop:()=>scope.stop()}
+ return {state,store,calls,toasts,scrolls,workspace,respond:fn=>respond=fn,search:fn=>search=fn,setConfirm:v=>confirmOk=v,reveal:reveals[0],stop:()=>scope.stop()}
 }
 test('library starts with collections and global search opens the specific collection containing the card',async()=>{
  const f=controllerFixture();try{
@@ -125,7 +201,7 @@ test('opt-in top-layer dropdowns escape the workspace clipping and close on outs
 test('collection dialog retains typed names on errors, supports multiple memberships and ignores accidental backdrop clicks',async()=>{
  const dom=new JSDOM('<button id="before">Before</button>'),doc=dom.window.document,runtime=require('@vue/runtime-dom')
  dom.window.HTMLDialogElement.prototype.showModal=function(){this.open=true};dom.window.HTMLDialogElement.prototype.close=function(){this.open=false}
- const component=load(compileScript(parse(fs.readFileSync('src/features/activity_lists/components/ActivityCollectionEditor.vue','utf8')).descriptor,{id:'activity-editor-dom',inlineTemplate:true}).content,{'vue-i18n':{useI18n:()=>({t:key=>key})},'@/components/ui/ColorPalette.vue':{default:{setup:()=>()=>vue.h('div')}},'@/lib/utils':load(fs.readFileSync('src/lib/utils.ts','utf8')),'../lib/collections':lib},{document:doc}).default
+ const component=load(compileScript(parse(fs.readFileSync('src/features/activity_lists/components/ActivityCollectionEditor.vue','utf8')).descriptor,{id:'activity-editor-dom',inlineTemplate:true}).content,{'vue-i18n':{useI18n:()=>({t:key=>key})},'@/components/ui/ColorPalette.vue':{default:{setup:()=>()=>vue.h('div')}},'@/lib/profileAvatars':{uploadActivityCoverPhoto:async()=>({url:'https://cdn.example.com/a.webp',path:'owner/activities/a.webp'})},'@/lib/utils':load(fs.readFileSync('src/lib/utils.ts','utf8')),'@/stores/auth':{useAuthStore:()=>({user:{id:'owner'}})},'../lib/collections':lib,'../lib/providers':providers},{document:doc}).default
  const renderer=vue.createRenderer({...runtime.nodeOps,patchProp:runtime.patchProp,createElement:(tag,namespace)=>namespace==='svg'?doc.createElementNS('http://www.w3.org/2000/svg',tag):doc.createElement(tag),createText:value=>doc.createTextNode(value),createComment:value=>doc.createComment(value),querySelector:selector=>doc.querySelector(selector),insertStaticContent(content,parent,anchor){const template=doc.createElement('template');template.innerHTML=content;const first=template.content.firstChild,last=template.content.lastChild;parent.insertBefore(template.content,anchor);return[first,last]}})
  for(const mode of ['collection','memberships']){
   const props=vue.reactive({mode,collections:[group('a'),group('b')],groupIds:['a'],busy:false,error:null}),events=[],target=doc.createElement('div');doc.body.append(target);doc.querySelector('#before').focus();doc.body.style.overflow='auto'
@@ -141,4 +217,57 @@ test('collection dialog retains typed names on errors, supports multiple members
    props.busy=false;await vue.nextTick();dialog.dispatchEvent(new dom.window.MouseEvent('dblclick',{detail:2,clientX:20,clientY:20,bubbles:true}));assert.equal(events[1][0],'close')
   }finally{app.unmount();target.remove();assert.equal(doc.body.style.overflow,'auto');assert.equal(doc.activeElement.id,'before')}
  }
+})
+test('store and controller support custom category creation, custom item add, collection duplicate and collection delete',async()=>{
+ const storeMod=storeFixture((name,args)=>{
+  if(name==='activity_library_load'){
+   return {data:{items:[item('1')],collections:[group('a')],categories:[],memberships:[{group_id:'a',item_id:'1'}]}}
+  }
+  if(args.operation==='category.create'){
+   return {data:{category:{id:args.rid,collection_id:'c1',name:args.payload.name,color:args.payload.color,want_label:args.payload.want_label,done_label:args.payload.done_label,created_at:'2026-12-05'}}}
+  }
+  if(args.operation==='collection.duplicate'){
+   return {data:{collection:{...group('dup'),name:'Collection a (Kopya)'},memberships:[{group_id:'dup',item_id:'1'}]}}
+  }
+  if(args.operation==='collection.delete'){
+   return {data:{deleted_collection_id:args.rid}}
+  }
+  if(args.operation==='category.delete'){
+   return {data:{deleted_category_id:args.rid}}
+  }
+  return {data:{}}
+ })
+ await storeMod.state.loadItems()
+ await storeMod.state.mutate('category.create','cat-1',{name:'Oyunlar',color:'#8265A7',want_label:'Oynanacak',done_label:'Oynandı'})
+ assert.equal(storeMod.state.categories.value.length,1)
+ await storeMod.state.mutate('collection.duplicate','a',{new_id:'dup'},1)
+ assert.equal(storeMod.state.collections.value.length,2)
+ assert.equal(storeMod.state.inCollection('dup').length,1)
+ await storeMod.state.mutate('collection.delete','a',{},1)
+ assert.equal(storeMod.state.collections.value.length,1)
+ assert.equal(storeMod.state.items.value.length,1)
+ await storeMod.state.mutate('category.delete','cat-1',{})
+ assert.equal(storeMod.state.categories.value.length,0)
+
+ const f=controllerFixture();try{
+  f.respond(async(op,rid,payload)=>{
+   if(op==='category.create')return {category:{id:rid,collection_id:'c1',name:payload.name,color:payload.color,want_label:payload.want_label,done_label:payload.done_label,created_at:'2026-12-05'}}
+   if(op==='collection.duplicate')return {collection:group('copy')}
+   return {already_exists:false}
+  })
+  f.state.categoryName.value='Kafeler';await f.state.createCategory()
+  assert.equal(f.calls[0][0],'category.create')
+  f.state.store.categories.push({id:f.calls[0][1],collection_id:'c1',name:'Kafeler',color:'#64748B',want_label:'Bekliyor',done_label:'Tamamlandı',created_at:'2026-12-05'})
+  f.state.opened.value='a';f.state.selectedType.value='custom:'+f.calls[0][1]
+  f.state.searchQuery.value='Kronotrop';f.state.customSubtitle.value='Cihangir';f.state.customLinkUrl.value='https://kronotrop.com.tr';f.state.customImageUrl.value='https://cdn.example.com/k.jpg'
+  await f.state.addManual()
+  const addCall=f.calls.find(c=>c[0]?.type==='custom')
+  assert.ok(addCall)
+  assert.equal(addCall[0].meta.linkUrl,'https://kronotrop.com.tr')
+  assert.equal(addCall[0].meta.customCategoryName,'Kafeler')
+  await f.state.duplicateCollection(group('a'))
+  assert.equal(f.state.opened.value,'copy')
+  await f.state.deleteCollection(group('copy'))
+  assert.equal(f.state.opened.value,'')
+ }finally{f.stop()}
 })

@@ -16,6 +16,7 @@
             <img
               :src="preview.url"
               :alt="preview.name"
+              referrerpolicy="no-referrer"
               class="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-white/25"
             />
             <div class="min-w-0">
@@ -57,6 +58,7 @@
           <img
             :src="preview.url"
             :alt="preview.name"
+            referrerpolicy="no-referrer"
             class="max-h-[78dvh] max-w-[90vw] select-none rounded-sm shadow-2xl transition-transform duration-200"
             :class="[
               preview.fit === 'contain' ? 'h-auto w-auto object-contain' : 'aspect-square w-full max-w-[min(88vw,520px)] object-cover',

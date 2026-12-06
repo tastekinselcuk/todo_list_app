@@ -64,62 +64,73 @@
           <p class="text-xs text-muted-foreground">{{ t(`settingsNav.tabs.${activeTab}.description`) }}</p>
         </header>
 
-        <!-- 1. Profile & Preferences -->
-        <AccountSettings
-          v-if="activeTab === 'profile'"
-          section="profile"
-          :focus-request="focusAccount"
-          @logout="emit('logout', $event)"
-        >
-          <template #preferences>
-            <section class="min-w-0 rounded-2xl border border-border/60 bg-card/60 shadow-sm" aria-labelledby="general-preferences">
-              <header class="flex min-h-11 items-center justify-between gap-3 border-b border-border/40 px-4 py-2.5">
-                <h3 id="general-preferences" class="flex items-center gap-2 text-sm font-semibold">
-                  <SlidersHorizontal class="h-4 w-4 text-muted-foreground" />
-                  {{ t('workspace.general') }}
-                </h3>
-              </header>
-              <div class="divide-y divide-border/40 px-4">
-                <div class="flex min-h-13 flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
-                  <div class="flex min-w-0 items-center gap-2.5">
-                    <Globe class="h-4 w-4 shrink-0 text-muted-foreground" />
-                    <span class="text-xs font-medium text-foreground">{{ t('workspace.language') }}</span>
-                  </div>
-                  <CustomSelect :model-value="locale" :options="languageOptions" :aria-label="t('workspace.language')" size="sm" class="w-32 shrink-0" @update:model-value="handleLanguageChange" />
+        <!-- 1. Appearance & Language -->
+        <div v-if="activeTab === 'appearance'" class="space-y-4">
+          <section class="min-w-0 rounded-2xl border border-border/60 bg-card/60 shadow-sm" aria-labelledby="general-preferences">
+            <header class="flex min-h-11 items-center justify-between gap-3 border-b border-border/40 px-4 py-2.5">
+              <h3 id="general-preferences" class="flex items-center gap-2 text-sm font-semibold">
+                <SlidersHorizontal class="h-4 w-4 text-muted-foreground" />
+                {{ t('workspace.general') }}
+              </h3>
+            </header>
+            <div class="divide-y divide-border/40 px-4">
+              <div class="flex min-h-13 flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
+                <div class="flex min-w-0 items-center gap-2.5">
+                  <Globe class="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <span class="text-xs font-medium text-foreground">{{ t('workspace.language') }}</span>
                 </div>
-                <div class="flex min-h-13 flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
-                  <div class="flex min-w-0 items-center gap-2.5">
-                    <Sun class="h-4 w-4 shrink-0 text-muted-foreground" />
-                    <span class="text-xs font-medium text-foreground">{{ t('settingsPage.appearance') }}</span>
-                  </div>
-                  <div class="flex shrink-0 gap-0.5 rounded-xl border border-border/50 bg-muted/40 p-0.5" role="group" :aria-label="t('settingsPage.appearance')">
-                    <button v-for="option in themeOptions" :key="option.value" type="button" class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors" :aria-pressed="themeStore.theme === option.value" :class="themeStore.theme === option.value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'" @click="themeStore.theme = option.value">
-                      <component :is="option.icon" class="h-3.5 w-3.5" />{{ t(option.label) }}
-                    </button>
-                  </div>
+                <CustomSelect :model-value="locale" :options="languageOptions" :aria-label="t('workspace.language')" size="sm" class="w-32 shrink-0" @update:model-value="handleLanguageChange" />
+              </div>
+              <div class="flex min-h-13 flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
+                <div class="flex min-w-0 items-center gap-2.5">
+                  <Sun class="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <span class="text-xs font-medium text-foreground">{{ t('settingsPage.appearance') }}</span>
                 </div>
-                <div class="flex min-h-13 flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
-                  <div class="flex min-w-0 items-center gap-2.5">
-                    <Palette class="h-4 w-4 shrink-0 text-muted-foreground" />
-                    <span class="text-xs font-medium text-foreground">{{ t('settingsPage.colorPalette') }}</span>
-                  </div>
-                  <CustomSelect :model-value="themeStore.palette" :options="paletteOptions" :aria-label="t('settingsPage.colorPalette')" size="sm" class="w-40 shrink-0" @update:model-value="handlePaletteChange">
-                    <template #value="{ option }">
-                      <span class="inline-flex min-w-0 items-center gap-2">
-                        <span aria-hidden="true" class="inline-flex shrink-0 -space-x-1"><span v-for="(color, index) in paletteSwatches(option?.value)" :key="index" class="h-3 w-3 rounded-full border border-foreground/15" :style="{ backgroundColor: `hsl(${color})` }" /></span>
-                        <span class="truncate">{{ option?.label }}</span>
-                      </span>
-                    </template>
-                    <template #option="{ option }">
-                      <span aria-hidden="true" class="inline-flex shrink-0 -space-x-1"><span v-for="(color, index) in paletteSwatches(option.value)" :key="index" class="h-3 w-3 rounded-full border border-foreground/15" :style="{ backgroundColor: `hsl(${color})` }" /></span>
-                      <span class="truncate">{{ option.label }}</span>
-                    </template>
-                  </CustomSelect>
+                <div class="flex shrink-0 gap-0.5 rounded-xl border border-border/50 bg-muted/40 p-0.5" role="group" :aria-label="t('settingsPage.appearance')">
+                  <button v-for="option in themeOptions" :key="option.value" type="button" class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors" :aria-pressed="themeStore.theme === option.value" :class="themeStore.theme === option.value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'" @click="themeStore.theme = option.value">
+                    <component :is="option.icon" class="h-3.5 w-3.5" />{{ t(option.label) }}
+                  </button>
                 </div>
               </div>
-            </section>
-          </template>
-        </AccountSettings>
+              <div class="flex min-h-13 flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
+                <div class="flex min-w-0 items-center gap-2.5">
+                  <Palette class="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <span class="text-xs font-medium text-foreground">{{ t('settingsPage.colorPalette') }}</span>
+                </div>
+                <CustomSelect :model-value="themeStore.palette" :options="paletteOptions" :aria-label="t('settingsPage.colorPalette')" size="sm" class="w-40 shrink-0" @update:model-value="handlePaletteChange">
+                  <template #value="{ option }">
+                    <span class="inline-flex min-w-0 items-center gap-2">
+                      <span aria-hidden="true" class="inline-flex shrink-0 -space-x-1"><span v-for="(color, index) in paletteSwatches(option?.value)" :key="index" class="h-3 w-3 rounded-full border border-foreground/15" :style="{ backgroundColor: `hsl(${color})` }" /></span>
+                      <span class="truncate">{{ option?.label }}</span>
+                    </span>
+                  </template>
+                  <template #option="{ option }">
+                    <span aria-hidden="true" class="inline-flex shrink-0 -space-x-1"><span v-for="(color, index) in paletteSwatches(option.value)" :key="index" class="h-3 w-3 rounded-full border border-foreground/15" :style="{ backgroundColor: `hsl(${color})` }" /></span>
+                    <span class="truncate">{{ option.label }}</span>
+                  </template>
+                </CustomSelect>
+              </div>
+            </div>
+          </section>
+
+          <button
+            type="button"
+            data-settings-profile-link
+            class="flex w-full items-center justify-between gap-3 rounded-2xl border border-border/55 bg-card/50 px-4 py-3 text-left transition-colors hover:bg-muted/45"
+            @click="emit('open-profile')"
+          >
+            <span class="flex min-w-0 items-center gap-3">
+              <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                <UserRound class="h-4 w-4" />
+              </span>
+              <span class="min-w-0">
+                <span class="block text-xs font-semibold text-foreground">{{ t('account.viewProfile') }}</span>
+                <span class="block truncate text-[11px] text-muted-foreground">{{ t('settingsNav.profileShortcutHint') }}</span>
+              </span>
+            </span>
+            <ArrowUpRight class="h-4 w-4 shrink-0 text-muted-foreground" />
+          </button>
+        </div>
 
         <!-- 2. Security & Session -->
         <AccountSettings
@@ -221,7 +232,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { CalendarDays, Check, CheckSquare, Clapperboard, Code2, Dumbbell, Eye, FolderKanban, Globe, Layers, LayoutGrid, Link2, ListTodo, Loader2, Moon, Palette, Repeat, Search, ShieldCheck, SlidersHorizontal, Sun, Target, Timer, UserRound, Users, Wallet, X, Zap } from 'lucide-vue-next'
+import { ArrowUpRight, CalendarDays, Check, CheckSquare, Clapperboard, Code2, Dumbbell, Eye, FolderKanban, Globe, Layers, LayoutGrid, Link2, ListTodo, Loader2, Moon, Palette, Repeat, Search, ShieldCheck, SlidersHorizontal, Sun, Target, Timer, UserRound, Users, Wallet, X, Zap } from 'lucide-vue-next'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import WorkspaceManager from '@/components/WorkspaceManager.vue'
 import TeamsManager from '@/components/TeamsManager.vue'
@@ -236,25 +247,25 @@ import { shareableModules } from '@/lib/sharing'
 import { moduleCatalog } from '@/lib/moduleCatalog'
 import { getThemePalette, isThemePaletteId, themePalettes } from '@/lib/themePalettes'
 
-type SettingsTabId = 'profile' | 'security' | 'social' | 'workspaces' | 'modules' | 'teams'
+type SettingsTabId = 'appearance' | 'security' | 'social' | 'workspaces' | 'modules' | 'teams'
 
 const settingsStore = useSettingsStore()
 const props = withDefaults(defineProps<{ focusAccount?: number; focusWorkspaces?: number; initialSection?: string }>(), { focusAccount: 0, focusWorkspaces: 0 })
-const emit = defineEmits<{ logout: [scope: 'local' | 'global'] }>()
+const emit = defineEmits<{ logout: [scope: 'local' | 'global']; 'open-profile': [] }>()
 const themeStore = useThemeStore()
 const workspaces = useWorkspacesStore()
 const sharing = useSharingStore()
 const ui = useUIStore()
 const { t, locale } = useI18n()
 
-const activeTab = ref<SettingsTabId>('profile')
+const activeTab = ref<SettingsTabId>('appearance')
 const navSearch = ref('')
 
 const navGroups = [
   {
     id: 'account' as const,
     items: [
-      { id: 'profile' as const, icon: UserRound },
+      { id: 'appearance' as const, icon: Palette },
       { id: 'security' as const, icon: ShieldCheck },
       { id: 'social' as const, icon: Eye },
     ],
@@ -296,11 +307,11 @@ function applyRequestedSection(section?: string) {
   else if (section === 'security') activeTab.value = 'security'
   else if (section === 'social') activeTab.value = 'social'
   else if (section === 'teams') activeTab.value = 'teams'
-  else if (section === 'profile') activeTab.value = 'profile'
+  else if (section === 'appearance' || section === 'general' || section === 'profile' || section === 'account') activeTab.value = 'appearance'
 }
 
 watch(() => props.focusAccount, (val) => {
-  if (val) activeTab.value = 'profile'
+  if (val) activeTab.value = 'appearance'
 })
 
 watch(
@@ -314,7 +325,7 @@ watch(
 onMounted(() => {
   if (props.initialSection) applyRequestedSection(props.initialSection)
   else if (props.focusWorkspaces) activeTab.value = 'workspaces'
-  else if (props.focusAccount) activeTab.value = 'profile'
+  else if (props.focusAccount) activeTab.value = 'appearance'
 })
 
 const canShare = (id: string) => shareableModules.some(module => module === id) && (!workspaces.sharingAvailable || Boolean(workspaces.binding(id)))

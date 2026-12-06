@@ -319,8 +319,14 @@
                   <template v-else>{{ accountInitials(conv.title) }}</template>
                 </span>
                 <span
-                  v-if="(conv.kind === 'dm' && conv.is_peer_focusing) || (conv.kind === 'team' && conv.live_focus_count > 0)"
-                  class="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-card bg-emerald-500"
+                  v-if="(conv.kind === 'dm' && conv.peer_user_id) || (conv.kind === 'team' && conv.live_focus_count > 0)"
+                  class="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-card"
+                  :class="
+                    conv.kind === 'team' || presenceStore.isOnline(conv.peer_user_id) || conv.is_peer_focusing
+                      ? 'bg-emerald-500'
+                      : 'bg-amber-400'
+                  "
+                  :title="conv.kind === 'dm' ? (presenceStore.isOnline(conv.peer_user_id) || conv.is_peer_focusing ? 'Çevrimiçi' : 'Çevrimdışı') : undefined"
                 />
               </div>
 
@@ -739,8 +745,8 @@
         </div>
 
         <template v-else>
-          <!-- Clean Active Chat Header (Distinct Actions, Zero Duplicate Pins) -->
-          <header class="chat-detail-header flex min-h-[64px] shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/50 bg-card/95 px-5 py-3 backdrop-blur-md">
+          <!-- Clean Active Chat Header (Search + 3-Dot Menu, Above Message Stacking Context) -->
+          <header class="chat-detail-header relative z-30 flex min-h-[64px] shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/50 bg-card/95 px-5 py-3 backdrop-blur-md">
             <div class="flex min-w-0 items-center gap-3">
               <button
                 type="button"
@@ -766,20 +772,36 @@
                   <template v-else>{{ accountInitials(selectedConv.title) }}</template>
                 </span>
                 <span
-                  v-if="(selectedConv.kind === 'dm' && selectedConv.is_peer_focusing) || (selectedConv.kind === 'team' && selectedConv.live_focus_count > 0)"
-                  class="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-card bg-emerald-500"
+                  v-if="(selectedConv.kind === 'dm' && selectedConv.peer_user_id) || (selectedConv.kind === 'team' && selectedConv.live_focus_count > 0)"
+                  class="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-card"
+                  :class="
+                    selectedConv.kind === 'team' || presenceStore.isOnline(selectedConv.peer_user_id) || selectedConv.is_peer_focusing
+                      ? 'bg-emerald-500'
+                      : 'bg-amber-400'
+                  "
                 />
               </button>
 
               <div class="min-w-0">
                 <div class="flex items-center gap-2">
-                  <h2 class="truncate text-sm font-semibold tracking-tight text-foreground">{{ selectedConv.title }}</h2>
-                  <span
-                    v-if="selectedConv.kind === 'dm' && selectedConv.peer_username"
-                    class="truncate font-mono text-[11px] text-muted-foreground"
+                  <button
+                    v-if="selectedConv.kind === 'dm' && selectedConv.peer_user_id"
+                    type="button"
+                    class="flex min-w-0 items-center gap-2 text-left transition-colors hover:text-primary"
+                    title="Profili görüntüle"
+                    @click="openPublicProfile(selectedConv.peer_user_id)"
                   >
-                    @{{ selectedConv.peer_username }}
-                  </span>
+                    <h2 class="truncate text-sm font-semibold tracking-tight text-inherit">{{ selectedConv.title }}</h2>
+                    <span
+                      v-if="selectedConv.peer_username"
+                      class="truncate font-mono text-[11px] text-muted-foreground"
+                    >
+                      @{{ selectedConv.peer_username }}
+                    </span>
+                  </button>
+                  <template v-else>
+                    <h2 class="truncate text-sm font-semibold tracking-tight text-foreground">{{ selectedConv.title }}</h2>
+                  </template>
                 </div>
 
                 <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
@@ -788,15 +810,23 @@
                     class="inline-flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400"
                   >
                     <span class="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none" />
+                    Çevrimiçi ·
                     {{
                       selectedConv.peer_focus_label
                         ? t('chat.peerFocusing', { label: selectedConv.peer_focus_label })
                         : t('chat.peerFocusingGeneric')
                     }}
                   </span>
-                  <span v-else-if="selectedConv.kind === 'dm'" class="inline-flex items-center gap-1">
-                    <span class="h-1.5 w-1.5 rounded-full bg-muted-foreground/40" />
-                    {{ uiCopy.directChannelLabel }}
+                  <span
+                    v-else-if="selectedConv.kind === 'dm'"
+                    class="inline-flex items-center gap-1 font-medium"
+                    :class="presenceStore.isOnline(selectedConv.peer_user_id) ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'"
+                  >
+                    <span
+                      class="h-1.5 w-1.5 rounded-full"
+                      :class="presenceStore.isOnline(selectedConv.peer_user_id) ? 'bg-emerald-500' : 'bg-amber-400'"
+                    />
+                    {{ presenceStore.isOnline(selectedConv.peer_user_id) ? 'Çevrimiçi' : 'Çevrimdışı' }}
                   </span>
                   <span v-else-if="selectedConv.kind === 'team'" class="inline-flex min-w-0 items-center gap-1.5">
                     <span class="shrink-0 tabular-nums">
@@ -817,7 +847,7 @@
               </div>
             </div>
 
-            <!-- Right Header Controls -->
+            <!-- Right Header Controls: Only Search & 3-Dot Menu (+ Group Workspace link) -->
             <div class="flex shrink-0 flex-wrap items-center gap-1">
               <button
                 type="button"
@@ -832,49 +862,6 @@
                 @click="messageSearchOpen ? closeMessageSearch() : openMessageSearch()"
               >
                 <Search class="h-4 w-4" />
-              </button>
-
-              <button
-                type="button"
-                class="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors"
-                :class="
-                  chatStore.pinnedOnly
-                    ? 'bg-primary/12 text-primary'
-                    : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                "
-                :title="t('chat.pinnedMessages')"
-                :aria-label="t('chat.pinnedMessages')"
-                @click="togglePinnedFilter"
-              >
-                <Pin class="h-3.5 w-3.5" />
-                <span v-if="chatStore.pinnedMessages.length > 0" class="tabular-nums">{{ chatStore.pinnedMessages.length }}</span>
-              </button>
-
-              <button
-                type="button"
-                class="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors"
-                :class="
-                  starredOnly
-                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
-                    : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                "
-                :title="uiCopy.starredFilterLabel"
-                :aria-label="uiCopy.starredFilterLabel"
-                @click="toggleStarredFilter"
-              >
-                <Star class="h-3.5 w-3.5" :class="starredOnly && 'fill-amber-400 text-amber-400'" />
-                <span v-if="starredMessagesCount > 0" class="tabular-nums">{{ starredMessagesCount }}</span>
-              </button>
-
-              <button
-                type="button"
-                class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-                :title="selectedConv.muted ? t('chat.unmuteConversation') : t('chat.muteConversation')"
-                :aria-label="selectedConv.muted ? t('chat.unmuteConversation') : t('chat.muteConversation')"
-                @click="toggleConversationMute"
-              >
-                <BellOff v-if="selectedConv.muted" class="h-4 w-4 text-amber-500" />
-                <Bell v-else class="h-4 w-4" />
               </button>
 
               <button
@@ -904,9 +891,36 @@
                 <div
                   v-if="headerConvMenuOpen"
                   data-chat-popover
-                  class="absolute right-0 top-10 z-40 w-52 rounded-2xl border border-border/65 bg-card/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl"
+                  class="absolute right-0 top-10 z-50 w-56 rounded-2xl border border-border/70 bg-card p-1.5 text-xs shadow-2xl"
                   @click.stop
                 >
+                  <button
+                    type="button"
+                    data-menu-pinned-filter
+                    class="flex w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-muted/65"
+                    :class="chatStore.pinnedOnly ? 'bg-primary/10 text-primary font-medium' : 'text-foreground'"
+                    @click="togglePinnedFilter(); headerConvMenuOpen = false"
+                  >
+                    <span class="inline-flex items-center gap-2.5">
+                      <Pin class="h-3.5 w-3.5 shrink-0" :class="chatStore.pinnedOnly ? 'text-primary' : 'text-muted-foreground'" />
+                      <span>{{ t('chat.pinnedMessages') }}</span>
+                    </span>
+                    <span v-if="chatStore.pinnedMessages.length > 0" class="rounded-full bg-muted px-1.5 py-0.5 text-[10px] tabular-nums text-muted-foreground">{{ chatStore.pinnedMessages.length }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-menu-starred-filter
+                    class="flex w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-muted/65"
+                    :class="starredOnly ? 'bg-amber-500/10 text-amber-600 dark:text-amber-300 font-medium' : 'text-foreground'"
+                    @click="toggleStarredFilter(); headerConvMenuOpen = false"
+                  >
+                    <span class="inline-flex items-center gap-2.5">
+                      <Star class="h-3.5 w-3.5 shrink-0" :class="starredOnly ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground'" />
+                      <span>{{ uiCopy.starredFilterLabel }}</span>
+                    </span>
+                    <span v-if="starredMessagesCount > 0" class="rounded-full bg-muted px-1.5 py-0.5 text-[10px] tabular-nums text-muted-foreground">{{ starredMessagesCount }}</span>
+                  </button>
+                  <div class="my-1 border-t border-border/40" />
                   <button
                     type="button"
                     class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/65"
@@ -1178,9 +1192,12 @@
                           @dblclick="handleBubbleDblClick($event, msg)"
                         >
                       <!-- Incoming Group Sender Header -->
-                      <div
+                      <button
                         v-if="!isOwnMessage(msg) && selectedConv.kind === 'team' && (!isContinuationMessage(msg, idx) || shouldShowDateDivider(msg, idx))"
-                        class="mb-0.5 flex items-baseline gap-1.5"
+                        type="button"
+                        class="mb-0.5 flex items-baseline gap-1.5 text-left hover:underline"
+                        title="Profili görüntüle"
+                        @click.stop="msg.sender_id && openPublicProfile(msg.sender_id)"
                       >
                         <span class="text-[11px] font-semibold text-primary">
                           {{ msg.sender_display_name || (msg.sender_username ? '@' + msg.sender_username : 'Member') }}
@@ -1188,7 +1205,7 @@
                         <span v-if="msg.sender_username" class="font-mono text-[10px] text-muted-foreground">
                           @{{ msg.sender_username }}
                         </span>
-                      </div>
+                      </button>
 
                       <!-- Inline Reply Quote Inside Bubble (click to jump to original) -->
                       <div
@@ -3068,6 +3085,7 @@ import {
   type ChatMessage,
 } from '@/stores/chat'
 import { useProfileStore, type ProfileSearchHit } from '@/stores/profile'
+import { usePresenceStore } from '@/stores/presence'
 import { useSocialStore } from '@/stores/social'
 import {
   useTeamsStore,
@@ -3087,6 +3105,7 @@ const { t, locale } = useI18n()
 const auth = useAuthStore()
 const chatStore = useChatStore()
 const profileStore = useProfileStore()
+const presenceStore = usePresenceStore()
 const socialStore = useSocialStore()
 const teamsStore = useTeamsStore()
 const focusRooms = useFocusRoomsStore()
@@ -4496,14 +4515,6 @@ async function handleSendMessage() {
 async function toggleSpecificConversationPin(conv: ChatConversation) {
   const res = await chatStore.updateConversationState(conv.id, {
     pinned: !conv.pinned,
-  })
-  if (!res.success) showErrorToast(res.code)
-}
-
-async function toggleConversationMute() {
-  if (!selectedConv.value) return
-  const res = await chatStore.updateConversationState(selectedConv.value.id, {
-    muted: !selectedConv.value.muted,
   })
   if (!res.success) showErrorToast(res.code)
 }

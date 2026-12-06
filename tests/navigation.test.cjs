@@ -78,7 +78,8 @@ function harness(authOverride) {
     '@/stores/auth': { useAuthStore: () => authOverride || ({ isLoading: false, isAuthenticated: true, user: { id: 'owner', email: 'user@example.com' }, async initializeAuth() {}, setupAuthListener() {} }) },
     '@/stores/settings': { useSettingsStore: () => settings }, '@/stores/theme': { useThemeStore: () => theme },
     '@/stores/workspaces': { useWorkspacesStore: () => workspaces },
-    '@/stores/profile': { useProfileStore: () => ({ profile: null, async load() { return null } }) },
+    '@/stores/profile': { useProfileStore: () => ({ profile: null, loaded: true, cachedAvatarFor: () => '', async load() { return null } }) },
+    '@/stores/presence': { usePresenceStore: () => ({ isOnline: () => true, start() {}, stop() {} }) },
     '@/stores/social': { useSocialStore: () => ({ incoming: [], outgoing: [], connections: [], notifications: [], unreadCount: 0, async load() {} }) },
     '@/components/ui/NotificationCenter.vue': { default: placeholder('Notifications') },
     '@/stores/sharing': { useSharingStore: () => ({ start() {}, stop() {} }) },
@@ -96,11 +97,13 @@ function harness(authOverride) {
     '@/lib/navigationScroll': scroll, '@/lib/workspaceReminders': { startWorkspaceReminders: () => () => {} },
     '@/lib/accountProfile': account,
     '@/lib/workspaceSections': workspaceSections, '@/lib/workspaceNavigation': workspaceNavigation,
+    '@/lib/publicProfile': { PUBLIC_PROFILE_EVENT: 'app-open-public-profile', openPublicProfile() {} },
     '@/features/analytics/lib/focusService': { focusJournal: () => undefined },
     '@/lib/supabase': { supabase: { rpc: async () => ({error:{code:'PGRST202'}}) } },
     '@/views/CommunityGroupsView.vue': { __esModule:true,default: placeholder('Community') },
     '@/views/ChatView.vue': { __esModule:true,default: placeholder('Chat') },
     '@/views/AnalyticsView.vue': { __esModule:true,default: placeholder('Analytics') },
+    '@/views/ProfileView.vue': { __esModule:true,default: placeholder('Profile') },
     '@/views/WorkspaceCustomizer.vue': { __esModule:true,default: placeholder('Settings') },
     '@/components/ui/WorkspaceSearch.vue': { default: placeholder('Search') },
     '@/components/ui/WorkspaceRail.vue': { default: {props:['modelValue','enabled','activePage','chatUnreadCount'],emits:['update:modelValue','search','trash','community','chat','analytics','settings','manage'],setup(props,{emit}){return()=>vue.h('aside',{'data-workspace-rail':'', 'data-active-page':props.activePage},[
@@ -256,8 +259,8 @@ test('profile editing and logout remain available with and without the Pomodoro 
    if(docked){h.click(h.find(node=>node.props['aria-label']==='workspaceNav.sections.notes'));await settle();h.click(h.find(node=>node.props['aria-label']==='pomodoro.expandToNavbar'));await settle()}
    assert.ok(h.find(node=>node.props['data-user-profile']!==undefined))
    h.click(h.find(node=>node.props['aria-label']==='account.menuLabel'));await settle()
-   h.click(h.find(node=>node.props.role==='menuitem'&&h.text(node)==='account.editProfile'));await settle()
-   assert.ok(h.find(node=>node.text==='Settings'));assert.equal(h.find(node=>node.props.role==='menu'&&node.props.id!=='pomodoro-options'),undefined)
+   h.click(h.find(node=>node.props.role==='menuitem'&&h.text(node)==='account.viewProfile'));await settle()
+   assert.ok(h.find(node=>node.text==='Profile'));assert.equal(h.find(node=>node.props.role==='menu'&&node.props.id!=='pomodoro-options'),undefined)
   }
   h.click(h.find(node=>node.props['aria-label']==='account.menuLabel'));await settle()
   h.click(h.find(node=>node.props.role==='menuitem'&&h.text(node)==='app.signOut'));await settle()
@@ -433,18 +436,22 @@ test('toast notifications stay above the most recently opened modal and return t
   assert.equal(disconnected,true)
 })
 
-test('workspace management, profile editing and Settings navigation open the correct sidebar section',async()=>{
+test('workspace management, standalone Profile page and Settings navigation open the correct screen',async()=>{
   const h=harness()
-  let workspaceEvents,settingsProps
+  let workspaceEvents,settingsProps,profileProps
   h.dependencies['@/views/WorkspaceTabs.vue']={default:{emits:['manage-workspaces'],setup(_props,{emit}){workspaceEvents=emit;return()=>vue.h('div','Workspace')}}}
   h.dependencies['@/views/WorkspaceCustomizer.vue']={__esModule:true,default:{props:['initialSection','focusAccount'],setup(props){settingsProps=props;return()=>vue.h('div','Settings')}}}
+  h.dependencies['@/views/ProfileView.vue']={__esModule:true,default:{props:['userId','canGoBack'],setup(props){profileProps=props;return()=>vue.h('div','Profile')}}}
   const app=h.renderer.createApp(h.component('src/App.vue'));app.config.globalProperties.$t=key=>key
   try{
     app.mount(h.root);await settle()
     workspaceEvents('manage-workspaces');await settle();assert.equal(settingsProps.initialSection,'workspaces')
     h.click(h.find(node=>node.props['aria-label']==='account.menuLabel'));await settle()
-    h.click(h.find(node=>node.tag==='button'&&h.text(node).includes('account.editProfile')));await settle()
-    assert.equal(settingsProps.initialSection,'account');assert.equal(settingsProps.focusAccount,1)
+    h.click(h.find(node=>node.tag==='button'&&h.text(node).includes('account.viewProfile')));await settle()
+    assert.equal(profileProps.userId,'owner');assert.equal(profileProps.canGoBack,true)
+    h.click(h.find(node=>node.props['aria-label']==='account.menuLabel'));await settle()
+    h.click(h.find(node=>node.tag==='button'&&h.text(node).includes('app.settings')));await settle()
+    assert.equal(settingsProps.initialSection,'general')
     h.click(h.find(node=>node.props['aria-label']==='workspaceNav.sections.notes'));await settle()
     h.click(h.find(node=>node.props['aria-label']==='app.settings'));await settle()
     assert.equal(settingsProps.initialSection,'general')
@@ -848,7 +855,7 @@ test('all analytics report sections render together, including finance, without 
  }finally{app.unmount()}
 })
 
-test('settings renders preferences, account, workspaces and module controls across clean master-detail tabs',async()=>{
+test('settings renders appearance, security, workspaces and module controls across clean master-detail tabs without profile editor',async()=>{
  const h=harness()
  h.dependencies['@/lib/themePalettes']=load(fs.readFileSync('src/lib/themePalettes.ts','utf8'))
  h.dependencies['@/lib/sharing']={shareableModules:['plans','detailed']}
@@ -860,9 +867,14 @@ test('settings renders preferences, account, workspaces and module controls acro
  const app=h.renderer.createApp(h.component('src/views/WorkspaceCustomizer.vue'))
  try{
   app.mount(h.root);await settle()
-  assert.ok(h.find(node=>node.props['data-account-settings']==='profile'))
   assert.ok(h.find(node=>node.props.id==='general-preferences'))
+  assert.ok(h.find(node=>node.props['data-settings-profile-link']!==undefined))
+  assert.equal(h.find(node=>node.props['data-account-settings']==='profile'),undefined)
   assert.equal(h.find(node=>node.props['data-workspace-rail']!==undefined),undefined)
+  // Switch to security tab
+  h.find(node=>node.props['data-settings-tab']==='security').props.onClick()
+  await settle()
+  assert.ok(h.find(node=>node.props['data-account-settings']==='security'))
   // Switch to workspaces tab
   h.find(node=>node.props['data-settings-tab']==='workspaces').props.onClick()
   await settle()

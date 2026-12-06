@@ -79,10 +79,10 @@ async function compressGalleryPhoto(file: File): Promise<Blob> {
   }
 }
 
-export async function uploadProfileGalleryPhoto(file: File, userId: string) {
+async function uploadSizedProfilePhoto(file: File, userId: string, folder: 'gallery' | 'cover' | 'activities') {
   if (!userId) throw new Error('PROFILE_ACCESS_DENIED')
   const blob = await compressGalleryPhoto(file)
-  const path = `${userId}/gallery/${Date.now()}-${crypto.randomUUID()}.${extensionFor(blob.type)}`
+  const path = `${userId}/${folder}/${Date.now()}-${crypto.randomUUID()}.${extensionFor(blob.type)}`
   const { error } = await supabase.storage.from(profileAvatarBucket).upload(path, blob, {
     contentType: blob.type,
     cacheControl: '31536000',
@@ -95,6 +95,18 @@ export async function uploadProfileGalleryPhoto(file: File, userId: string) {
     throw new Error('PROFILE_PHOTO_UPLOAD_FAILED')
   }
   return { url: data.publicUrl, path }
+}
+
+export function uploadProfileGalleryPhoto(file: File, userId: string) {
+  return uploadSizedProfilePhoto(file, userId, 'gallery')
+}
+
+export function uploadProfileCoverPhoto(file: File, userId: string) {
+  return uploadSizedProfilePhoto(file, userId, 'cover')
+}
+
+export function uploadActivityCoverPhoto(file: File, userId: string) {
+  return uploadSizedProfilePhoto(file, userId, 'activities')
 }
 
 export async function removeUploadedProfileAvatar(path: string) {

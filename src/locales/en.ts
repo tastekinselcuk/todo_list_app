@@ -9,9 +9,34 @@ export default {
     collections:'Collections',newCollection:'New collection',editCollection:'Edit collection',collectionName:'Collection name',collectionPlaceholder:'Create a collection… Favorites, Science books',create:'Create',color:'Collection color',general:'General',
     openCollection:'Open {name}',back:'Back to collections',itemCount:'{count} items',completedCount:'{count} completed',emptyCollection:'No items yet',startHint:'Bring books, movies, series and places together in your own collections.',emptyHint:'This collection is empty. Search above or add an item by name.',noMatches:'No items match these filters.',
     archivedCollections:'Archived collections',showArchived:'Show archive',showActive:'Show collections',archived:'Archived',archive:'Archive',restore:'Restore',undo:'Undo',noArchives:'No archived collections.',archiveHint:'Archiving preserves the contents. You can restore the collection at any time.',collectionArchived:'This collection is archived.',collectionArchivedToast:'Collection archived.',
+    duplicate:'Duplicate',collectionDuplicated:'Collection duplicated.',
+    deleteCollectionTitle:'Delete collection',deleteCollectionConfirm:'“{name}” will be permanently deleted. Its items remain safe in General or your other collections.',collectionDeleted:'Collection deleted.',
+    previewImage:'Preview image for {title}',
+    openExternalLink:'Open link',openExternalLinkItem:'{title}: Open link',
+    uploadCoverPhoto:'Upload image',uploadingPhoto:'Uploading…',removeCoverPhoto:'Remove image',
+    customSubtitle:'Subtitle / short note',customSubtitlePlaceholder:'Short note or description… (optional)',
+    customLinkUrl:'Link URL',customLinkPlaceholder:'https://... (optional link)',invalidLinkUrl:'Enter a valid https:// link.',
+    customTitlePlaceholder:'Enter item title…',
+    categoriesLabel:'Categories',newCategory:'New category',categoryNamePlaceholder:'Category name… Games, Cafes, Wishlist',
+    wantStatusLabel:'Pending label',doneStatusLabel:'Completed label',categoryWantPlaceholder:'Pending',categoryDonePlaceholder:'Done',
+    categoryCreated:'Category created.',categoryDeleted:'Category removed.',
+    deleteCategoryTitle:'Remove category',deleteCategoryConfirm:'The “{name}” custom category will be removed. Existing cards in this category will remain intact.',
     organize:'Choose collections',organizeItem:'{title}: choose collections',organizeHint:'Keep the same item in several collections. With none selected, it appears in General.',noCollectionsHint:'Create a collection from the collections screen first.',saved:'Changes saved.',added:'Added to collection.',alreadyInCollection:'Already in this collection.',deleteItem:'{title}: move to trash',
     type:'Content type',allTypes:'All types',filterType:'Filter by type',filterStatus:'Filter by status',add:'Add',addByName:'Add directly with this name',catalogUnavailable:'Movie and series search is currently unavailable. Type a name and use Add to save it.',loading:'Loading…',retry:'Retry',toggleStatus:'{title}: {status}, click to change',
-    states:{book:{want:'Unread',done:'Read'},movie:{want:'Unwatched',done:'Watched'},series:{want:'Unwatched',done:'Watched'},place:{want:'Not visited',done:'Visited'}},
+    states:{book:{want:'Unread',done:'Read'},movie:{want:'Unwatched',done:'Watched'},series:{want:'Unwatched',done:'Watched'},place:{want:'Not visited',done:'Visited'},custom:{want:'Pending',done:'Done'}},
+    openInMaps:'Open in Maps',
+    openInMapsItem:'{title}: Open in Maps',
+    manualMapUrlPlaceholder:'Paste Google Maps link (https://...)',
+    addManualPlace:'Add Place',
+    manualPlaceHint:'Couldn’t find the place? Paste a Google Maps link to add it directly.',
+    photoAttribution:'Photo: {name} · Google',
+    invalidMapUrl:'Enter a valid https:// map link.',
+    coverImageUrl:'Cover image URL',
+    coverImagePlaceholder:'https://... (optional image link)',
+    findPlacePhoto:'Find profile photo',
+    fetchingPhoto:'Searching…',
+    photoNotFound:'No profile photo was found for this place.',
+    invalidImageUrl:'Enter a valid https:// image link.',
     errors:{setup:'The My Lists database update is required for collections. Your existing items are preserved in General.',conflict:'This record changed elsewhere. Refresh and retry.',permission:'You do not have permission to edit this collection.',archived:'This collection is archived or unavailable.',inTrash:'This item is in the trash. Restore it first.',duplicate:'A collection with this name already exists. Choose another name.',failed:'The action could not be completed. Check your connection and retry.'}
   },
   study:{
@@ -391,7 +416,7 @@ export default {
     weekly: 'This week', viewReport: 'Open analytics', weeklySummary: '{focus} focus · {count} notes completed',
   },
   account: {
-    title: 'My account', scope: 'Applies to all workspaces', menuLabel: 'User menu', editProfile: 'Edit profile',
+    title: 'My account', scope: 'Applies to all workspaces', menuLabel: 'User menu', editProfile: 'Edit profile', viewProfile: 'My profile',
     displayName: 'Display name', namePlaceholder: 'Your name', profileHint: 'Shown in your profile and user menu.', profileSaved: 'Profile saved.',
     avatarPhoto: 'Profile photo', uploadPhoto: 'Upload Photo', removePhoto: 'Remove Photo', photoUrlPlaceholder: 'or photo URL (https://...)', photoHint: 'PNG, JPG, or WebP (max 5 MB). Automatically square-cropped.',
     avatarColor: 'Profile color', tones: { slate: 'Neutral', indigo: 'Indigo', emerald: 'Green', amber: 'Amber', rose: 'Rose' },
@@ -797,15 +822,21 @@ export default {
   settingsNav: {
     searchPlaceholder: 'Search settings...',
     searchEmpty: 'No matching settings section found.',
+    profileShortcutHint: 'Your profile photo, bio, and showcase live on your dedicated Profile page.',
     groups: {
-      account: 'Account',
+      account: 'Account & Appearance',
       workspace: 'Workspace',
     },
     tabs: {
+      appearance: {
+        label: 'Appearance & Language',
+        description: 'Customize app language, light/dark mode, and color palette.',
+        keywords: 'language appearance theme light dark color palette preferences',
+      },
       profile: {
-        label: 'Profile & Preferences',
-        description: 'Display name, handle, language, theme, and color palette.',
-        keywords: 'profile display name handle username language theme light dark palette color',
+        label: 'Appearance & Language',
+        description: 'Customize app language, light/dark mode, and color palette.',
+        keywords: 'language appearance theme light dark palette color',
       },
       security: {
         label: 'Security & Session',
@@ -1505,13 +1536,15 @@ periodicTasks: {
       movie: 'Movie',
       series: 'Series',
       place: 'Place',
-      book: 'Book'
+      book: 'Book',
+      custom: 'Custom'
     },
     searchPlaceholders: {
       movie: 'Search movie title…',
       series: 'Search series title…',
-      place: 'Search city, venue or place…',
-      book: 'Search book or author…'
+      place: 'Search business, place, or paste a Google Maps link…',
+      book: 'Search book or author…',
+      custom: 'Enter custom item title…'
     },
     filters: {
       all: 'All',

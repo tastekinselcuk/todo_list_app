@@ -21,14 +21,14 @@
     
     <WorkspaceRail :model-value="currentWorkspaceModule" :active-page="currentView" :enabled="enabledModules" :workspace-name="workspaces.active?.name" :chat-unread-count="chatStore.totalUnreadCount" @update:model-value="goToWorkspace" @search="openWorkspaceAction('search')" @trash="openWorkspaceAction('trash')" @community="navigate('community')" @chat="navigate('chat')" @analytics="navigate('analytics')" @settings="navigate('settings')" @manage="openWorkspaceSettings" />
 
-    <UserProfileMenu v-if="!isTimerDocked" class="app-profile" :active-view="currentView" :visible="isNavbarVisible" :docked="false" @edit="openAccountSettings" @logout="handleLogout('local')" @reveal="revealNavigation" />
+    <UserProfileMenu v-if="!isTimerDocked" class="app-profile" :active-view="currentView" :visible="isNavbarVisible" :docked="false" @profile="openProfile()" @settings="navigate('settings')" @edit="openProfile()" @logout="handleLogout('local')" @reveal="revealNavigation" />
 
-    <div class="app-content workspace-layout px-4 sm:px-6" :data-workspace-wide="settingsStore.isFullScreen ? '' : undefined" :data-page-layout="currentView !== 'workspace' ? '' : undefined" :data-chat-full="currentView === 'chat' && !isTimerDocked ? '' : undefined" :class="currentView === 'chat' ? 'h-dvh overflow-hidden pb-2.5 flex flex-col' : currentView === 'workspace' ? 'pb-2.5' : 'pb-8'" :style="{ '--app-top-space': currentView === 'chat' ? (isTimerDocked ? '4.5rem' : '0.625rem') : (isTimerDocked ? '5rem' : showTimerCard ? '2rem' : '4.25rem') }">
+    <div class="app-content workspace-layout px-4 sm:px-6" :data-workspace-wide="settingsStore.isFullScreen ? '' : undefined" :data-page-layout="currentView !== 'workspace' ? '' : undefined" :data-chat-full="currentView === 'chat' && !isTimerDocked ? '' : undefined" :class="currentView === 'chat' ? 'h-dvh overflow-hidden pb-2.5 flex flex-col' : currentView === 'workspace' ? 'pb-2.5' : 'pb-8'" :style="{ '--app-top-space': currentView === 'chat' || currentView === 'profile' ? (isTimerDocked ? '4.5rem' : '0.625rem') : (isTimerDocked ? '5rem' : showTimerCard ? '2rem' : '4.25rem') }">
 
       <div v-show="showTimerCard || isTimerDocked || hasActiveFocus" class="pomodoro-host mx-auto grid shrink-0" :style="{ gridTemplateRows: isTimerDocked ? '0fr' : '1fr' }" :class="[isTimerDocked ? 'mb-0' : 'mb-6', settingsStore.isFullScreen ? 'max-w-[98%]' : 'max-w-5xl']">
         <div class="min-h-0 overflow-hidden">
           <PomodoroTimer :navbar-visible="isNavbarVisible" :docked="isTimerDocked" :attached="workspacePinned" :header-offset="headerOffset" @expand="isNavbarExpanded = true" @collapse="restoreTimerCard" @focus-task="openFocusTask">
-            <template #profile><UserProfileMenu :embedded="true" :active-view="currentView" :visible="isNavbarVisible" :docked="true" @edit="openAccountSettings" @logout="handleLogout('local')" @reveal="revealNavigation" /></template>
+            <template #profile><UserProfileMenu :embedded="true" :active-view="currentView" :visible="isNavbarVisible" :docked="true" @profile="openProfile()" @settings="navigate('settings')" @edit="openProfile()" @logout="handleLogout('local')" @reveal="revealNavigation" /></template>
           </PomodoroTimer>
         </div>
       </div>
@@ -41,8 +41,10 @@
 
         <AnalyticsView v-else-if="currentView === 'analytics'" :initial-section="analyticsSection" :finance-month="analyticsFinanceMonth" @enter-workspace="goToWorkspace" />
 
+        <ProfileView v-else-if="currentView === 'profile'" :user-id="activeProfileUserId" :can-go-back="true" :docked-header="isTimerDocked" @back="navigate(profileReturnView)" @open-settings="navigate('settings')" @open-chat="navigate('chat')" @open-profile="openProfile" @logout="handleLogout" />
+
         <div v-else-if="currentView === 'settings'" class="min-w-0">
-          <WorkspaceCustomizer :focus-account="accountFocusRequest" :focus-workspaces="workspaceFocusRequest" :initial-section="settingsSection" @logout="handleLogout" />
+          <WorkspaceCustomizer :focus-account="accountFocusRequest" :focus-workspaces="workspaceFocusRequest" :initial-section="settingsSection" @open-profile="openProfile()" @logout="handleLogout" />
         </div>
 
         <div 
@@ -66,7 +68,6 @@
     <SharingDialog />
     <FocusRoomDialog />
     <VoiceRoomPanel />
-    <PublicProfileDialog />
     <ProfilePhotoLightbox />
     
   </div>
@@ -88,6 +89,8 @@ import { startWorkspaceReminders } from '@/lib/workspaceReminders'
 import { useSharingStore } from '@/stores/sharing'
 import { useTeamsStore } from '@/stores/teams'
 import { useChatStore } from '@/stores/chat'
+import { useProfileStore } from '@/stores/profile'
+import { usePresenceStore } from '@/stores/presence'
 import { workspaceSectionFor } from '@/lib/workspaceSections'
 import { supabase } from '@/lib/supabase'
 import { navigationModules } from '@/lib/moduleCatalog'
@@ -95,13 +98,14 @@ import { discardStoredInputDrafts } from '@/lib/storage'
 import SharingDialog from '@/components/SharingDialog.vue'
 import FocusRoomDialog from '@/features/pomodoro/components/FocusRoomDialog.vue'
 import VoiceRoomPanel from '@/components/ui/VoiceRoomPanel.vue'
-import PublicProfileDialog from '@/components/ui/PublicProfileDialog.vue'
 import ProfilePhotoLightbox from '@/components/ui/ProfilePhotoLightbox.vue'
+import { PUBLIC_PROFILE_EVENT, type PublicProfileRequest } from '@/lib/publicProfile'
 import MfaGate from '@/components/MfaGate.vue'
 
 const CommunityGroupsView=defineAsyncComponent(()=>import('@/views/CommunityGroupsView.vue'))
 const ChatView=defineAsyncComponent(()=>import('@/views/ChatView.vue'))
 const AnalyticsView=defineAsyncComponent(()=>import('@/views/AnalyticsView.vue'))
+const ProfileView=defineAsyncComponent(()=>import('@/views/ProfileView.vue'))
 import WorkspaceTabs from '@/views/WorkspaceTabs.vue'
 import LoginSignup from '@/views/LoginSignup.vue'
 import PomodoroTimer from "@/features/pomodoro/components/PomodoroTimer.vue"
@@ -121,6 +125,8 @@ const focusTimer = usePomodoroStore()
 const sharing = useSharingStore()
 const teamsStore = useTeamsStore()
 const chatStore = useChatStore()
+const profileStore = useProfileStore()
+const presenceStore = usePresenceStore()
 const { t } = useI18n()
 watch(() => `${authStore.user?.id || ''}:${authStore.sessionPersistent}`, () => {
   if (authStore.user && authStore.sessionPersistent === false) uiStore.addToast(t('auth.sessionTemporary'), 'warning')
@@ -129,7 +135,9 @@ watch(() => `${authStore.user?.id || ''}:${authStore.sessionPersistent}`, () => 
 const isNavbarExpanded = computed({ get: () => settingsStore.isPomodoroDocked, set: value => { settingsStore.isPomodoroDocked = value } })
 const calendarConnectionResult = typeof window !== 'undefined' && window.location?.href ? calendarReturn(window.location.href) : null
 let pendingCalendarReturn=Boolean(calendarConnectionResult)
-const currentView = ref<'workspace' | 'community' | 'chat' | 'analytics' | 'settings'>('workspace')
+const currentView = ref<'workspace' | 'community' | 'chat' | 'analytics' | 'settings' | 'profile'>('workspace')
+const activeProfileUserId = ref<string | null>(null)
+const profileReturnView = ref<'workspace' | 'community' | 'chat' | 'analytics' | 'settings'>('workspace')
 const enabledModules = computed<string[]>(() => navigationModules.filter(module => settingsStore.isModuleActive(module.id)).map(module => module.id))
 const workspaceTabs = ref<InstanceType<typeof WorkspaceTabs>>()
 const pendingWorkspaceAction = ref<'search' | 'trash' | null>(null)
@@ -156,7 +164,19 @@ const workspaceNavigationRequest = ref(0)
 const accountFocusRequest = ref(0)
 const workspaceFocusRequest = ref(0)
 const settingsSection=ref('general')
-function openAccountSettings() { accountFocusRequest.value++; navigate('settings');settingsSection.value='account' }
+function openProfile(userId?: string | null) {
+  if (currentView.value !== 'profile') {
+    profileReturnView.value = currentView.value
+  }
+  activeProfileUserId.value = userId || authStore.user?.id || null
+  pendingWorkspaceAction.value = null
+  revealNavigation()
+  currentView.value = 'profile'
+}
+function handleOpenPublicProfile(event: Event) {
+  const detail = (event as CustomEvent<PublicProfileRequest>)?.detail
+  if (detail?.userId) openProfile(detail.userId)
+}
 function openWorkspaceSettings() { workspaceFocusRequest.value++;navigate('settings');settingsSection.value='workspaces' }
 const isNavbarVisible = ref(true)
 const workspaceScrollDistances = { reveal: 40, hide: 56 }
@@ -192,10 +212,11 @@ function handleNavigationKey(event: KeyboardEvent) {
 }
 function handleSharingConflict() { uiStore.addToast(t('sharing.conflict'), 'warning') }
 function handleSharingSaveError() { uiStore.addToast(t('sharing.errors.SAVE_FAILED'), 'error') }
-function navigate(view: 'workspace' | 'community' | 'chat' | 'analytics' | 'settings') {
+function navigate(view: 'workspace' | 'community' | 'chat' | 'analytics' | 'settings' | 'profile') {
   pendingWorkspaceAction.value = null
   if(view==='analytics'){analyticsSection.value='activity';analyticsFinanceMonth.value=undefined}
   if(view==='settings')settingsSection.value='general'
+  if(view==='profile'&&!activeProfileUserId.value)activeProfileUserId.value=authStore.user?.id||null
   revealNavigation()
   currentView.value = view
 }
@@ -329,6 +350,7 @@ onMounted(async () => {
   window.addEventListener('workspace-open-item', handleWorkspaceOpenItem)
   window.addEventListener('workspace-open-community', handleWorkspaceOpenCommunity)
   window.addEventListener('workspace-open-chat', handleWorkspaceOpenChat)
+  window.addEventListener(PUBLIC_PROFILE_EVENT, handleOpenPublicProfile)
   themeStore.initializeTheme()
   try {
     stopAuthListener = authStore.setupAuthListener()
@@ -340,6 +362,7 @@ onUnmounted(() => {
   stopAuthListener?.()
   stopReminders?.()
   sharing.stop()
+  presenceStore.stop()
   window.removeEventListener('scroll', handleScroll)
   window.removeEventListener('keydown', handleNavigationKey)
   window.removeEventListener('sharing-conflict', handleSharingConflict)
@@ -347,6 +370,7 @@ onUnmounted(() => {
   window.removeEventListener('workspace-open-item', handleWorkspaceOpenItem)
   window.removeEventListener('workspace-open-community', handleWorkspaceOpenCommunity)
   window.removeEventListener('workspace-open-chat', handleWorkspaceOpenChat)
+  window.removeEventListener(PUBLIC_PROFILE_EVENT, handleOpenPublicProfile)
   if (scrollFrame) cancelAnimationFrame(scrollFrame)
 })
 
@@ -356,7 +380,8 @@ watch(() => authStore.user?.id, async (id, previous) => {
   pendingWorkspaceAction.value = null
   targetWorkspaceTab.value = undefined
   targetWorkspaceView.value = undefined;currentWorkspaceView.value=undefined
-  if (id) { discardStoredInputDrafts(id);await workspaces.load();if(workspaces.error==='MFA_REQUIRED')window.dispatchEvent(new Event('mfa-required'));void chatStore.loadConversations();if(pendingCalendarReturn&&authStore.user?.id===id){pendingCalendarReturn=false;goToWorkspace('tasks')} }
+  if (id) { discardStoredInputDrafts(id);void profileStore.load?.(true);presenceStore.start(id);await workspaces.load();if(workspaces.error==='MFA_REQUIRED')window.dispatchEvent(new Event('mfa-required'));void chatStore.loadConversations();if(pendingCalendarReturn&&authStore.user?.id===id){pendingCalendarReturn=false;goToWorkspace('tasks')} }
+  else { presenceStore.stop() }
 }, { immediate: true, flush: 'sync' })
 watch(() => workspaces.activeId, (id,previous) => {
   pendingWorkspaceAction.value = null
