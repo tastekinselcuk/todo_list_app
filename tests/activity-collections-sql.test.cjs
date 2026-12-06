@@ -74,7 +74,8 @@ test('google places migration allows google_places source and place-search/place
   await f.as(f.owner,'postgres')
   await db.exec(budgets.slice(0,budgets.indexOf('-- Register as a PostgREST'))+'commit;')
   await db.exec("create or replace function public.ai_apply_note_write_mode(existing_text text,incoming_text text,write_mode text default 'replace',section_heading text default null,target_format text default 'plain') returns text language sql immutable as $$ select coalesce(incoming_text,'') $$;")
-  await db.exec(fs.readFileSync('supabase/migrations/202612040001_google_places_activities.sql','utf8'))
+  await db.exec("create or replace function public.session_mfa_satisfied() returns boolean language sql stable as $$ select true $$;")
+  await db.exec(fs.readFileSync('supabase/migrations/202612040003_google_places_activities.sql','utf8'))
 
   await f.as(f.owner)
   const place=(await mutate('item.add',uuid(30),{type:'place',title:'Moda Kahve',subtitle:'Kadıköy',external_source:'google_places',external_id:'ChIJ123456',meta:{googleMapsUri:'https://maps.google.com/?cid=123'}})).item
@@ -110,7 +111,8 @@ test('custom categories, collection duplication and collection deletion respect 
   await as(owner,'postgres')
   await db.exec(budgets.slice(0,budgets.indexOf('-- Register as a PostgREST'))+'commit;')
   await db.exec("create or replace function public.ai_apply_note_write_mode(existing_text text,incoming_text text,write_mode text default 'replace',section_heading text default null,target_format text default 'plain') returns text language sql immutable as $$ select coalesce(incoming_text,'') $$;")
-  await db.exec(fs.readFileSync('supabase/migrations/202612040001_google_places_activities.sql','utf8'))
+  await db.exec("create or replace function public.session_mfa_satisfied() returns boolean language sql stable as $$ select true $$;")
+  await db.exec(fs.readFileSync('supabase/migrations/202612040003_google_places_activities.sql','utf8'))
   await db.exec(fs.readFileSync('supabase/migrations/202612050002_activity_custom_categories.sql','utf8'))
 
   await as(owner)

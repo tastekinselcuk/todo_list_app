@@ -77,8 +77,8 @@ test('detailed-note filters start clear and reset after leaving while the saved 
 })
 test('returning to lists shows collections with clear filters, while explicit search can still reveal a collection',async()=>{
  const lib=evaluate(fs.readFileSync('src/features/activity_lists/lib/collections.ts','utf8'))
- const store=vue.reactive({collections:[{id:'collection',name:'Books'}],items:[{id:'book',type:'book',status:'done'}],memberships:[{item_id:'book',group_id:'collection'}],inCollection(id){return lib.collectionItems(this.items,this.memberships,id)},async loadItems(){return true}})
- const f=cachedController('src/features/activity_lists/components/ActivityLists.vue',{'@/stores/workspaces':{useWorkspacesStore:()=>({sessionKey:'owner:workspace'})},'../stores/activityLists':{useActivityListsStore:()=>store},'../lib/collections':lib,'../lib/providers':{},'./ActivityCard.vue':{},'./ActivityCollectionEditor.vue':{}},{'activity-open-collection':'collection','activity-search':'stale query'})
+ const store=vue.reactive({collections:[{id:'collection',name:'Books'}],categories:[],items:[{id:'book',type:'book',status:'done'}],memberships:[{item_id:'book',group_id:'collection'}],inCollection(id){return lib.collectionItems(this.items,this.memberships,id)},async loadItems(){return true}})
+ const f=cachedController('src/features/activity_lists/components/ActivityLists.vue',{'@/components/ui/ColorPalette.vue':{},'@/lib/profileAvatars':{uploadActivityCoverPhoto:async()=>({url:'',path:''})},'@/stores/auth':{useAuthStore:()=>({user:{id:'owner'}})},'@/stores/workspaces':{useWorkspacesStore:()=>({sessionKey:'owner:workspace'})},'../stores/activityLists':{useActivityListsStore:()=>store},'../lib/collections':lib,'../lib/providers':{safeHttpsUrl:()=>null},'./ActivityCard.vue':{},'./ActivityCollectionEditor.vue':{}},{'activity-open-collection':'collection','activity-search':'stale query'})
  try{
   assert.equal(f.state.opened.value,'');assert.equal(f.state.searchQuery.value,'')
   f.state.opened.value='collection';await settle();f.state.typeFilter.value='movie';f.state.statusFilter.value='want';f.state.searchQuery.value='old';f.state.showArchived.value=true

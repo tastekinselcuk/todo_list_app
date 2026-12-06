@@ -1,4 +1,4 @@
--- Apply after 202612040001_google_places_activities.sql.
+-- Apply after 202612040003_google_places_activities.sql.
 begin;
 
 do $$
@@ -43,6 +43,12 @@ grant select on public.activity_custom_categories to authenticated;
 drop policy if exists activity_custom_category_read on public.activity_custom_categories;
 create policy activity_custom_category_read on public.activity_custom_categories
   for select to authenticated using (public.collection_access(collection_id));
+
+drop policy if exists require_verified_mfa on public.activity_custom_categories;
+create policy require_verified_mfa on public.activity_custom_categories
+  as restrictive for all to authenticated
+  using ((select public.session_mfa_satisfied()))
+  with check ((select public.session_mfa_satisfied()));
 
 create or replace function public.activity_library_load(wid uuid) returns jsonb
 language plpgsql stable security definer set search_path = public, pg_temp as $$
