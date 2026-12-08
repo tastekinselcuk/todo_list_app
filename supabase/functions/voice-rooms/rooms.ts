@@ -2,17 +2,22 @@ import { AccessToken, RoomServiceClient, TrackSource } from 'npm:livekit-server-
 
 const roomPrefix = 'pomodolist-voice-'
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const anyUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const actions = ['list', 'create', 'join', 'leave', 'end', 'hand', 'approve', 'accept', 'decline', 'reject', 'demote', 'step-down', 'mute', 'assign-moderator', 'revoke-moderator'] as const
 type Action = typeof actions[number]
 const categories = ['general', 'exam', 'coding', 'language', 'academic', 'business', 'design'] as const
 type RoomModerator = {
   identity: string
+  profileId?: string
+  username?: string
   name: string
   avatarUrl?: string
   assignedAt: number
 }
 type RoomDetails = {
   host: string
+  hostProfileId?: string
+  hostUsername?: string
   hostName?: string
   hostAvatarUrl?: string
   moderators: RoomModerator[]
@@ -20,6 +25,11 @@ type RoomDetails = {
   category: typeof categories[number]
   description: string
   mode: 'speaker' | 'listen'
+}
+
+function safeLivekitAvatar(url?: string): string {
+  const trimmed = typeof url === 'string' ? url.trim() : ''
+  return trimmed && trimmed.length <= 4096 ? trimmed : ''
 }
 
 export function readDetails(metadata: string): RoomDetails | null {
@@ -33,16 +43,20 @@ export function readDetails(metadata: string): RoomDetails | null {
           if (typeof value.identity !== 'string' || !/^[a-f0-9]{64}$/.test(value.identity)) return []
           return [{
             identity: value.identity,
+            profileId: typeof value.profileId === 'string' && anyUuid.test(value.profileId) ? value.profileId : undefined,
+            username: typeof value.username === 'string' && value.username.trim() ? value.username.trim().slice(0, 40) : undefined,
             name: typeof value.name === 'string' && value.name.trim() ? value.name.trim().slice(0, 60) : 'Moderatör',
-            avatarUrl: typeof value.avatarUrl === 'string' && value.avatarUrl.trim() ? value.avatarUrl.trim() : undefined,
+            avatarUrl: safeLivekitAvatar(value.avatarUrl) || undefined,
             assignedAt: typeof value.assignedAt === 'number' && Number.isFinite(value.assignedAt) ? value.assignedAt : 0,
           }]
         }).sort((left, right) => left.assignedAt - right.assignedAt)
       : []
     return {
       host: details.host,
+      hostProfileId: typeof details.hostProfileId === 'string' && anyUuid.test(details.hostProfileId) ? details.hostProfileId : undefined,
+      hostUsername: typeof details.hostUsername === 'string' && details.hostUsername.trim() ? details.hostUsername.trim().slice(0, 40) : undefined,
       hostName: typeof details.hostName === 'string' && details.hostName.trim() ? details.hostName.trim() : undefined,
-      hostAvatarUrl: typeof details.hostAvatarUrl === 'string' && details.hostAvatarUrl.trim() ? details.hostAvatarUrl.trim() : undefined,
+      hostAvatarUrl: safeLivekitAvatar(details.hostAvatarUrl) || undefined,
       moderators,
       title: details.title,
       category: details.category ?? 'general',
@@ -80,7 +94,16 @@ export function voiceRoomService(url: string, apiKey: string, apiSecret: string)
   apiUrl.protocol = apiUrl.protocol === 'wss:' ? 'https:' : 'http:'
   const media = new RoomServiceClient(apiUrl.href, apiKey, apiSecret, { requestTimeout: 8 })
 
-  async function ticket(code: string, details: RoomDetails, identity: string, displayName: string, isHost: boolean, avatarUrl?: string) {
+  async function ticket(
+    code: string,
+    details: RoomDetails,
+    identity: string,
+    displayName: string,
+    isHost: boolean,
+    avatarUrl?: string,
+    userId?: string,
+    username?: string,
+  ) {
     const moderator = details.moderators.find((candidate) => candidate.identity === identity)
     const isModerator = !isHost && Boolean(moderator)
     const attributes: Record<string, string> = {}
@@ -89,7 +112,10 @@ export function voiceRoomService(url: string, apiKey: string, apiSecret: string)
       attributes.voiceModerator = '1'
       attributes.voiceModeratorOrder = String(moderator?.assignedAt ?? 0)
     }
-    if (avatarUrl && avatarUrl.trim()) attributes.voiceAvatar = avatarUrl.trim()
+    if (userId && anyUuid.test(userId)) attributes.voiceProfileId = userId
+    if (username && username.trim()) attributes.voiceUsername = username.trim().slice(0, 40)
+    const safeAvatar = safeLivekitAvatar(avatarUrl)
+    if (safeAvatar) attributes.voiceAvatar = safeAvatar
     const token = new AccessToken(apiKey, apiSecret, {
       identity,
       name: displayName,
@@ -101,7 +127,7 @@ export function voiceRoomService(url: string, apiKey: string, apiSecret: string)
     return { url, token: await token.toJwt(), code, ...presentation }
   }
 
-  return async function execute(action: Action, body: Record<string, unknown>, user: { id: string; name: string; avatarUrl?: string }) {
+  return async function execute(action: Action, body: Record<string, unknown>, user: { id: string; name: string; username?: string; avatarUrl?: string }) {
     if (action === 'list') {
       const rooms = await media.listRooms()
       const active = []
@@ -116,20 +142,39 @@ export function voiceRoomService(url: string, apiKey: string, apiSecret: string)
         const participants = await media.listParticipants(room.name)
         const host = participants.find((participant) => participant.identity === details.host)
         const speakers = participants.filter((participant) => participant.permission?.canPublish)
-        const otherSpeakers = speakers.filter((participant) => participant.identity !== details.host).slice(0, 2)
+        const otherSpeakers = speakers.filter((participant) => participant.identity !== details.host)
+        const listeners = participants.filter((participant) => !participant.permission?.canPublish)
+        const orderedPreview = [
+          ...(host ? [host] : []),
+          ...otherSpeakers,
+          ...listeners,
+        ].slice(0, 4)
+        const previewParticipants = orderedPreview.map((participant) => ({
+          name: participant.name || 'Katılımcı',
+          avatarUrl: participant.attributes?.voiceAvatar || '',
+          role: participant.identity === details.host
+            ? 'host' as const
+            : participant.permission?.canPublish
+              ? (participant.attributes?.voiceModerator === '1' ? 'moderator' as const : 'speaker' as const)
+              : 'listener' as const,
+          profileId: participant.attributes?.voiceProfileId || '',
+        }))
         return {
           code,
           title: details.title,
           category: details.category,
           description: details.description,
           mode: details.mode,
+          hostProfileId: host?.attributes?.voiceProfileId || details.hostProfileId || '',
+          hostUsername: host?.attributes?.voiceUsername || details.hostUsername || '',
           hostName: host?.name || details.hostName || speakers[0]?.name || 'Ev Sahibi',
           hostAvatarUrl: host?.attributes?.voiceAvatar || details.hostAvatarUrl || speakers[0]?.attributes?.voiceAvatar || '',
           hostOnline: Boolean(host),
           participantCount: participants.length,
           speakerCount: speakers.length,
-          speakerNames: otherSpeakers.map((participant) => participant.name),
-          speakerAvatars: otherSpeakers.map((participant) => participant.attributes?.voiceAvatar || ''),
+          speakerNames: otherSpeakers.slice(0, 2).map((participant) => participant.name),
+          speakerAvatars: otherSpeakers.slice(0, 2).map((participant) => participant.attributes?.voiceAvatar || ''),
+          previewParticipants,
         }
       }))
       return { rooms: summaries.filter((item) => item.participantCount > 0) }
@@ -142,8 +187,10 @@ export function voiceRoomService(url: string, apiKey: string, apiSecret: string)
       const host = await identityFor(code, user.id)
       const details: RoomDetails = {
         host,
+        hostProfileId: user.id,
+        hostUsername: user.username?.trim() || '',
         hostName: user.name,
-        hostAvatarUrl: user.avatarUrl || '',
+        hostAvatarUrl: safeLivekitAvatar(user.avatarUrl),
         moderators: [],
         title,
         category: categories.find((category) => category === body.category) ?? 'general',
@@ -157,7 +204,7 @@ export function voiceRoomService(url: string, apiKey: string, apiSecret: string)
         maxParticipants: 50,
         metadata: JSON.stringify(details),
       })
-      return ticket(code, details, host, user.name, true, user.avatarUrl)
+      return ticket(code, details, host, user.name, true, user.avatarUrl, user.id, user.username)
     }
 
     const code = typeof body.code === 'string' ? body.code.trim().toLowerCase() : ''
@@ -181,7 +228,7 @@ export function voiceRoomService(url: string, apiKey: string, apiSecret: string)
         throw new VoiceRoomError('ALREADY_JOINED', 409)
       }
       if (participants.length >= room.maxParticipants) throw new VoiceRoomError('ROOM_FULL', 409)
-      return ticket(code, details, identity, user.name, isHost, user.avatarUrl)
+      return ticket(code, details, identity, user.name, isHost, user.avatarUrl, user.id, user.username)
     }
 
     const actor = await media.getParticipant(roomName, identity)
@@ -221,8 +268,10 @@ export function voiceRoomService(url: string, apiKey: string, apiSecret: string)
       const nextDetails: RoomDetails = {
         ...details,
         host: successor.participant.identity,
+        hostProfileId: successor.participant.attributes.voiceProfileId || successor.moderator.profileId || '',
+        hostUsername: successor.participant.attributes.voiceUsername || successor.moderator.username || '',
         hostName: successor.participant.name || successor.moderator.name,
-        hostAvatarUrl: successor.participant.attributes.voiceAvatar || successor.moderator.avatarUrl || '',
+        hostAvatarUrl: safeLivekitAvatar(successor.participant.attributes.voiceAvatar || successor.moderator.avatarUrl),
         moderators: details.moderators.filter((candidate) => candidate.identity !== successor.participant.identity),
       }
       await media.updateRoomMetadata(roomName, JSON.stringify(nextDetails))
@@ -292,8 +341,10 @@ export function voiceRoomService(url: string, apiKey: string, apiSecret: string)
             ...details,
             moderators: [...details.moderators, {
               identity: participant.identity,
+              profileId: participant.attributes.voiceProfileId || '',
+              username: participant.attributes.voiceUsername || '',
               name: participant.name || 'Moderatör',
-              avatarUrl: participant.attributes.voiceAvatar || '',
+              avatarUrl: safeLivekitAvatar(participant.attributes.voiceAvatar),
               assignedAt,
             }],
           }))
@@ -359,8 +410,10 @@ export function voiceRoomWebhookService(url: string, apiKey: string, apiSecret: 
     const nextDetails: RoomDetails = {
       ...details,
       host: successor.participant.identity,
+      hostProfileId: successor.participant.attributes.voiceProfileId || successor.moderator.profileId || '',
+      hostUsername: successor.participant.attributes.voiceUsername || successor.moderator.username || '',
       hostName: successor.participant.name || successor.moderator.name,
-      hostAvatarUrl: successor.participant.attributes.voiceAvatar || successor.moderator.avatarUrl || '',
+      hostAvatarUrl: safeLivekitAvatar(successor.participant.attributes.voiceAvatar || successor.moderator.avatarUrl),
       moderators: details.moderators.filter((candidate) => candidate.identity !== successor.participant.identity),
     }
     await media.updateRoomMetadata(roomName, JSON.stringify(nextDetails))

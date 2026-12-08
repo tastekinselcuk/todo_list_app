@@ -73,50 +73,50 @@ export function getCategoryConfig(cat: GroupCategory) {
     case 'exam':
       return {
         label: 'Sınav',
-        badgeClass: 'bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-500/20',
-        avatarClass: 'bg-indigo-600 text-yellow-300',
+        badgeClass: 'bg-sky-500/10 text-sky-700 dark:bg-sky-400/12 dark:text-sky-300 border border-sky-500/20',
+        avatarClass: 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300 border border-sky-500/20',
         icon: Triangle,
       }
     case 'coding':
       return {
         label: 'Yazılım',
-        badgeClass: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-500/20',
-        avatarClass: 'bg-emerald-600 text-yellow-300',
+        badgeClass: 'bg-emerald-500/10 text-emerald-700 dark:bg-emerald-400/12 dark:text-emerald-300 border border-emerald-500/20',
+        avatarClass: 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300 border border-emerald-500/20',
         icon: Zap,
       }
     case 'language':
       return {
         label: 'Dil',
-        badgeClass: 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-500/20',
-        avatarClass: 'bg-sky-500 text-emerald-100',
+        badgeClass: 'bg-blue-500/10 text-blue-700 dark:bg-blue-400/12 dark:text-blue-300 border border-blue-500/20',
+        avatarClass: 'bg-blue-500/12 text-blue-700 dark:bg-blue-400/15 dark:text-blue-300 border border-blue-500/20',
         icon: Globe,
       }
     case 'academic':
       return {
         label: 'Akademik',
-        badgeClass: 'bg-purple-50 text-purple-600 dark:bg-purple-950/60 dark:text-purple-300 border border-purple-500/20',
-        avatarClass: 'bg-zinc-800 text-rose-300',
+        badgeClass: 'bg-violet-500/10 text-violet-700 dark:bg-violet-400/12 dark:text-violet-300 border border-violet-500/20',
+        avatarClass: 'bg-violet-500/12 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300 border border-violet-500/20',
         icon: Rocket,
       }
     case 'business':
       return {
         label: 'İş & Girişim',
-        badgeClass: 'bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-500/20',
-        avatarClass: 'bg-amber-600 text-white',
+        badgeClass: 'bg-amber-500/10 text-amber-700 dark:bg-amber-400/12 dark:text-amber-300 border border-amber-500/20',
+        avatarClass: 'bg-amber-500/12 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300 border border-amber-500/20',
         icon: Briefcase,
       }
     case 'design':
       return {
         label: 'Tasarım',
-        badgeClass: 'bg-pink-50 text-pink-600 dark:bg-pink-950/60 dark:text-pink-300 border border-pink-500/20',
-        avatarClass: 'bg-rose-500 text-white',
+        badgeClass: 'bg-rose-500/10 text-rose-700 dark:bg-rose-400/12 dark:text-rose-300 border border-rose-500/20',
+        avatarClass: 'bg-rose-500/12 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300 border border-rose-500/20',
         icon: Palette,
       }
     default:
       return {
         label: 'Genel',
-        badgeClass: 'bg-slate-50 text-slate-600 dark:bg-slate-900 dark:text-slate-300 border border-border/40',
-        avatarClass: 'bg-indigo-500 text-white',
+        badgeClass: 'bg-muted/70 text-foreground/80 border border-border/60',
+        avatarClass: 'bg-primary/10 text-primary border border-primary/20',
         icon: Compass,
       }
   }

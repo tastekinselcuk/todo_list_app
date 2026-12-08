@@ -1,89 +1,19 @@
 <template>
-  <div class="profile-page page-width-transition mx-auto w-full min-w-0 max-w-6xl space-y-4 pb-8">
-    <!-- Top Bar aligned beside top-right Notification & Profile Menu -->
-    <header
-      class="flex min-h-10 flex-wrap items-center justify-between gap-2.5"
-      :class="{ 'sm:pr-[116px]': !dockedHeader }"
-    >
-      <div class="flex items-center gap-2">
-        <button
-          v-if="canGoBack && !editing"
-          type="button"
-          class="inline-flex h-9 items-center gap-1.5 rounded-full border border-border/65 bg-card/90 px-4 text-xs font-medium text-foreground shadow-2xs backdrop-blur-md transition-colors hover:bg-muted/70"
-          @click="emit('back')"
-        >
-          <ArrowLeft class="h-3.5 w-3.5" />
-          <span>Geri dön</span>
-        </button>
-        <span
-          v-else-if="editing"
-          class="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary/10 px-3.5 text-xs font-semibold text-primary"
-        >
-          <Pencil class="h-3.5 w-3.5" />
-          <span>Düzenleme modu</span>
-        </span>
-      </div>
-
-      <div v-if="profile?.is_owner" class="flex flex-wrap items-center gap-2">
-        <template v-if="editing">
-          <button
-            type="button"
-            class="inline-flex h-9 items-center gap-1.5 rounded-full border border-border/65 bg-card/90 px-4 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-muted/70 disabled:opacity-50"
-            :disabled="savingAll"
-            @click="cancelEditing"
-          >
-            <X class="h-3.5 w-3.5" />
-            <span>Vazgeç</span>
-          </button>
-          <button
-            type="button"
-            data-profile-save-all
-            class="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:opacity-45"
-            :disabled="savingAll || !hasDraftChanges || !draftName.trim()"
-            @click="saveAllChanges"
-          >
-            <Loader2 v-if="savingAll" class="h-3.5 w-3.5 animate-spin" />
-            <Check v-else class="h-3.5 w-3.5" />
-            <span>{{ savingAll ? 'Kaydediliyor…' : 'Kaydet' }}</span>
-          </button>
-        </template>
-        <template v-else>
-          <button
-            type="button"
-            data-profile-edit-toggle
-            class="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90"
-            @click="enterEditMode"
-          >
-            <Pencil class="h-3.5 w-3.5" />
-            <span>Profili düzenle</span>
-          </button>
-          <button
-            type="button"
-            data-profile-open-settings
-            class="inline-flex h-9 items-center gap-1.5 rounded-full border border-border/65 bg-card/90 px-4 text-xs font-medium text-foreground shadow-2xs backdrop-blur-md transition-colors hover:bg-muted/70"
-            @click="emit('open-settings')"
-          >
-            <SlidersHorizontal class="h-3.5 w-3.5 text-muted-foreground" />
-            <span>{{ t('app.settings') }}</span>
-          </button>
-        </template>
-      </div>
-    </header>
-
-    <div v-if="loading" class="flex min-h-80 items-center justify-center rounded-[24px] border border-border/60 bg-card/80">
+  <div class="profile-page page-width-transition mx-auto flex w-full min-w-0 max-w-[1040px] flex-col gap-5 pb-4">
+    <div v-if="loading" class="flex min-h-80 items-center justify-center rounded-[20px] border border-border/60 bg-card/80">
       <Loader2 class="h-5 w-5 animate-spin text-muted-foreground" />
     </div>
 
     <div
       v-else-if="error || !profile"
-      class="flex min-h-80 flex-col items-center justify-center gap-2.5 rounded-[24px] border border-border/60 bg-card/80 p-8 text-center"
+      class="flex min-h-80 flex-col items-center justify-center gap-2.5 rounded-[20px] border border-border/60 bg-card/80 p-8 text-center"
     >
       <p class="text-sm font-semibold text-foreground">Bu profil görüntülenemiyor.</p>
       <p class="max-w-sm text-xs text-muted-foreground">Profil gizli olabilir veya kullanıcıyla aranızda bir engelleme bulunabilir.</p>
       <button
         v-if="canGoBack"
         type="button"
-        class="mt-2 inline-flex h-9 items-center gap-1.5 rounded-full border border-border/65 bg-card px-4 text-xs font-medium text-foreground hover:bg-muted/60"
+        class="mt-2 inline-flex h-9 items-center gap-1.5 rounded-xl border border-border/65 bg-card px-4 text-xs font-medium text-foreground hover:bg-muted/60"
         @click="emit('back')"
       >
         <ArrowLeft class="h-3.5 w-3.5" />
@@ -92,22 +22,54 @@
     </div>
 
     <template v-else>
-      <p v-if="editError" role="alert" class="rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-2.5 text-xs font-medium text-destructive">
+      <p v-if="editError" role="alert" class="rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-2 text-xs font-medium text-destructive">
         {{ editError }}
       </p>
 
-      <!-- Hero Profile Card -->
-      <section class="overflow-hidden rounded-[24px] border border-border/60 bg-card/90 shadow-sm backdrop-blur-xl">
-        <!-- Cover Banner (Custom image or theme-adaptive horizon + inline edit overlay) -->
+      <!-- Visitor Preview Mode Banner ("View As") -->
+      <div
+        v-if="previewAsVisitor"
+        role="status"
+        data-profile-preview-banner
+        class="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-primary/30 bg-primary/8 px-4 py-2.5 text-xs text-foreground"
+      >
+        <div class="flex min-w-0 items-center gap-2">
+          <Eye class="h-4 w-4 shrink-0 text-primary" />
+          <span class="truncate font-medium">Profilini başka bir kullanıcının gözünden görüntülüyorsun</span>
+        </div>
+        <button
+          type="button"
+          data-profile-preview-exit
+          class="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3 text-[11px] font-semibold text-primary-foreground shadow-2xs transition-opacity hover:opacity-90"
+          @click="previewAsVisitor = false"
+        >
+          <X class="h-3 w-3" />
+          <span>Önizlemeden çık</span>
+        </button>
+      </div>
+
+      <!-- Profile Header: Rounded cover + overlapping circular avatar + open identity row -->
+      <header class="shrink-0">
+        <!-- Cover Banner -->
         <div
-          class="group/cover relative h-28 w-full overflow-hidden sm:h-36"
-          :class="!displayedCoverUrl ? bannerToneClasses[profile.avatar_tone] : 'bg-muted'"
+          ref="coverStage"
+          class="group/cover relative h-[clamp(7.5rem,17vh,10.5rem)] w-full overflow-hidden rounded-[20px] border border-border/50 shadow-2xs"
+          :class="[
+            displayedCoverUrl ? 'bg-muted' : ['bg-card/85', bannerToneClasses[profile.avatar_tone]],
+            repositioningCover ? ['touch-none select-none ring-2 ring-primary/70', draggingCover ? 'cursor-grabbing' : 'cursor-grab'] : '',
+          ]"
+          @pointerdown="startCoverDrag"
+          @pointermove="moveCoverDrag"
+          @pointerup="endCoverDrag"
+          @pointercancel="endCoverDrag"
         >
           <img
             v-if="displayedCoverUrl"
             :src="displayedCoverUrl"
             :alt="`${displayedName} kapak fotoğrafı`"
-            class="h-full w-full object-cover transition-transform duration-300"
+            draggable="false"
+            class="h-full w-full select-none object-cover"
+            :class="repositioningCover ? 'pointer-events-none' : 'transition-transform duration-300'"
             :style="{ objectPosition: `${displayedCoverFocalX}% ${displayedCoverFocalY}%` }"
           />
           <template v-else>
@@ -123,215 +85,381 @@
             </svg>
           </template>
 
-          <!-- Cover Edit Overlay (Edit Mode Only) -->
-          <template v-if="editing">
-            <label
-              v-if="!draftCoverUrl"
-              class="absolute inset-0 flex cursor-pointer items-center justify-center bg-black/15 backdrop-blur-[1px] transition-colors hover:bg-black/25"
-            >
-              <span class="inline-flex items-center gap-2 rounded-full bg-background/85 px-4 py-2 text-xs font-semibold text-foreground shadow-sm ring-1 ring-border/60 backdrop-blur-md">
-                <Camera class="h-4 w-4 text-primary" />
-                <span>Arka plan fotoğrafı ekle</span>
-              </span>
-              <input type="file" accept="image/png,image/jpeg,image/webp" class="sr-only" @change="handleCoverFile" />
-            </label>
+          <!-- Rule-of-thirds alignment grid while dragging cover in-frame -->
+          <div
+            v-if="repositioningCover"
+            class="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3 transition-opacity"
+            :class="draggingCover ? 'opacity-50' : 'opacity-20'"
+          >
+            <span v-for="cell in 9" :key="cell" class="border border-white/45" />
+          </div>
 
-            <div
-              v-else
-              class="absolute right-3 top-3 flex flex-wrap items-center gap-1.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover/cover:opacity-100 sm:focus-within:opacity-100"
+          <div
+            v-if="repositioningCover"
+            class="pointer-events-none absolute left-1/2 top-3 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/60 px-3 py-1 text-[11px] font-medium text-white shadow-sm backdrop-blur-md"
+          >
+            <Move class="h-3 w-3" />
+            <span>Çerçeve içinde sürükleyerek konumlandır</span>
+          </div>
+
+          <!-- Cover Controls: Owner Preview button in View Mode, Cover Edit/Reposition in Edit Mode -->
+          <div
+            v-if="isOwnerView"
+            class="absolute bottom-3 right-3 z-10 flex flex-wrap items-center justify-end gap-1.5"
+            @pointerdown.stop
+          >
+            <button
+              v-if="!editing"
+              type="button"
+              data-profile-preview-toggle
+              title="Profilini başka bir kullanıcının gözünden gör"
+              class="inline-flex h-8 items-center gap-1.5 rounded-xl border border-white/20 bg-black/55 px-3 text-xs font-medium text-white shadow-sm backdrop-blur-md transition-colors hover:bg-black/75"
+              @click="previewAsVisitor = true"
             >
-              <label class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-black/60 px-3 text-[11px] font-medium text-white backdrop-blur-md transition-colors hover:bg-black/75">
+              <Eye class="h-3.5 w-3.5" />
+              <span>Önizle</span>
+            </button>
+
+            <template v-else-if="repositioningCover">
+              <button
+                type="button"
+                class="inline-flex h-8 items-center gap-1 rounded-xl border border-white/20 bg-black/65 px-2.5 text-xs font-medium text-white shadow-sm backdrop-blur-md transition-colors hover:bg-black/85"
+                @click="centerDraftCover"
+              >
+                <span>Ortala</span>
+              </button>
+              <button
+                type="button"
+                data-cover-reposition-done
+                class="inline-flex h-8 items-center gap-1 rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90"
+                @click="repositioningCover = false"
+              >
+                <Check class="h-3.5 w-3.5" />
+                <span>Tamam</span>
+              </button>
+            </template>
+
+            <template v-else>
+              <label class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-white/20 bg-black/60 px-3 text-xs font-medium text-white shadow-sm backdrop-blur-md transition-colors hover:bg-black/80">
                 <Camera class="h-3.5 w-3.5" />
-                <span>Değiştir</span>
+                <span>{{ draftCoverUrl ? 'Değiştir' : 'Kapak ekle' }}</span>
                 <input type="file" accept="image/png,image/jpeg,image/webp" class="sr-only" @change="handleCoverFile" />
               </label>
               <button
+                v-if="draftCoverUrl"
                 type="button"
-                class="inline-flex h-8 items-center gap-1.5 rounded-full bg-black/60 px-3 text-[11px] font-medium text-white backdrop-blur-md transition-colors hover:bg-black/75"
-                @click="openCoverPositionDialog"
+                data-cover-reposition-start
+                class="inline-flex h-8 items-center gap-1.5 rounded-xl border border-white/20 bg-black/60 px-3 text-xs font-medium text-white shadow-sm backdrop-blur-md transition-colors hover:bg-black/80"
+                @click="startCoverReposition"
               >
                 <Crop class="h-3.5 w-3.5" />
                 <span>Kadrajla</span>
               </button>
               <button
+                v-if="draftCoverUrl"
                 type="button"
-                class="inline-flex h-8 items-center gap-1 rounded-full bg-black/60 px-2.5 text-[11px] font-medium text-white backdrop-blur-md transition-colors hover:bg-rose-600/90"
+                class="inline-flex h-8 items-center gap-1 rounded-xl border border-white/20 bg-black/60 px-2.5 text-xs font-medium text-white shadow-sm backdrop-blur-md transition-colors hover:bg-rose-600/90"
                 @click="removeDraftCover"
               >
                 <Trash2 class="h-3.5 w-3.5" />
                 <span>Kaldır</span>
               </button>
-            </div>
-          </template>
+            </template>
+          </div>
         </div>
 
-        <div class="px-5 pb-5 sm:px-7 sm:pb-6">
-          <div class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-            <!-- Left Identity Cluster -->
-            <div class="flex flex-1 flex-col gap-3.5 sm:flex-row sm:items-end sm:gap-5 min-w-0">
-              <div class="group/avatar relative -mt-12 shrink-0 self-start sm:-mt-14">
+        <!-- Open Identity Row -->
+        <div class="flex flex-col gap-3.5 px-2 sm:flex-row sm:items-start sm:gap-5 sm:px-5">
+          <!-- Overlapping Circular Avatar -->
+          <div class="group/avatar relative -mt-11 shrink-0 self-start sm:-mt-[52px]">
+            <button
+              type="button"
+              class="flex h-[88px] w-[88px] items-center justify-center overflow-hidden rounded-full text-2xl font-bold ring-[4px] ring-background shadow-md transition-transform sm:h-[104px] sm:w-[104px]"
+              :class="displayedAvatarUrl ? 'bg-muted' : avatarClasses[profile.avatar_tone]"
+              :title="editing ? 'Profil fotoğrafını değiştir' : displayedAvatarUrl ? 'Profil fotoğrafını büyüt' : undefined"
+              @click="editing ? triggerAvatarUpload() : previewAvatar()"
+            >
+              <img v-if="displayedAvatarUrl" :src="displayedAvatarUrl" :alt="displayedName" class="h-full w-full object-cover" />
+              <span v-else>{{ accountInitials(displayedName) }}</span>
+            </button>
+            <input
+              ref="avatarFileInput"
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              class="sr-only"
+              @change="handleAvatarFile"
+            />
+
+            <!-- Inline Circular Avatar Edit Overlay -->
+            <div
+              v-if="editing"
+              class="absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-full bg-black/55 p-2 opacity-100 backdrop-blur-[1px] transition-opacity sm:opacity-0 sm:group-hover/avatar:opacity-100 sm:focus-within:opacity-100"
+            >
+              <button
+                type="button"
+                class="inline-flex items-center justify-center gap-1 rounded-full bg-white/20 px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-white/30"
+                @click="triggerAvatarUpload"
+              >
+                <Camera class="h-3 w-3" />
+                <span>{{ draftAvatarUrl ? 'Değiştir' : 'Ekle' }}</span>
+              </button>
+              <div v-if="draftAvatarUrl" class="flex gap-1">
                 <button
                   type="button"
-                  class="flex h-24 w-24 items-center justify-center overflow-hidden rounded-[22px] text-2xl font-bold ring-[5px] ring-card shadow-md transition-transform sm:h-28 sm:w-28"
-                  :class="displayedAvatarUrl ? 'bg-muted' : avatarClasses[profile.avatar_tone]"
-                  :title="editing ? 'Profil fotoğrafını değiştir' : displayedAvatarUrl ? 'Profil fotoğrafını büyüt' : undefined"
-                  @click="editing ? triggerAvatarUpload() : previewAvatar()"
+                  class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-white/20 text-white hover:bg-white/30"
+                  title="Kadrajla"
+                  aria-label="Kadrajla"
+                  @click="openAvatarCropForExisting"
                 >
-                  <img v-if="displayedAvatarUrl" :src="displayedAvatarUrl" :alt="displayedName" class="h-full w-full object-cover" />
-                  <span v-else>{{ accountInitials(displayedName) }}</span>
+                  <Crop class="h-3 w-3" />
                 </button>
-                <input
-                  ref="avatarFileInput"
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/gif"
-                  class="sr-only"
-                  @change="handleAvatarFile"
-                />
-
-                <!-- Inline Avatar Hover Controls in Edit Mode -->
-                <div
-                  v-if="editing"
-                  class="absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-[22px] bg-black/55 p-1.5 opacity-100 backdrop-blur-[1px] transition-opacity sm:opacity-0 sm:group-hover/avatar:opacity-100 sm:focus-within:opacity-100"
+                <button
+                  type="button"
+                  class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-rose-500/80 text-white hover:bg-rose-600"
+                  title="Fotoğrafı kaldır"
+                  aria-label="Fotoğrafı kaldır"
+                  @click="draftAvatarUrl = ''"
                 >
-                  <button
-                    type="button"
-                    class="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-white/20 px-2 py-1 text-[10px] font-semibold text-white hover:bg-white/30"
-                    @click="triggerAvatarUpload"
-                  >
-                    <Camera class="h-3 w-3" />
-                    <span>{{ draftAvatarUrl ? 'Değiştir' : 'Ekle' }}</span>
-                  </button>
-                  <div v-if="draftAvatarUrl" class="flex w-full gap-1">
-                    <button
-                      type="button"
-                      class="inline-flex flex-1 items-center justify-center rounded-lg bg-white/20 py-1 text-[10px] font-semibold text-white hover:bg-white/30"
-                      title="Kadrajla"
-                      @click="openAvatarCropForExisting"
-                    >
-                      <Crop class="h-3 w-3" />
-                    </button>
-                    <button
-                      type="button"
-                      class="inline-flex flex-1 items-center justify-center rounded-lg bg-rose-500/80 py-1 text-[10px] font-semibold text-white hover:bg-rose-600"
-                      title="Fotoğrafı kaldır"
-                      @click="draftAvatarUrl = ''"
-                    >
-                      <Trash2 class="h-3 w-3" />
-                    </button>
-                  </div>
-                </div>
-
-                <span
-                  v-else
-                  class="absolute -bottom-0.5 -right-0.5 h-4 w-4 rounded-full border-[3px] border-card shadow-2xs transition-colors"
-                  :class="isUserOnline ? 'bg-emerald-500' : 'bg-amber-400'"
-                  :title="isUserOnline ? 'Çevrimiçi' : 'Çevrimdışı'"
-                />
-              </div>
-
-              <!-- View vs In-Place Edit Fields -->
-              <div class="min-w-0 flex-1 pb-0.5">
-                <template v-if="editing">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <input
-                      v-model="draftName"
-                      type="text"
-                      maxlength="80"
-                      aria-label="Görünen ad"
-                      placeholder="Adınız…"
-                      class="h-9 min-w-[180px] max-w-xs flex-1 rounded-xl border border-border/75 bg-background/70 px-3 text-base font-bold text-foreground outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/15"
-                    />
-                    <div class="flex h-9 items-center rounded-xl border border-border/75 bg-background/70 px-2.5 font-mono text-xs text-foreground focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/15">
-                      <span class="text-muted-foreground">@</span>
-                      <input
-                        v-model="draftUsername"
-                        type="text"
-                        maxlength="24"
-                        aria-label="Kullanıcı adı"
-                        placeholder="kullanici_adi"
-                        :disabled="profileStore.isUsernameInCooldown && Boolean(profile.username)"
-                        class="w-32 bg-transparent pl-0.5 text-xs outline-none disabled:opacity-60"
-                      />
-                    </div>
-                  </div>
-                  <div class="mt-2 flex items-start gap-2">
-                    <textarea
-                      v-model="draftBio"
-                      rows="2"
-                      maxlength="160"
-                      aria-label="Kendini tanıt"
-                      placeholder="İlgi alanların, çalışma biçimin veya burada ne aradığın…"
-                      class="w-full max-w-2xl resize-none rounded-xl border border-border/75 bg-background/70 px-3 py-2 text-xs leading-relaxed text-foreground outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/15"
-                    />
-                    <span class="shrink-0 pt-2 text-[10px] tabular-nums text-muted-foreground">{{ draftBio.length }}/160</span>
-                  </div>
-                </template>
-                <template v-else>
-                  <div class="flex flex-wrap items-center gap-2">
-                    <h1 class="truncate text-xl font-bold tracking-tight text-foreground sm:text-2xl">{{ profile.display_name }}</h1>
-                    <span v-if="profile.is_owner" class="rounded-full bg-primary/12 px-2.5 py-0.5 text-[11px] font-semibold text-primary">Sen</span>
-                  </div>
-                  <p v-if="profile.username" class="mt-0.5 font-mono text-xs text-muted-foreground sm:text-[13px]">@{{ profile.username }}</p>
-                  <p class="mt-2 max-w-2xl whitespace-pre-line text-xs leading-relaxed sm:text-[13px]" :class="profile.bio ? 'text-foreground/85' : 'text-muted-foreground'">
-                    {{ profile.bio || (profile.is_owner ? 'Kendini birkaç cümleyle tanıtabilirsin — Profilinde seni ve ilgi alanlarını yansıtan kısa bir açıklama paylaş.' : 'Henüz bir tanıtım yazısı eklenmemiş.') }}
-                  </p>
-                </template>
+                  <Trash2 class="h-3 w-3" />
+                </button>
               </div>
             </div>
 
-            <!-- Right Stat Tiles & Visitor Actions -->
-            <div class="flex flex-wrap items-center gap-2.5 lg:shrink-0 lg:justify-end">
-              <div class="flex items-center gap-2.5 rounded-2xl border border-border/55 bg-background/65 px-3.5 py-2.5 shadow-2xs">
-                <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                  <ImageIcon class="h-4 w-4" />
-                </span>
-                <div>
-                  <p class="text-sm font-bold leading-none tabular-nums text-foreground">{{ displayedPhotos.length }}/6</p>
-                  <p class="mt-1 text-[11px] leading-none text-muted-foreground">Fotoğraf</p>
-                </div>
-              </div>
+            <span
+              v-else
+              class="absolute bottom-1 right-1 h-4 w-4 rounded-full border-[3px] border-background shadow-2xs transition-colors"
+              :class="isUserOnline ? 'bg-emerald-500' : 'bg-amber-400'"
+              :title="isUserOnline ? 'Çevrimiçi' : 'Çevrimdışı'"
+            />
+          </div>
 
-              <div class="flex items-center gap-2.5 rounded-2xl border border-border/55 bg-background/65 px-3.5 py-2.5 shadow-2xs">
-                <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                  <Users class="h-4 w-4" />
-                </span>
-                <div>
-                  <p class="text-sm font-bold leading-none tabular-nums text-foreground">{{ profile.references.length }}</p>
-                  <p class="mt-1 text-[11px] leading-none text-muted-foreground">Referans</p>
-                </div>
-              </div>
+          <!-- Center: Read-Only Identity (managed in Settings) + Showcase Intro Bio -->
+          <div class="min-w-0 flex-1 sm:pt-3">
+            <div class="flex min-w-0 items-center gap-2">
+              <h1 class="truncate text-xl font-bold leading-tight tracking-tight text-foreground sm:text-[22px]">{{ profile.display_name }}</h1>
+              <span v-if="isOwnerView" class="shrink-0 rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-semibold leading-none text-primary">Sen</span>
+            </div>
+            <p v-if="profile.username" class="mt-0.5 truncate font-mono text-[13px] leading-tight text-muted-foreground">@{{ profile.username }}</p>
 
-              <template v-if="!profile.is_owner">
+            <div v-if="editing" class="mt-2.5 flex max-w-xl items-start gap-2">
+              <textarea
+                v-model="draftBio"
+                rows="2"
+                maxlength="160"
+                aria-label="Kendini tanıt"
+                placeholder="İlgi alanların, çalışma biçimin veya burada ne aradığın…"
+                class="w-full resize-none rounded-xl border border-border/75 bg-card px-3 py-2 text-sm leading-snug text-foreground outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/15"
+              />
+              <span class="shrink-0 pt-2 text-[10px] tabular-nums text-muted-foreground">{{ draftBio.length }}/160</span>
+            </div>
+
+            <p
+              v-else
+              class="mt-2 line-clamp-2 max-w-xl whitespace-pre-line text-sm leading-relaxed"
+              :class="profile.bio ? 'text-foreground/85' : 'italic text-muted-foreground/75'"
+              :title="profile.bio || undefined"
+            >
+              {{ profile.bio || (isOwnerView ? 'Kendini kısaca tanıtabilirsin — Profili Düzenle ile hakkında bir not ekleyebilirsin.' : 'Henüz tanıtım eklenmemiş.') }}
+            </p>
+          </div>
+
+          <!-- Right Actions -->
+          <div class="flex shrink-0 flex-wrap items-center gap-2 sm:pt-3">
+            <template v-if="isOwnerView">
+              <template v-if="editing">
                 <button
                   type="button"
-                  data-profile-message
-                  :disabled="messagingBusy"
-                  class="inline-flex h-11 items-center gap-1.5 rounded-2xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:opacity-50"
-                  @click="startDirectMessage"
+                  class="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border/75 bg-card px-3.5 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-muted/60 disabled:opacity-50"
+                  :disabled="savingAll"
+                  @click="cancelEditing"
                 >
-                  <Loader2 v-if="messagingBusy" class="h-3.5 w-3.5 animate-spin" />
-                  <MessageSquare v-else class="h-3.5 w-3.5" />
-                  <span>Mesaj gönder</span>
+                  <X class="h-3.5 w-3.5" />
+                  <span>Vazgeç</span>
                 </button>
                 <button
                   type="button"
-                  class="inline-flex h-11 items-center gap-1.5 rounded-2xl border border-border/65 bg-background/70 px-3.5 text-xs font-semibold text-foreground transition-colors hover:bg-muted/60"
-                  @click="referenceEditorOpen = !referenceEditorOpen"
+                  data-profile-save-all
+                  class="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:opacity-45"
+                  :disabled="savingAll || !hasDraftChanges"
+                  @click="saveAllChanges"
                 >
-                  <Quote class="h-3.5 w-3.5 text-muted-foreground" />
-                  <span>{{ myReference ? 'Referansımı düzenle' : 'Referans bırak' }}</span>
+                  <Loader2 v-if="savingAll" class="h-3.5 w-3.5 animate-spin" />
+                  <Check v-else class="h-3.5 w-3.5" />
+                  <span>{{ savingAll ? 'Kaydediliyor…' : 'Kaydet' }}</span>
                 </button>
               </template>
+              <button
+                v-else
+                type="button"
+                data-profile-edit-toggle
+                class="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border/75 bg-card px-3.5 text-xs font-semibold text-foreground shadow-2xs transition-colors hover:bg-muted/60"
+                @click="enterEditMode"
+              >
+                <Pencil class="h-3.5 w-3.5 text-muted-foreground" />
+                <span>Profili Düzenle</span>
+              </button>
+            </template>
+
+            <template v-else>
+              <button
+                type="button"
+                data-profile-star
+                :disabled="starBusy"
+                class="inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium shadow-2xs transition-colors disabled:opacity-50"
+                :class="profile.is_starred ? 'border-amber-400/50 bg-amber-500/12 text-amber-600 dark:text-amber-300' : 'border-border/75 bg-card text-foreground hover:bg-muted/60'"
+                :title="profile.is_starred ? 'Yıldızı kaldır' : 'Profili yıldızla'"
+                :aria-label="profile.is_starred ? 'Yıldızı kaldır' : 'Profili yıldızla'"
+                :aria-pressed="profile.is_starred"
+                @click="toggleStar"
+              >
+                <Star class="h-3.5 w-3.5" :class="{ 'fill-current': profile.is_starred }" />
+                <span v-if="profile.star_count > 0" class="tabular-nums">{{ profile.star_count }}</span>
+              </button>
+
+              <span
+                v-if="connectionState === 'connected'"
+                class="inline-flex h-9 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+              >
+                <UserCheck class="h-3.5 w-3.5" />
+                <span>Bağlantı</span>
+              </span>
+              <button
+                v-else
+                type="button"
+                data-profile-connect
+                :disabled="connectBusy"
+                class="inline-flex h-9 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-medium shadow-2xs transition-colors disabled:opacity-50"
+                :class="connectionState === 'outgoing' ? 'border-border/65 bg-muted/50 text-muted-foreground hover:bg-muted' : 'border-border/75 bg-card text-foreground hover:bg-muted/60'"
+                :title="connectionState === 'outgoing' ? 'İsteği geri çek' : undefined"
+                @click="handleConnectionAction"
+              >
+                <Loader2 v-if="connectBusy" class="h-3.5 w-3.5 animate-spin" />
+                <UserCheck v-else-if="connectionState === 'incoming'" class="h-3.5 w-3.5 text-primary" />
+                <Clock v-else-if="connectionState === 'outgoing'" class="h-3.5 w-3.5" />
+                <UserPlus v-else class="h-3.5 w-3.5 text-muted-foreground" />
+                <span>{{ connectionState === 'incoming' ? 'Kabul et' : connectionState === 'outgoing' ? 'İstek gönderildi' : 'Bağlantı ekle' }}</span>
+              </button>
+
+              <button
+                type="button"
+                data-profile-message
+                :disabled="messagingBusy"
+                class="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:opacity-50"
+                @click="startDirectMessage"
+              >
+                <Loader2 v-if="messagingBusy" class="h-3.5 w-3.5 animate-spin" />
+                <MessageSquare v-else class="h-3.5 w-3.5" />
+                <span>Mesaj</span>
+              </button>
+            </template>
+
+            <!-- More Options Dropdown -->
+            <div v-if="!editing" class="relative" @focusout="handleMoreMenuFocusOut">
+              <button
+                type="button"
+                data-profile-more
+                class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border/75 bg-card text-muted-foreground shadow-2xs transition-colors hover:bg-muted/60 hover:text-foreground"
+                title="Diğer seçenekler"
+                aria-label="Diğer seçenekler"
+                :aria-expanded="moreMenuOpen"
+                aria-haspopup="menu"
+                @click="moreMenuOpen = !moreMenuOpen"
+              >
+                <MoreHorizontal class="h-4 w-4" />
+              </button>
+              <div
+                v-if="moreMenuOpen"
+                role="menu"
+                class="absolute right-0 top-full z-30 mt-1.5 min-w-[205px] overflow-hidden rounded-xl border border-border/60 bg-popover p-1 text-popover-foreground shadow-lg"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted/70"
+                  @click="copyProfileLink"
+                >
+                  <Link2 class="h-3.5 w-3.5 text-muted-foreground" />
+                  <span>Profil bağlantısını kopyala</span>
+                </button>
+                <button
+                  v-if="isOwnerView"
+                  type="button"
+                  role="menuitem"
+                  class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted/70"
+                  @click="openSettingsFromMenu"
+                >
+                  <Settings class="h-3.5 w-3.5 text-muted-foreground" />
+                  <span>Ayarlar</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
+      </header>
+
+      <!-- Tandem-Style Extended Self-Expression Card ("Hakkımda") -->
+      <section
+        v-if="editing || Boolean(profile.about) || isOwnerView"
+        data-profile-about-card
+        class="rounded-[20px] border border-border/60 bg-card px-5 py-4 shadow-2xs"
+      >
+        <header class="mb-2.5 flex items-center justify-between gap-3">
+          <div class="flex min-w-0 items-center gap-2.5">
+            <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <FileText class="h-3.5 w-3.5" />
+            </span>
+            <h2 class="text-xs font-semibold tracking-tight text-foreground">Hakkımda</h2>
+          </div>
+          <span v-if="editing" class="text-[11px] tabular-nums text-muted-foreground">{{ draftAbout.length }}/1200</span>
+          <button
+            v-else-if="isOwnerView && !profile.about"
+            type="button"
+            class="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/10"
+            @click="enterEditMode"
+          >
+            <Pencil class="h-3 w-3" />
+            <span>Ekle</span>
+          </button>
+        </header>
+
+        <textarea
+          v-if="editing"
+          v-model="draftAbout"
+          rows="4"
+          maxlength="1200"
+          data-profile-about-input
+          aria-label="Hakkımda"
+          placeholder="Kendinden, ilgi alanlarından, hedeflerinden veya profilini ziyaret edenlerle paylaşmak istediklerinden daha detaylı bahset…"
+          class="w-full resize-y rounded-xl border border-border/75 bg-background/60 px-3.5 py-2.5 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground/70 outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/15"
+        />
+
+        <div v-else-if="profile.about">
+          <p
+            class="whitespace-pre-line break-words text-sm leading-relaxed text-foreground/90"
+            :class="!aboutExpanded && isLongAbout ? 'line-clamp-4' : ''"
+          >
+            {{ profile.about }}
+          </p>
+          <button
+            v-if="isLongAbout"
+            type="button"
+            class="mt-1.5 text-xs font-semibold text-primary transition-opacity hover:opacity-80"
+            @click="aboutExpanded = !aboutExpanded"
+          >
+            {{ aboutExpanded ? 'Daha az göster' : 'Devamını gör' }}
+          </button>
+        </div>
+
+        <p v-else class="text-xs leading-relaxed text-muted-foreground">
+          Üstteki kısa tanıtımına ek olarak kendini, ilgi alanlarını veya paylaşmak istediklerini burada daha özgürce anlatabilirsin.
+        </p>
       </section>
 
-      <!-- 2-Column Low-Scroll Bento Showcase (Same structure in View & Edit Modes) -->
+      <!-- 2-Column Single-Page Bento Showcase -->
       <div class="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-stretch">
         <!-- Left Bento Card: Photos -->
-        <section class="flex flex-col rounded-[24px] border border-border/60 bg-card/90 p-5 shadow-sm sm:p-6 lg:col-span-7">
-          <header class="mb-4 flex items-center justify-between gap-3">
+        <section class="flex flex-col rounded-[20px] border border-border/60 bg-card p-5 shadow-2xs lg:col-span-7">
+          <header class="mb-3.5 flex shrink-0 items-center justify-between gap-3">
             <div class="flex min-w-0 items-center gap-3">
               <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                 <ImageIcon class="h-4 w-4" />
@@ -347,7 +475,7 @@
             <div class="flex items-center gap-2">
               <label
                 v-if="editing && draftPhotos.length < 6"
-                class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border/60 bg-background/70 px-3 text-[11px] font-medium text-foreground transition-colors hover:bg-muted/60"
+                class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-border/70 bg-background/70 px-3 text-[11px] font-medium text-foreground transition-colors hover:bg-muted/60"
               >
                 <Camera class="h-3 w-3 text-primary" />
                 <span>Fotoğraf ekle</span>
@@ -355,13 +483,13 @@
               </label>
 
               <button
-                v-if="displayedPhotos.length > 5 && !editing"
+                v-else-if="displayedPhotos.length > 5 && !editing"
                 type="button"
-                class="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-border/60 bg-background/70 px-3 text-[11px] font-medium text-foreground transition-colors hover:bg-muted/60"
+                class="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary transition-opacity hover:opacity-80"
                 @click="showAllPhotos = !showAllPhotos"
               >
-                <span>{{ showAllPhotos ? 'Özet görünüm' : 'Tümünü gör' }}</span>
-                <ArrowRight class="h-3 w-3" />
+                <span>{{ showAllPhotos ? 'Özet Görünüm' : 'Tümünü Gör' }}</span>
+                <ArrowRight class="h-3.5 w-3.5" />
               </button>
             </div>
           </header>
@@ -369,7 +497,7 @@
           <!-- Empty Photos State -->
           <div
             v-if="!displayedPhotos.length"
-            class="flex flex-1 min-h-[260px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed border-border/60 bg-background/30 px-4 py-8 text-center"
+            class="flex min-h-[250px] flex-1 flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed border-border/60 bg-background/30 px-4 py-8 text-center"
           >
             <label v-if="editing" class="flex cursor-pointer flex-col items-center gap-2.5">
               <span class="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary transition-transform hover:scale-105">
@@ -385,59 +513,44 @@
               </span>
               <p class="text-xs font-medium text-foreground">Henüz fotoğraf eklenmemiş</p>
               <p class="max-w-xs text-[11px] text-muted-foreground">
-                {{ profile.is_owner ? 'Profili düzenle butonundan vitrinine en fazla 6 fotoğraf ekleyebilirsin.' : 'Kullanıcı henüz profil vitrinine fotoğraf eklemedi.' }}
+                {{ isOwnerView ? 'Profili Düzenle butonundan vitrinine en fazla 6 fotoğraf ekleyebilirsin.' : 'Kullanıcı henüz profil vitrinine fotoğraf eklemedi.' }}
               </p>
             </template>
           </div>
 
-          <!-- Expanded Grid (Show All or Edit Mode with 6 photos) -->
-          <div v-else-if="showAllPhotos || (editing && displayedPhotos.length > 5)" class="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+          <!-- Unified Showcase Grid (5-tile Bento OR 3-col Expanded; supports live in-frame drag repositioning) -->
+          <div
+            v-else
+            :class="galleryExpanded ? 'grid grid-cols-2 gap-2.5 sm:grid-cols-3' : 'grid h-[290px] grid-cols-12 grid-rows-2 gap-2.5 sm:h-[330px]'"
+          >
             <div
-              v-for="photo in displayedPhotos"
+              v-for="(photo, index) in galleryGridPhotos"
               :key="photo.id"
-              class="group relative aspect-[4/3] overflow-hidden rounded-2xl bg-muted ring-1 ring-border/40"
+              class="group relative overflow-hidden rounded-xl bg-muted"
+              :class="[
+                galleryExpanded ? 'aspect-[4/3]' : ['min-h-0', bentoCellClass(index, bentoPhotos.length)],
+                repositioningPhotoId === photo.id
+                  ? ['touch-none select-none ring-2 ring-primary', draggingPhoto ? 'cursor-grabbing' : 'cursor-grab']
+                  : 'ring-1 ring-border/40',
+              ]"
+              @pointerdown="startPhotoDrag($event, photo)"
+              @pointermove="movePhotoDrag"
+              @pointerup="endPhotoDrag"
+              @pointercancel="endPhotoDrag"
             >
-              <button type="button" class="h-full w-full" @click="editing ? openGalleryPosition(photo) : openPhoto(photo.url, photo.caption)">
-                <img
-                  :src="photo.url"
-                  :alt="photo.caption || displayedName"
-                  class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                  :style="{ objectPosition: `${photo.focal_x}% ${photo.focal_y}%` }"
-                />
-              </button>
-              <template v-if="editing">
-                <button
-                  type="button"
-                  class="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-1 text-[10px] font-medium text-white backdrop-blur-sm transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 hover:bg-black/75"
-                  @click="openGalleryPosition(photo)"
-                >
-                  <Crop class="h-3 w-3" /> Kadraj
-                </button>
-                <button
-                  type="button"
-                  class="absolute right-2 top-2 rounded-full bg-black/60 p-1.5 text-white backdrop-blur-sm transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 hover:bg-rose-600/90"
-                  aria-label="Fotoğrafı kaldır"
-                  @click="removeDraftGalleryPhoto(photo.id)"
-                >
-                  <X class="h-3.5 w-3.5" />
-                </button>
-              </template>
-              <span v-else-if="photo.caption" class="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/70 to-transparent px-2.5 pb-2 pt-6 text-left text-[11px] text-white">{{ photo.caption }}</span>
-            </div>
-          </div>
-
-          <!-- Compact Reference Bento Mosaic -->
-          <div v-else class="grid h-[280px] grid-cols-12 grid-rows-2 gap-2.5 sm:h-[330px]">
-            <div
-              v-for="(photo, index) in bentoPhotos"
-              :key="photo.id"
-              class="group relative overflow-hidden rounded-2xl bg-muted ring-1 ring-border/40"
-              :class="bentoCellClass(index, bentoPhotos.length)"
-            >
+              <img
+                v-if="repositioningPhotoId === photo.id"
+                :src="photo.url"
+                :alt="photo.caption || displayedName"
+                draggable="false"
+                class="pointer-events-none h-full w-full select-none object-cover"
+                :style="{ objectPosition: `${photo.focal_x}% ${photo.focal_y}%` }"
+              />
               <button
+                v-else
                 type="button"
                 class="h-full w-full"
-                @click="editing ? openGalleryPosition(photo) : handleBentoPhotoClick(index, photo)"
+                @click="editing ? startPhotoReposition(photo.id) : handleBentoPhotoClick(index, photo)"
               >
                 <img
                   :src="photo.url"
@@ -447,26 +560,57 @@
                 />
               </button>
 
-              <template v-if="editing">
+              <!-- Live alignment grid & controls while repositioning inside frame -->
+              <template v-if="repositioningPhotoId === photo.id">
+                <div
+                  class="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3 transition-opacity"
+                  :class="draggingPhoto ? 'opacity-50' : 'opacity-20'"
+                >
+                  <span v-for="cell in 9" :key="cell" class="border border-white/45" />
+                </div>
+                <span class="pointer-events-none absolute left-2 top-2 rounded-full bg-black/65 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
+                  Sürükle
+                </span>
+                <div class="absolute bottom-2 right-2 flex items-center gap-1" @pointerdown.stop>
+                  <button
+                    type="button"
+                    class="rounded-full bg-black/65 px-2 py-1 text-[10px] font-medium text-white backdrop-blur-sm hover:bg-black/85"
+                    @click.stop="centerDraftPhoto(photo.id)"
+                  >
+                    Ortala
+                  </button>
+                  <button
+                    type="button"
+                    data-photo-reposition-done
+                    class="inline-flex items-center gap-0.5 rounded-full bg-primary px-2.5 py-1 text-[10px] font-semibold text-primary-foreground shadow-xs hover:opacity-90"
+                    @click.stop="repositioningPhotoId = null"
+                  >
+                    <Check class="h-3 w-3" />
+                    <span>Tamam</span>
+                  </button>
+                </div>
+              </template>
+
+              <template v-else-if="editing">
                 <button
                   type="button"
                   class="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-1 text-[10px] font-medium text-white backdrop-blur-sm transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 hover:bg-black/75"
-                  @click="openGalleryPosition(photo)"
+                  @click.stop="startPhotoReposition(photo.id)"
                 >
-                  <Crop class="h-3 w-3" /> Kadraj
+                  <Crop class="h-3 w-3" /> Kadrajla
                 </button>
                 <button
                   type="button"
                   class="absolute right-2 top-2 rounded-full bg-black/60 p-1.5 text-white backdrop-blur-sm transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 hover:bg-rose-600/90"
                   aria-label="Fotoğrafı kaldır"
-                  @click="removeDraftGalleryPhoto(photo.id)"
+                  @click.stop="removeDraftGalleryPhoto(photo.id)"
                 >
                   <X class="h-3.5 w-3.5" />
                 </button>
               </template>
               <template v-else>
                 <span
-                  v-if="index === 4 && displayedPhotos.length > 5"
+                  v-if="!galleryExpanded && index === 4 && displayedPhotos.length > 5"
                   class="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/45 text-sm font-bold text-white backdrop-blur-[1px]"
                 >
                   +{{ displayedPhotos.length - 5 }}
@@ -483,63 +627,35 @@
         </section>
 
         <!-- Right Bento Card: References -->
-        <section class="relative flex flex-col overflow-hidden rounded-[24px] border border-border/60 bg-card/90 p-5 shadow-sm sm:p-6 lg:col-span-5">
-          <header class="mb-4 flex items-center justify-between gap-3">
+        <section class="relative flex flex-col overflow-hidden rounded-[20px] border border-border/60 bg-card p-5 shadow-2xs lg:col-span-5">
+          <header class="mb-3.5 flex shrink-0 items-center justify-between gap-3">
             <div class="flex min-w-0 items-center gap-3">
               <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                <ShieldCheck class="h-4 w-4" />
+                <Star class="h-4 w-4" />
               </span>
               <div class="min-w-0">
                 <h2 class="text-sm font-semibold text-foreground">Referanslar</h2>
-                <p class="truncate text-[11px] text-muted-foreground">Birlikte çalışmış veya odalarda tanışmış kullanıcıların notları</p>
+                <p class="truncate text-[11px] text-muted-foreground">Birlikte çalışmış veya etkileşimde bulunmuş kişilerin notları</p>
               </div>
             </div>
-            <button
-              v-if="!profile.is_owner && !referenceEditorOpen && profile.references.length"
-              type="button"
-              class="shrink-0 rounded-full border border-border/60 bg-background/70 px-3 py-1.5 text-[11px] font-semibold text-foreground hover:bg-muted/60"
-              @click="referenceEditorOpen = true"
-            >
-              {{ myReference ? 'Düzenle' : 'Ekle' }}
-            </button>
           </header>
 
-          <form v-if="referenceEditorOpen && !profile.is_owner" class="mb-4 rounded-2xl border border-border/55 bg-background/50 p-3.5" @submit.prevent="saveReference">
-            <textarea
-              v-model="referenceDraft"
-              rows="3"
-              maxlength="500"
-              class="w-full resize-y bg-transparent text-xs leading-relaxed outline-none placeholder:text-muted-foreground/60 sm:text-sm"
-              placeholder="Bu kullanıcıyla deneyimini samimi ve faydalı bir şekilde paylaş…"
-            />
-            <p v-if="actionError" class="mt-2 text-xs text-destructive">{{ actionError }}</p>
-            <div class="mt-2 flex items-center justify-between gap-3">
-              <span class="text-[10px] text-muted-foreground">En az 20 karakter · {{ referenceDraft.trim().length }}/500</span>
-              <div class="flex items-center gap-2">
-                <button type="button" class="rounded-lg px-2.5 py-1.5 text-xs text-muted-foreground hover:text-foreground" @click="referenceEditorOpen = false">Vazgeç</button>
-                <button type="submit" :disabled="saving || referenceDraft.trim().length < 20" class="rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-45">
-                  {{ saving ? 'Kaydediliyor…' : 'Kaydet' }}
-                </button>
-              </div>
-            </div>
-          </form>
-
           <!-- References Feed -->
-          <div v-if="profile.references.length" class="flex-1 space-y-2.5 overflow-y-auto pr-1 lg:max-h-[330px]">
-            <article v-for="reference in profile.references" :key="reference.id" class="rounded-2xl border border-border/50 bg-background/45 p-3.5">
+          <div v-if="profile.references.length" class="max-h-[330px] flex-1 space-y-2.5 overflow-y-auto pr-1">
+            <article v-for="reference in profile.references" :key="reference.id" class="rounded-2xl border border-border/50 bg-background/50 p-3.5">
               <div class="flex items-start gap-3">
                 <button
                   type="button"
                   class="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full text-[10px] font-bold transition-transform hover:scale-105"
                   :class="reference.author.avatar_url ? 'bg-muted' : avatarClasses[reference.author.avatar_tone]"
-                  @click="openAuthor(reference.author_id)"
+                  @click="openAuthor(reference.author_id, reference.author.username)"
                 >
                   <img v-if="reference.author.avatar_url" :src="reference.author.avatar_url" :alt="reference.author.display_name" class="h-full w-full object-cover" />
                   <span v-else>{{ accountInitials(reference.author.display_name) }}</span>
                 </button>
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center justify-between gap-2">
-                    <button type="button" class="truncate text-left text-xs font-semibold hover:text-primary" @click="openAuthor(reference.author_id)">{{ reference.author.display_name }}</button>
+                    <button type="button" class="truncate text-left text-xs font-semibold hover:text-primary" @click="openAuthor(reference.author_id, reference.author.username)">{{ reference.author.display_name }}</button>
                     <button v-if="canDelete(reference)" type="button" class="text-[11px] text-muted-foreground hover:text-destructive" @click="removeReference(reference.id)">Kaldır</button>
                   </div>
                   <p v-if="reference.author.username" class="font-mono text-[10px] text-muted-foreground">@{{ reference.author.username }}</p>
@@ -550,94 +666,73 @@
           </div>
 
           <!-- Empty Reference Card Illustration -->
-          <div
-            v-else-if="!referenceEditorOpen"
-            class="flex flex-1 min-h-[260px] flex-col items-center justify-center px-4 py-6 text-center"
-          >
-            <div class="mb-4 w-36 text-primary" aria-hidden="true">
-              <svg viewBox="0 0 180 110" class="h-auto w-full">
-                <rect x="26" y="24" width="126" height="68" rx="14" transform="rotate(-6 89 58)" fill="currentColor" opacity="0.12" />
-                <rect x="24" y="20" width="128" height="68" rx="14" fill="currentColor" opacity="0.18" />
-                <circle cx="48" cy="46" r="11" fill="currentColor" opacity="0.5" />
-                <rect x="68" y="39" width="60" height="7" rx="3.5" fill="currentColor" opacity="0.45" />
-                <rect x="68" y="51" width="42" height="5" rx="2.5" fill="currentColor" opacity="0.28" />
-                <g transform="translate(40 67)" fill="currentColor" opacity="0.65">
-                  <path d="M6 0l1.8 3.6 4 .6-2.9 2.8.7 4L6 9.1 2.4 11l.7-4L.2 4.2l4-.6z" />
-                  <path d="M22 0l1.8 3.6 4 .6-2.9 2.8.7 4-3.6-1.9-3.6 1.9.7-4-2.9-2.8 4-.6z" />
-                  <path d="M38 0l1.8 3.6 4 .6-2.9 2.8.7 4-3.6-1.9-3.6 1.9.7-4-2.9-2.8 4-.6z" />
-                  <path d="M54 0l1.8 3.6 4 .6-2.9 2.8.7 4-3.6-1.9-3.6 1.9.7-4-2.9-2.8 4-.6z" />
-                  <path d="M70 0l1.8 3.6 4 .6-2.9 2.8.7 4-3.6-1.9-3.6 1.9.7-4-2.9-2.8 4-.6z" />
-                </g>
-                <path d="M148 16l4-7M156 23l8-3M142 12l1-7" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" opacity="0.6" />
+          <div v-else class="flex min-h-[250px] flex-1 flex-col items-center justify-center px-4 py-6 text-center">
+            <div class="mb-4 w-32 text-primary" aria-hidden="true">
+              <svg viewBox="0 0 180 118" class="h-auto w-full">
+                <rect x="28" y="16" width="124" height="76" rx="22" fill="currentColor" opacity="0.1" stroke="currentColor" stroke-opacity="0.32" stroke-width="2.5" />
+                <path d="M52 92 L44 106 L68 92 Z" fill="currentColor" opacity="0.16" />
+                <circle cx="90" cy="54" r="21" fill="currentColor" opacity="0.18" />
+                <path d="M90 39 L94.3 48.2 L104.4 49.5 L97 56.5 L98.9 66.5 L90 61.6 L81.1 66.5 L83 56.5 L75.6 49.5 L85.7 48.2 Z" fill="currentColor" opacity="0.72" />
+                <circle cx="24" cy="30" r="3" fill="currentColor" opacity="0.35" />
+                <circle cx="160" cy="78" r="2.5" fill="currentColor" opacity="0.3" />
               </svg>
             </div>
-            <p class="text-sm font-semibold text-foreground">Henüz referans bırakılmamış</p>
-            <p class="mt-1.5 max-w-[260px] text-xs leading-relaxed text-muted-foreground">
-              {{ profile.is_owner ? 'Seninle etkileşimde bulunan kişiler burada referanslarını paylaşabilir.' : 'Bu kullanıcıyla çalıştıysan ilk referansı sen bırakabilirsin.' }}
+            <p class="text-sm font-semibold text-foreground">Henüz referans yok</p>
+            <p class="mt-1 max-w-[260px] text-xs leading-relaxed text-muted-foreground">
+              {{ isOwnerView ? 'Seninle etkileşimde bulunan kişiler burada notlarını paylaşabilir.' : 'Bu kullanıcı için henüz paylaşılmış bir not bulunmuyor.' }}
             </p>
             <button
-              v-if="!profile.is_owner"
+              v-if="isOwnerView"
               type="button"
-              class="mt-3.5 inline-flex h-8 items-center gap-1.5 rounded-full border border-border/65 bg-background/70 px-3.5 text-xs font-semibold text-foreground hover:bg-muted/60"
-              @click="referenceEditorOpen = true"
+              class="mt-4 inline-flex h-9 items-center gap-1.5 rounded-xl border border-border/75 bg-card px-3.5 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-muted/60"
+              @click="copyProfileLink"
             >
-              <Quote class="h-3 w-3" />
-              <span>Referans bırak</span>
+              <Plus class="h-3.5 w-3.5 text-primary" />
+              <span>Profil bağlantısını paylaş</span>
             </button>
           </div>
         </section>
       </div>
     </template>
 
-    <!-- Modals for Avatar Cropping & Cover/Photo Focal Point Framing -->
+    <!-- Avatar Crop Dialog -->
     <AvatarCropDialog
       :open="cropModalOpen"
       :image-src="cropSourceUrl"
       @apply="handleAvatarCropApply"
       @cancel="closeCropModal"
     />
-
-    <ProfilePhotoPositionDialog
-      :open="Boolean(positionTarget)"
-      :photo="positionTarget"
-      :aspect-class="positionMode === 'cover' ? 'aspect-[16/5]' : 'aspect-[4/3]'"
-      :title="positionMode === 'cover' ? 'Arka plan kadrajını ayarla' : 'Fotoğraf görünümünü ayarla'"
-      :subtitle="positionMode === 'cover' ? 'Arka plan görselini sürükleyerek üst alanda görünecek kısmını seç.' : undefined"
-      @save="applyDraftPosition"
-      @cancel="positionTarget = null"
-    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { ArrowLeft, ArrowRight, Camera, Check, Crop, ImageIcon, Loader2, MessageSquare, Pencil, Quote, ShieldCheck, SlidersHorizontal, Trash2, Users, X } from 'lucide-vue-next'
-import { useI18n } from 'vue-i18n'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ArrowLeft, ArrowRight, Camera, Check, Clock, Crop, Eye, FileText, ImageIcon, Link2, Loader2, MessageSquare, MoreHorizontal, Move, Pencil, Plus, Settings, Star, Trash2, UserCheck, UserPlus, X } from 'lucide-vue-next'
 import AvatarCropDialog from '@/components/ui/AvatarCropDialog.vue'
-import ProfilePhotoPositionDialog from '@/components/ui/ProfilePhotoPositionDialog.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useChatStore } from '@/stores/chat'
 import { usePresenceStore } from '@/stores/presence'
 import { useProfileStore, type ProfilePhoto, type ProfileReference, type PublicProfile } from '@/stores/profile'
+import { useSocialStore } from '@/stores/social'
 import { useUIStore } from '@/stores/ui'
 import { accountInitials, avatarClasses, openProfilePhotoPreview, type AvatarTone } from '@/lib/accountProfile'
 import { removeOwnedProfileAvatar, removeUploadedProfileAvatar, uploadProfileAvatar, uploadProfileCoverPhoto, uploadProfileGalleryPhoto } from '@/lib/profileAvatars'
-import { normalizeUsername, validateUsername } from '@/lib/username'
+import { normalizeUsername } from '@/lib/username'
 
 interface DraftPhoto extends ProfilePhoto {
   file?: File
   focalDirty?: boolean
 }
 
-const props = withDefaults(defineProps<{ userId?: string | null; canGoBack?: boolean; dockedHeader?: boolean }>(), { userId: null, canGoBack: true, dockedHeader: false })
-const emit = defineEmits<{ back: []; 'open-settings': []; 'open-chat': []; 'open-profile': [userId: string]; logout: [scope: 'local' | 'global'] }>()
+const props = withDefaults(defineProps<{ userId?: string | null; username?: string | null; canGoBack?: boolean; dockedHeader?: boolean }>(), { userId: null, username: null, canGoBack: true, dockedHeader: false })
+const emit = defineEmits<{ back: []; 'open-settings': []; 'open-chat': []; 'open-profile': [userId: string, username?: string | null]; resolved: [profile: PublicProfile]; logout: [scope: 'local' | 'global'] }>()
 
 const auth = useAuthStore()
 const chatStore = useChatStore()
 const presenceStore = usePresenceStore()
 const profileStore = useProfileStore()
+const socialStore = useSocialStore()
 const ui = useUIStore()
-const { t } = useI18n()
 
 const bannerToneClasses: Record<AvatarTone, string> = {
   slate: 'bg-gradient-to-br from-slate-500/20 via-primary/10 to-muted/50',
@@ -651,20 +746,21 @@ const loading = ref(false)
 const saving = ref(false)
 const savingAll = ref(false)
 const messagingBusy = ref(false)
+const starBusy = ref(false)
+const connectBusy = ref(false)
 const editing = ref(false)
+const previewAsVisitor = ref(false)
 const showAllPhotos = ref(false)
+const aboutExpanded = ref(false)
+const moreMenuOpen = ref(false)
 const error = ref('')
 const editError = ref('')
-const actionError = ref('')
 const profile = ref<PublicProfile | null>(null)
-const referenceEditorOpen = ref(false)
-const referenceDraft = ref('')
 let requestGeneration = 0
 
-// Single-Save WYSIWYG Draft State
-const draftName = ref('')
-const draftUsername = ref('')
+// Single-Save WYSIWYG Draft State (Showcase fields only)
 const draftBio = ref('')
+const draftAbout = ref('')
 const draftAvatarUrl = ref('')
 const draftCoverUrl = ref('')
 const draftCoverFile = ref<File | null>(null)
@@ -673,31 +769,97 @@ const draftCoverFocalY = ref(50)
 const draftPhotos = ref<DraftPhoto[]>([])
 const removedPhotoIds = ref<string[]>([])
 
+// Live In-Frame Drag Repositioning State
+const coverStage = ref<HTMLElement | null>(null)
+const repositioningCover = ref(false)
+const draggingCover = ref(false)
+let coverDragStartX = 0
+let coverDragStartY = 0
+let coverStartFocalX = 50
+let coverStartFocalY = 50
+
+const repositioningPhotoId = ref<string | null>(null)
+const draggingPhoto = ref(false)
+let activePhotoStage: HTMLElement | null = null
+let photoDragStartX = 0
+let photoDragStartY = 0
+let photoStartFocalX = 50
+let photoStartFocalY = 50
+
 const avatarFileInput = ref<HTMLInputElement | null>(null)
 const cropModalOpen = ref(false)
 const cropSourceUrl = ref('')
-const positionMode = ref<'cover' | 'photo'>('photo')
-const positionTarget = ref<DraftPhoto | null>(null)
 const blobUrls = new Set<string>()
 
-const effectiveUserId = computed(() => props.userId || auth.user?.id || '')
+const effectiveUsername = computed(() => (props.username ? normalizeUsername(props.username) : ''))
+const effectiveUserId = computed(() => props.userId || (effectiveUsername.value ? '' : auth.user?.id || ''))
+const isOwnerView = computed(() => Boolean(profile.value?.is_owner && !previewAsVisitor.value))
 const isUserOnline = computed(() => Boolean(profile.value?.id && presenceStore.isOnline(profile.value.id)))
-const myReference = computed(() => profile.value?.references.find((item) => item.author_id === auth.user?.id) || null)
 
-const displayedName = computed(() => (editing.value ? draftName.value.trim() : profile.value?.display_name || ''))
+const incomingConnection = computed(() => {
+  const targetId = profile.value?.id
+  if (!targetId) return null
+  return socialStore.incoming.find((inv) => inv.kind === 'connection' && inv.sender.id === targetId) || null
+})
+
+const outgoingConnection = computed(() => {
+  const targetId = profile.value?.id
+  if (!targetId) return null
+  return socialStore.outgoing.find((inv) => inv.kind === 'connection' && inv.recipient.id === targetId) || null
+})
+
+const connectionState = computed<'connected' | 'incoming' | 'outgoing' | 'none'>(() => {
+  const targetId = profile.value?.id
+  if (!targetId) return 'none'
+  if (socialStore.connections.some((c) => c.id === targetId)) return 'connected'
+  if (incomingConnection.value) return 'incoming'
+  if (outgoingConnection.value) return 'outgoing'
+  return 'none'
+})
+
+const displayedName = computed(() => profile.value?.display_name || '')
 const displayedAvatarUrl = computed(() => (editing.value ? draftAvatarUrl.value : profile.value?.avatar_url || ''))
 const displayedCoverUrl = computed(() => (editing.value ? draftCoverUrl.value : profile.value?.cover_url || ''))
 const displayedCoverFocalX = computed(() => (editing.value ? draftCoverFocalX.value : profile.value?.cover_focal_x ?? 50))
 const displayedCoverFocalY = computed(() => (editing.value ? draftCoverFocalY.value : profile.value?.cover_focal_y ?? 50))
 const displayedPhotos = computed(() => (editing.value ? draftPhotos.value : profile.value?.photos || []))
 const bentoPhotos = computed(() => displayedPhotos.value.slice(0, 5))
+const galleryExpanded = computed(() => showAllPhotos.value || (editing.value && displayedPhotos.value.length > 5))
+const galleryGridPhotos = computed(() => (galleryExpanded.value ? displayedPhotos.value : bentoPhotos.value))
+const isLongAbout = computed(() => {
+  const val = profile.value?.about || ''
+  return val.length > 340 || val.split('\n').length > 4
+})
+
+function handleMoreMenuFocusOut(event: FocusEvent) {
+  const current = event.currentTarget as HTMLElement | null
+  const next = event.relatedTarget as Node | null
+  if (!current || (next && current.contains(next))) return
+  moreMenuOpen.value = false
+}
+
+async function copyProfileLink() {
+  moreMenuOpen.value = false
+  if (!profile.value || typeof window === 'undefined') return
+  const path = profile.value.username ? `/@${profile.value.username}` : `/u/${profile.value.id}`
+  const shareUrl = `${window.location.origin}${path}`
+  try {
+    await navigator.clipboard.writeText(shareUrl)
+    ui.addToast('Profil bağlantısı kopyalandı.', 'success')
+  } catch {
+    ui.addToast('Bağlantı kopyalanamadı.', 'error')
+  }
+}
+
+function openSettingsFromMenu() {
+  moreMenuOpen.value = false
+  emit('open-settings')
+}
 
 const hasDraftChanges = computed(() => {
   if (!editing.value || !profile.value) return false
-  const normalizedDraftUser = normalizeUsername(draftUsername.value)
-  if (draftName.value.trim() !== (profile.value.display_name || '').trim()) return true
   if (draftBio.value.trim() !== (profile.value.bio || '').trim()) return true
-  if (normalizedDraftUser !== (profile.value.username || '')) return true
+  if (draftAbout.value.trim() !== (profile.value.about || '').trim()) return true
   if (draftAvatarUrl.value !== (profile.value.avatar_url || '')) return true
   if (draftCoverFile.value !== null || draftCoverUrl.value !== (profile.value.cover_url || '')) return true
   if (draftCoverFocalX.value !== (profile.value.cover_focal_x ?? 50) || draftCoverFocalY.value !== (profile.value.cover_focal_y ?? 50)) return true
@@ -705,6 +867,10 @@ const hasDraftChanges = computed(() => {
   if (draftPhotos.value.some((p) => Boolean(p.file) || Boolean(p.focalDirty))) return true
   return false
 })
+
+function clampFocal(value: number) {
+  return Math.max(0, Math.min(100, Math.round(value)))
+}
 
 function registerBlobUrl(file: File): string {
   const url = URL.createObjectURL(file)
@@ -729,11 +895,14 @@ function closeCropModal() {
 
 function enterEditMode() {
   if (!profile.value?.is_owner) return
+  previewAsVisitor.value = false
+  moreMenuOpen.value = false
+  repositioningCover.value = false
+  repositioningPhotoId.value = null
   revokeAllBlobUrls()
   editError.value = ''
-  draftName.value = profile.value.display_name || ''
-  draftUsername.value = profile.value.username || ''
   draftBio.value = profile.value.bio || ''
+  draftAbout.value = profile.value.about || ''
   draftAvatarUrl.value = profile.value.avatar_url || ''
   draftCoverUrl.value = profile.value.cover_url || ''
   draftCoverFile.value = null
@@ -746,8 +915,12 @@ function enterEditMode() {
 
 function cancelEditing() {
   if (savingAll.value) return
+  repositioningCover.value = false
+  draggingCover.value = false
+  repositioningPhotoId.value = null
+  draggingPhoto.value = false
+  activePhotoStage = null
   closeCropModal()
-  positionTarget.value = null
   editError.value = ''
   draftCoverFile.value = null
   removedPhotoIds.value = []
@@ -803,24 +976,46 @@ function handleCoverFile(event: Event) {
 }
 
 function removeDraftCover() {
+  repositioningCover.value = false
+  draggingCover.value = false
   draftCoverFile.value = null
   draftCoverUrl.value = ''
   draftCoverFocalX.value = 50
   draftCoverFocalY.value = 50
 }
 
-function openCoverPositionDialog() {
+function startCoverReposition() {
   if (!draftCoverUrl.value) return
-  positionMode.value = 'cover'
-  positionTarget.value = {
-    id: '__cover__',
-    url: draftCoverUrl.value,
-    caption: 'Arka plan fotoğrafı',
-    position: 0,
-    focal_x: draftCoverFocalX.value,
-    focal_y: draftCoverFocalY.value,
-    created_at: '',
-  }
+  repositioningPhotoId.value = null
+  repositioningCover.value = true
+}
+
+function centerDraftCover() {
+  draftCoverFocalX.value = 50
+  draftCoverFocalY.value = 50
+}
+
+function startCoverDrag(event: PointerEvent) {
+  if (!repositioningCover.value || !coverStage.value) return
+  draggingCover.value = true
+  coverDragStartX = event.clientX
+  coverDragStartY = event.clientY
+  coverStartFocalX = draftCoverFocalX.value
+  coverStartFocalY = draftCoverFocalY.value
+  coverStage.value.setPointerCapture?.(event.pointerId)
+}
+
+function moveCoverDrag(event: PointerEvent) {
+  if (!draggingCover.value || !coverStage.value) return
+  const rect = coverStage.value.getBoundingClientRect()
+  draftCoverFocalX.value = clampFocal(coverStartFocalX - ((event.clientX - coverDragStartX) / Math.max(1, rect.width)) * 100)
+  draftCoverFocalY.value = clampFocal(coverStartFocalY - ((event.clientY - coverDragStartY) / Math.max(1, rect.height)) * 100)
+}
+
+function endCoverDrag(event: PointerEvent) {
+  if (!draggingCover.value) return
+  draggingCover.value = false
+  coverStage.value?.releasePointerCapture?.(event.pointerId)
 }
 
 function handleDraftGalleryFile(event: Event) {
@@ -848,32 +1043,53 @@ function handleDraftGalleryFile(event: Event) {
   ]
 }
 
-function openGalleryPosition(photo: DraftPhoto) {
-  positionMode.value = 'photo'
-  positionTarget.value = { ...photo }
+function startPhotoReposition(photoId: string) {
+  repositioningCover.value = false
+  repositioningPhotoId.value = photoId
 }
 
-function applyDraftPosition(focalX: number, focalY: number) {
-  if (positionMode.value === 'cover') {
-    draftCoverFocalX.value = focalX
-    draftCoverFocalY.value = focalY
-    positionTarget.value = null
-    return
-  }
-  const targetId = positionTarget.value?.id
-  if (!targetId) {
-    positionTarget.value = null
-    return
-  }
+function centerDraftPhoto(photoId: string) {
   draftPhotos.value = draftPhotos.value.map((photo) =>
-    photo.id === targetId
-      ? { ...photo, focal_x: focalX, focal_y: focalY, focalDirty: photo.file ? false : true }
-      : photo,
+    photo.id === photoId ? { ...photo, focal_x: 50, focal_y: 50, focalDirty: photo.file ? false : true } : photo,
   )
-  positionTarget.value = null
+}
+
+function startPhotoDrag(event: PointerEvent, photo: DraftPhoto) {
+  if (repositioningPhotoId.value !== photo.id) return
+  const target = event.currentTarget as HTMLElement | null
+  if (!target) return
+  activePhotoStage = target
+  draggingPhoto.value = true
+  photoDragStartX = event.clientX
+  photoDragStartY = event.clientY
+  photoStartFocalX = photo.focal_x
+  photoStartFocalY = photo.focal_y
+  target.setPointerCapture?.(event.pointerId)
+}
+
+function movePhotoDrag(event: PointerEvent) {
+  const photoId = repositioningPhotoId.value
+  if (!draggingPhoto.value || !activePhotoStage || !photoId) return
+  const rect = activePhotoStage.getBoundingClientRect()
+  const nextX = clampFocal(photoStartFocalX - ((event.clientX - photoDragStartX) / Math.max(1, rect.width)) * 100)
+  const nextY = clampFocal(photoStartFocalY - ((event.clientY - photoDragStartY) / Math.max(1, rect.height)) * 100)
+  draftPhotos.value = draftPhotos.value.map((photo) =>
+    photo.id === photoId ? { ...photo, focal_x: nextX, focal_y: nextY, focalDirty: photo.file ? false : true } : photo,
+  )
+}
+
+function endPhotoDrag(event: PointerEvent) {
+  if (!draggingPhoto.value) return
+  draggingPhoto.value = false
+  activePhotoStage?.releasePointerCapture?.(event.pointerId)
+  activePhotoStage = null
 }
 
 function removeDraftGalleryPhoto(photoId: string) {
+  if (repositioningPhotoId.value === photoId) {
+    repositioningPhotoId.value = null
+    draggingPhoto.value = false
+  }
   if (!photoId.startsWith('draft-') && !removedPhotoIds.value.includes(photoId)) {
     removedPhotoIds.value = [...removedPhotoIds.value, photoId]
   }
@@ -883,22 +1099,7 @@ function removeDraftGalleryPhoto(photoId: string) {
 async function saveAllChanges() {
   if (!profile.value?.is_owner || !auth.user?.id || savingAll.value) return
   const uid = auth.user.id
-  const cleanName = draftName.value.trim()
-  if (!cleanName) {
-    editError.value = 'Görünen ad boş bırakılamaz.'
-    return
-  }
-
-  const currentUsername = profile.value.username || ''
-  const nextUsername = normalizeUsername(draftUsername.value)
-  const usernameChanged = nextUsername !== currentUsername
-  if (usernameChanged) {
-    const check = validateUsername(nextUsername)
-    if (!check.valid) {
-      editError.value = 'Kullanıcı adı 3–24 karakter olmalı ve sadece küçük harf, rakam veya alt çizgi içermelidir.'
-      return
-    }
-  }
+  const stableName = (profile.value.display_name || '').trim() || profile.value.username || 'Kullanıcı'
 
   savingAll.value = true
   editError.value = ''
@@ -923,32 +1124,35 @@ async function saveAllChanges() {
       finalCoverUrl = uploadedCover.url
     }
 
-    // 3. Persist profile metadata (name, bio, avatar, cover)
-    const nameOrBioChanged =
-      cleanName !== (profile.value.display_name || '').trim() ||
-      draftBio.value.trim() !== (profile.value.bio || '').trim() ||
-      finalAvatarUrl !== oldAvatarUrl
+    // 3. Persist showcase metadata (avatar, bio, extended about, cover & focal point)
+    const avatarChanged = finalAvatarUrl !== oldAvatarUrl
+    const bioChanged = draftBio.value.trim() !== (profile.value.bio || '').trim()
+    const aboutChanged = draftAbout.value.trim() !== (profile.value.about || '').trim()
     const coverChanged =
       finalCoverUrl !== oldCoverUrl ||
       draftCoverFocalX.value !== (profile.value.cover_focal_x ?? 50) ||
       draftCoverFocalY.value !== (profile.value.cover_focal_y ?? 50)
 
-    if (nameOrBioChanged) {
-      const authResult = await auth.updateProfile(cleanName, profile.value.avatar_tone, finalAvatarUrl)
+    if (avatarChanged) {
+      const authResult = await auth.updateProfile(stableName, profile.value.avatar_tone, finalAvatarUrl)
       if (!authResult.success) {
         throw new Error(authResult.message || 'Profil güncellenemedi.')
       }
     }
 
-    if (nameOrBioChanged || coverChanged) {
+    if (avatarChanged || bioChanged || aboutChanged || coverChanged) {
       const metaResult = await profileStore.syncProfileMetadata(
-        cleanName,
+        stableName,
         profile.value.avatar_tone,
         draftBio.value.trim(),
         finalAvatarUrl,
         coverChanged ? { url: finalCoverUrl, focalX: draftCoverFocalX.value, focalY: draftCoverFocalY.value } : undefined,
+        aboutChanged ? draftAbout.value.trim() : undefined,
       )
       if (!metaResult.success) {
+        if (aboutChanged) {
+          throw new Error('Detaylı hakkımda alanı için 202612080004_profile_extended_about.sql güncellemesini veritabanında çalıştırman gerekiyor.')
+        }
         if (coverChanged) {
           throw new Error('Arka plan fotoğrafı için 202612050001_profile_cover_photo.sql güncellemesini veritabanında çalıştırman gerekiyor.')
         }
@@ -956,22 +1160,14 @@ async function saveAllChanges() {
       }
     }
 
-    // 4. Claim/update username if modified
-    if (usernameChanged) {
-      const usernameRes = await profileStore.claimUsername(nextUsername)
-      if (!usernameRes.success) {
-        throw new Error('Kullanıcı adı kaydedilemedi veya kullanımda olabilir.')
-      }
-    }
-
-    // 5. Remove deleted gallery photos
+    // 4. Remove deleted gallery photos
     for (const deletedId of removedPhotoIds.value) {
       const res = await profileStore.deleteProfilePhoto(deletedId)
       if (res.error) throw new Error('Fotoğraf silinemedi.')
       if (res.url) void removeOwnedProfileAvatar(res.url, uid)
     }
 
-    // 6. Save focal points on existing gallery photos
+    // 5. Save focal points on existing gallery photos
     for (const photo of draftPhotos.value) {
       if (!photo.file && photo.focalDirty) {
         const res = await profileStore.updateProfilePhotoFocalPoint(photo.id, photo.focal_x, photo.focal_y)
@@ -979,7 +1175,7 @@ async function saveAllChanges() {
       }
     }
 
-    // 7. Upload & save newly added gallery photos + custom focal point
+    // 6. Upload & save newly added gallery photos + custom focal point
     for (const photo of draftPhotos.value) {
       if (photo.file) {
         const uploaded = await uploadProfileGalleryPhoto(photo.file, uid)
@@ -996,11 +1192,13 @@ async function saveAllChanges() {
     if (oldAvatarUrl && oldAvatarUrl !== finalAvatarUrl) void removeOwnedProfileAvatar(oldAvatarUrl, uid)
     if (oldCoverUrl && oldCoverUrl !== finalCoverUrl) void removeOwnedProfileAvatar(oldCoverUrl, uid)
 
+    repositioningCover.value = false
+    repositioningPhotoId.value = null
     draftCoverFile.value = null
     removedPhotoIds.value = []
     revokeAllBlobUrls()
     editing.value = false
-    await loadProfile(uid)
+    await loadProfile({ userId: uid }, { force: true })
     ui.addToast('Profil güncellendi.', 'success')
   } catch (err) {
     for (const path of uploadedPaths) {
@@ -1034,45 +1232,125 @@ function handleBentoPhotoClick(index: number, photo: ProfilePhoto) {
     showAllPhotos.value = true
     return
   }
-  openPhoto(photo.url, photo.caption)
+  openPhoto(photo.url, photo.caption, index)
 }
 
-async function loadProfile(targetId: string) {
-  if (!targetId) {
+async function loadProfile(target: { userId?: string; username?: string }, options?: { force?: boolean }) {
+  const targetId = target.userId || ''
+  const targetUsername = target.username ? normalizeUsername(target.username) : ''
+  if (!targetId && !targetUsername) {
     profile.value = null
     error.value = 'PROFILE_NOT_FOUND'
     return
   }
+  if (!options?.force && profile.value) {
+    if (targetUsername && profile.value.username === targetUsername && (!targetId || profile.value.id === targetId)) return
+    if (!targetUsername && targetId && profile.value.id === targetId) return
+  }
   const generation = ++requestGeneration
   loading.value = true
   error.value = ''
-  actionError.value = ''
-  referenceEditorOpen.value = false
-  const result = await profileStore.getPublicProfile(targetId)
+  const result = targetUsername && !targetId
+    ? await profileStore.getPublicProfileByUsername(targetUsername)
+    : await profileStore.getPublicProfile(targetId)
   if (generation !== requestGeneration) return
   profile.value = result.profile
   error.value = result.error
-  referenceDraft.value = result.profile?.references.find((item) => item.author_id === auth.user?.id)?.body || ''
   loading.value = false
+  if (result.profile) {
+    emit('resolved', result.profile)
+    if (!result.profile.is_owner) {
+      void socialStore.load(false, { silent: true })
+    }
+  }
 }
 
 watch(
-  effectiveUserId,
-  (targetId) => {
-    cancelEditing()
-    showAllPhotos.value = false
-    if (targetId) void loadProfile(targetId)
+  () => `${effectiveUserId.value}|${effectiveUsername.value}`,
+  () => {
+    const targetId = effectiveUserId.value
+    const targetUsername = effectiveUsername.value
+    const alreadyLoaded = Boolean(
+      profile.value &&
+      ((targetUsername && profile.value.username === targetUsername && (!targetId || profile.value.id === targetId)) ||
+        (!targetUsername && targetId && profile.value.id === targetId)),
+    )
+    if (!alreadyLoaded) {
+      cancelEditing()
+      previewAsVisitor.value = false
+      showAllPhotos.value = false
+      aboutExpanded.value = false
+      moreMenuOpen.value = false
+    }
+    if (targetId || targetUsername) void loadProfile({ userId: targetId, username: targetUsername })
   },
   { immediate: true },
 )
 
+async function toggleStar() {
+  if (!profile.value) return
+  if (previewAsVisitor.value) {
+    ui.addToast('Önizleme modundasın — ziyaretçiler profilini yıldızlayabilir.', 'info')
+    return
+  }
+  if (profile.value.is_owner || starBusy.value) return
+  starBusy.value = true
+  try {
+    const res = await profileStore.toggleProfileStar(profile.value.id)
+    if (res.success && profile.value) {
+      profile.value = {
+        ...profile.value,
+        is_starred: res.is_starred,
+        star_count: res.star_count,
+      }
+    } else if (res.error) {
+      ui.addToast('İşlem tamamlanamadı.', 'error')
+    }
+  } finally {
+    starBusy.value = false
+  }
+}
+
+async function handleConnectionAction() {
+  if (!profile.value) return
+  if (previewAsVisitor.value) {
+    ui.addToast('Önizleme modundasın — ziyaretçiler buradan bağlantı isteği gönderebilir.', 'info')
+    return
+  }
+  if (profile.value.is_owner || connectBusy.value) return
+  connectBusy.value = true
+  try {
+    if (connectionState.value === 'incoming' && incomingConnection.value) {
+      const res = await socialStore.respondInvitation(incomingConnection.value.id, 'accept')
+      if (res.success) ui.addToast('Bağlantı kabul edildi.', 'success')
+      else ui.addToast('Bağlantı isteği kabul edilemedi.', 'error')
+    } else if (connectionState.value === 'outgoing' && outgoingConnection.value) {
+      const res = await socialStore.revokeInvitation(outgoingConnection.value.id)
+      if (res.success) ui.addToast('Bağlantı isteği geri çekildi.', 'info')
+      else ui.addToast('İstek geri çekilemedi.', 'error')
+    } else if (connectionState.value === 'none') {
+      const res = await socialStore.sendConnectionRequest(profile.value.id)
+      if (res.success) ui.addToast('Bağlantı isteği gönderildi.', 'success')
+      else if (res.code === 'ALREADY_CONNECTED') await socialStore.load(true, { silent: true })
+      else ui.addToast('Bağlantı isteği gönderilemedi.', 'error')
+    }
+  } finally {
+    connectBusy.value = false
+  }
+}
+
 async function startDirectMessage() {
-  if (!profile.value || profile.value.is_owner || messagingBusy.value) return
+  if (!profile.value) return
+  if (previewAsVisitor.value) {
+    ui.addToast('Önizleme modundasın — ziyaretçiler doğrudan sohbet başlatabilir.', 'info')
+    return
+  }
+  if (profile.value.is_owner || messagingBusy.value) return
   messagingBusy.value = true
   try {
     const res = await chatStore.openDirectMessage(profile.value.id)
     if (res.success) emit('open-chat')
-    else ui.addToast(t('chat.errors.' + (res.code || 'CHAT_SAVE_FAILED')), 'error')
+    else ui.addToast('Sohbet başlatılamadı.', 'error')
   } finally {
     messagingBusy.value = false
   }
@@ -1083,41 +1361,61 @@ function previewAvatar() {
   openProfilePhotoPreview({ url: profile.value.avatar_url, name: profile.value.display_name, subtitle: profile.value.username ? `@${profile.value.username}` : '' })
 }
 
-function openPhoto(url: string, caption: string) {
+function openPhoto(url: string, caption: string, index?: number) {
   if (!profile.value) return
-  openProfilePhotoPreview({ url, name: profile.value.display_name, subtitle: caption, fit: 'contain' })
+  const galleryItems = displayedPhotos.value.map((p) => ({
+    id: p.id,
+    url: p.url,
+    subtitle: p.caption || '',
+  }))
+  const resolvedIndex = typeof index === 'number' ? index : Math.max(0, galleryItems.findIndex((p) => p.url === url))
+  openProfilePhotoPreview({
+    url,
+    name: profile.value.display_name,
+    subtitle: caption,
+    fit: 'contain',
+    items: galleryItems,
+    index: resolvedIndex,
+    photoOwnerId: profile.value.id,
+    authorAvatarUrl: profile.value.avatar_url,
+    authorAvatarTone: profile.value.avatar_tone,
+    authorUsername: profile.value.username,
+  })
 }
 
-function openAuthor(userId: string) {
+function openAuthor(userId: string, username?: string | null) {
   if (userId === profile.value?.id) return
-  emit('open-profile', userId)
+  emit('open-profile', userId, username)
 }
 
 function canDelete(reference: ProfileReference) {
-  return profile.value?.is_owner || reference.author_id === auth.user?.id
-}
-
-async function saveReference() {
-  if (!profile.value || profile.value.is_owner || saving.value || referenceDraft.value.trim().length < 20) return
-  actionError.value = ''
-  saving.value = true
-  const result = await profileStore.saveProfileReference(profile.value.id, referenceDraft.value)
-  saving.value = false
-  if (result.success) await loadProfile(profile.value.id)
-  else actionError.value = result.error
+  return isOwnerView.value || reference.author_id === auth.user?.id
 }
 
 async function removeReference(referenceId: string) {
   if (!profile.value || saving.value) return
-  actionError.value = ''
   saving.value = true
   const result = await profileStore.deleteProfileReference(referenceId)
   saving.value = false
-  if (result.success) await loadProfile(profile.value.id)
-  else actionError.value = result.error
+  if (result.success) await loadProfile({ userId: profile.value.id }, { force: true })
 }
 
+function handlePreviewEscape(event: KeyboardEvent) {
+  if (event.key === 'Escape' && previewAsVisitor.value && !document.querySelector('[data-profile-photo-lightbox]')) {
+    previewAsVisitor.value = false
+  }
+}
+
+onMounted(() => {
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', handlePreviewEscape)
+  }
+})
+
 onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', handlePreviewEscape)
+  }
   closeCropModal()
   revokeAllBlobUrls()
 })

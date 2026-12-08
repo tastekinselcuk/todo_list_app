@@ -450,6 +450,7 @@ export default {
     usernameLabel: 'Kullanıcı adı',
     usernamePlaceholder: 'kullanici.adin',
     usernameHint: '3–24 karakter: küçük Latin harfleri, rakam, nokta veya alt çizgi.',
+    usernameAutoAssignedHint: 'Otomatik atanan kullanıcı adını dilediğin zaman ücretsiz değiştirebilirsin.',
     usernameNotSet: 'Henüz kullanıcı adı belirlenmedi',
     usernameSuggestions: 'Öneriler:',
     claimUsername: 'Kullanıcı adını al',
@@ -486,6 +487,7 @@ export default {
     searchEmpty: 'Eşleşen kullanıcı bulunamadı.',
     setupPending: 'Kullanıcı adı altyapısı için veritabanı güncellemesi henüz uygulanmadı.',
     errors: {
+      USERNAME_REQUIRED: 'Kullanıcı adı boş bırakılamaz.',
       TOO_SHORT: 'En az 3 karakter olmalı.',
       TOO_LONG: 'En fazla 24 karakter olabilir.',
       INVALID_CHARS: 'Yalnızca küçük Latin harfleri (a-z), rakam, nokta ve alt çizgi kullan.',

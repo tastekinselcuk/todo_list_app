@@ -11,6 +11,7 @@ export type InvitePolicy = 'everyone' | 'connections_only' | 'nobody'
 export interface UserProfile {
   id: string
   username: string | null
+  username_is_custom: boolean
   display_name: string
   avatar_tone: AvatarTone
   avatar_url: string
@@ -18,6 +19,7 @@ export interface UserProfile {
   cover_focal_x: number
   cover_focal_y: number
   bio: string
+  about: string
   username_changed_at: string | null
   can_change_username_at: string | null
   discoverability: Discoverability
@@ -58,6 +60,20 @@ export interface ProfileReference {
   }
 }
 
+export interface ProfilePhotoComment {
+  id: string
+  photo_id: string
+  author_id: string
+  body: string
+  created_at: string
+  author: {
+    username: string | null
+    display_name: string
+    avatar_tone: AvatarTone
+    avatar_url: string
+  }
+}
+
 export interface PublicProfile {
   id: string
   username: string | null
@@ -68,7 +84,10 @@ export interface PublicProfile {
   cover_focal_x: number
   cover_focal_y: number
   bio: string
+  about: string
   is_owner: boolean
+  star_count: number
+  is_starred: boolean
   photos: ProfilePhoto[]
   references: ProfileReference[]
 }
@@ -122,6 +141,7 @@ function normalizeProfile(raw: Record<string, unknown> | null | undefined): User
   return {
     id: raw.id,
     username: typeof raw.username === 'string' && raw.username ? raw.username : null,
+    username_is_custom: raw.username_is_custom !== false && Boolean(typeof raw.username === 'string' && raw.username),
     display_name: typeof raw.display_name === 'string' ? raw.display_name : '',
     avatar_tone: validAvatarTone(raw.avatar_tone),
     avatar_url: validAvatarUrl(raw.avatar_url),
@@ -129,6 +149,7 @@ function normalizeProfile(raw: Record<string, unknown> | null | undefined): User
     cover_focal_x: Number.isFinite(Number(raw.cover_focal_x)) ? Math.max(0, Math.min(100, Number(raw.cover_focal_x))) : 50,
     cover_focal_y: Number.isFinite(Number(raw.cover_focal_y)) ? Math.max(0, Math.min(100, Number(raw.cover_focal_y))) : 50,
     bio: typeof raw.bio === 'string' ? raw.bio : '',
+    about: typeof raw.about === 'string' ? raw.about : '',
     username_changed_at: typeof raw.username_changed_at === 'string' ? raw.username_changed_at : null,
     can_change_username_at: typeof raw.can_change_username_at === 'string' ? raw.can_change_username_at : null,
     discoverability,
@@ -152,7 +173,10 @@ function normalizePublicProfile(raw: Record<string, unknown> | null | undefined)
     cover_focal_x: Number.isFinite(Number(raw.cover_focal_x)) ? Math.max(0, Math.min(100, Number(raw.cover_focal_x))) : 50,
     cover_focal_y: Number.isFinite(Number(raw.cover_focal_y)) ? Math.max(0, Math.min(100, Number(raw.cover_focal_y))) : 50,
     bio: typeof raw.bio === 'string' ? raw.bio : '',
+    about: typeof raw.about === 'string' ? raw.about : '',
     is_owner: raw.is_owner === true,
+    star_count: Number.isFinite(Number(raw.star_count)) ? Math.max(0, Number(raw.star_count)) : 0,
+    is_starred: raw.is_starred === true,
     photos: photos
       .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object' && typeof item.id === 'string'))
       .map((item) => ({
@@ -198,6 +222,7 @@ export const useProfileStore = defineStore('profile', () => {
   let generation = 0
 
   const hasUsername = computed(() => Boolean(profile.value?.username))
+  const isAutoAssignedUsername = computed(() => Boolean(profile.value?.username && profile.value?.username_is_custom === false))
   const isUsernameInCooldown = computed(() => {
     const nextAllowed = profile.value?.can_change_username_at
     if (!profile.value?.username || !nextAllowed) return false
@@ -321,6 +346,7 @@ export const useProfileStore = defineStore('profile', () => {
     bio?: string,
     avatarUrl?: string,
     cover?: { url?: string; focalX?: number; focalY?: number },
+    about?: string,
   ) {
     const uid = auth.user?.id
     if (!uid) return { success: false, code: 'PROFILE_ACCESS_DENIED' }
@@ -343,6 +369,7 @@ export const useProfileStore = defineStore('profile', () => {
         ...(cover?.url !== undefined ? { p_cover_url: validAvatarUrl(cover.url) } : {}),
         ...(cover?.focalX !== undefined ? { p_cover_focal_x: Math.max(0, Math.min(100, Math.round(cover.focalX))) } : {}),
         ...(cover?.focalY !== undefined ? { p_cover_focal_y: Math.max(0, Math.min(100, Math.round(cover.focalY))) } : {}),
+        ...(about !== undefined ? { p_about: about } : {}),
       })
       if (auth.user?.id === uid) {
         const normalized = normalizeProfile(data)
@@ -425,6 +452,17 @@ export const useProfileStore = defineStore('profile', () => {
     }
   }
 
+  async function getPublicProfileByUsername(username: string): Promise<{ profile: PublicProfile | null; error: string }> {
+    const normalized = normalizeUsername(username)
+    if (!normalized) return { profile: null, error: 'PROFILE_NOT_FOUND' }
+    try {
+      const data = await callRpc<Record<string, unknown>>('get_public_profile_by_username', { p_username: normalized })
+      return { profile: normalizePublicProfile(data), error: '' }
+    } catch (err) {
+      return { profile: null, error: profileErrorCode(err) }
+    }
+  }
+
   async function addProfilePhoto(photoUrl: string, caption = ''): Promise<{ photo: ProfilePhoto | null; error: string }> {
     try {
       const data = await callRpc<Record<string, unknown>>('add_profile_photo', {
@@ -473,6 +511,75 @@ export const useProfileStore = defineStore('profile', () => {
   async function deleteProfileReference(referenceId: string): Promise<{ success: boolean; error: string }> {
     try {
       await callRpc('delete_profile_reference', { reference_id: referenceId })
+      return { success: true, error: '' }
+    } catch (err) {
+      return { success: false, error: profileErrorCode(err) }
+    }
+  }
+
+  function normalizePhotoComment(raw: Record<string, unknown> | null | undefined): ProfilePhotoComment | null {
+    if (!raw || typeof raw.id !== 'string') return null
+    const author = raw.author && typeof raw.author === 'object' ? (raw.author as Record<string, unknown>) : {}
+    return {
+      id: String(raw.id),
+      photo_id: typeof raw.photo_id === 'string' ? raw.photo_id : '',
+      author_id: typeof raw.author_id === 'string' ? raw.author_id : '',
+      body: typeof raw.body === 'string' ? raw.body : '',
+      created_at: typeof raw.created_at === 'string' ? raw.created_at : '',
+      author: {
+        username: typeof author.username === 'string' && author.username ? author.username : null,
+        display_name: typeof author.display_name === 'string' ? author.display_name : '',
+        avatar_tone: validAvatarTone(author.avatar_tone),
+        avatar_url: validAvatarUrl(author.avatar_url),
+      },
+    }
+  }
+
+  async function toggleProfileStar(targetId: string): Promise<{ success: boolean; is_starred: boolean; star_count: number; error: string }> {
+    try {
+      const data = await callRpc<Record<string, unknown>>('toggle_profile_star', { target_id: targetId })
+      return {
+        success: true,
+        is_starred: data?.is_starred === true,
+        star_count: Number.isFinite(Number(data?.star_count)) ? Math.max(0, Number(data?.star_count)) : 0,
+        error: '',
+      }
+    } catch (err) {
+      return { success: false, is_starred: false, star_count: 0, error: profileErrorCode(err) }
+    }
+  }
+
+  async function listPhotoComments(photoId: string): Promise<{ comments: ProfilePhotoComment[]; error: string }> {
+    if (!photoId) return { comments: [], error: 'PROFILE_PHOTO_NOT_FOUND' }
+    try {
+      const rows = await callRpc<Array<Record<string, unknown>>>('list_profile_photo_comments', { p_photo_id: photoId })
+      const comments = (Array.isArray(rows) ? rows : [])
+        .map((row) => normalizePhotoComment(row))
+        .filter((item): item is ProfilePhotoComment => item !== null)
+      return { comments, error: '' }
+    } catch (err) {
+      return { comments: [], error: profileErrorCode(err) }
+    }
+  }
+
+  async function addPhotoComment(photoId: string, body: string): Promise<{ comment: ProfilePhotoComment | null; error: string }> {
+    const cleaned = body.trim()
+    if (!photoId || !cleaned) return { comment: null, error: 'INVALID_PHOTO_COMMENT' }
+    try {
+      const data = await callRpc<Record<string, unknown>>('add_profile_photo_comment', {
+        p_photo_id: photoId,
+        p_body: cleaned,
+      })
+      return { comment: normalizePhotoComment(data), error: '' }
+    } catch (err) {
+      return { comment: null, error: profileErrorCode(err) }
+    }
+  }
+
+  async function deletePhotoComment(commentId: string): Promise<{ success: boolean; error: string }> {
+    if (!commentId) return { success: false, error: 'PHOTO_COMMENT_NOT_FOUND' }
+    try {
+      await callRpc('delete_profile_photo_comment', { p_comment_id: commentId })
       return { success: true, error: '' }
     } catch (err) {
       return { success: false, error: profileErrorCode(err) }
@@ -551,6 +658,7 @@ export const useProfileStore = defineStore('profile', () => {
     unavailable,
     error,
     hasUsername,
+    isAutoAssignedUsername,
     isUsernameInCooldown,
     cachedAvatarFor,
     load,
@@ -561,11 +669,16 @@ export const useProfileStore = defineStore('profile', () => {
     updateSocialSettings,
     searchProfiles,
     getPublicProfile,
+    getPublicProfileByUsername,
     addProfilePhoto,
     deleteProfilePhoto,
     updateProfilePhotoFocalPoint,
     saveProfileReference,
     deleteProfileReference,
+    toggleProfileStar,
+    listPhotoComments,
+    addPhotoComment,
+    deletePhotoComment,
     loadBlockedUsers,
     blockUser,
     unblockUser,

@@ -46,7 +46,7 @@
           </button>
         </div>
 
-        <div v-if="!profileStore.hasUsername && suggestions.length" class="flex flex-wrap items-center gap-1.5 pt-0.5">
+        <div v-if="(!profileStore.hasUsername || profileStore.isAutoAssignedUsername) && suggestions.length" class="flex flex-wrap items-center gap-1.5 pt-0.5">
           <span class="text-[11px] text-muted-foreground">{{ t('profile.usernameSuggestions') }}</span>
           <button
             v-for="suggestion in suggestions"
@@ -74,6 +74,7 @@
         >
           {{ usernameStatusMessage }}
         </p>
+        <p v-else-if="profileStore.isAutoAssignedUsername" class="text-[11px] text-muted-foreground">{{ t('profile.usernameAutoAssignedHint') }}</p>
         <p v-else class="text-[11px] text-muted-foreground">{{ t('profile.usernameHint') }}</p>
       </form>
 

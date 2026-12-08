@@ -23,7 +23,7 @@
 
     <UserProfileMenu v-if="!isTimerDocked" class="app-profile" :active-view="currentView" :visible="isNavbarVisible" :docked="false" @profile="openProfile()" @settings="navigate('settings')" @edit="openProfile()" @logout="handleLogout('local')" @reveal="revealNavigation" />
 
-    <div class="app-content workspace-layout px-4 sm:px-6" :data-workspace-wide="settingsStore.isFullScreen ? '' : undefined" :data-page-layout="currentView !== 'workspace' ? '' : undefined" :data-chat-full="currentView === 'chat' && !isTimerDocked ? '' : undefined" :class="currentView === 'chat' ? 'h-dvh overflow-hidden pb-2.5 flex flex-col' : currentView === 'workspace' ? 'pb-2.5' : 'pb-8'" :style="{ '--app-top-space': currentView === 'chat' || currentView === 'profile' ? (isTimerDocked ? '4.5rem' : '0.625rem') : (isTimerDocked ? '5rem' : showTimerCard ? '2rem' : '4.25rem') }">
+    <div class="app-content workspace-layout px-4 sm:px-6" :data-workspace-wide="settingsStore.isFullScreen ? '' : undefined" :data-page-layout="currentView !== 'workspace' ? '' : undefined" :data-chat-full="currentView === 'chat' && !isTimerDocked ? '' : undefined" :class="currentView === 'chat' ? 'h-dvh overflow-hidden pb-2.5 flex flex-col' : currentView === 'profile' ? 'pb-10' : currentView === 'workspace' ? 'pb-2.5' : 'pb-8'" :style="{ '--app-top-space': currentView === 'chat' ? (isTimerDocked ? '4.5rem' : '0.625rem') : (isTimerDocked ? '5rem' : showTimerCard ? '2rem' : '4.25rem') }">
 
       <div v-show="showTimerCard || isTimerDocked || hasActiveFocus" class="pomodoro-host mx-auto grid shrink-0" :style="{ gridTemplateRows: isTimerDocked ? '0fr' : '1fr' }" :class="[isTimerDocked ? 'mb-0' : 'mb-6', settingsStore.isFullScreen ? 'max-w-[98%]' : 'max-w-5xl']">
         <div class="min-h-0 overflow-hidden">
@@ -41,10 +41,10 @@
 
         <AnalyticsView v-else-if="currentView === 'analytics'" :initial-section="analyticsSection" :finance-month="analyticsFinanceMonth" @enter-workspace="goToWorkspace" />
 
-        <ProfileView v-else-if="currentView === 'profile'" :user-id="activeProfileUserId" :can-go-back="true" :docked-header="isTimerDocked" @back="navigate(profileReturnView)" @open-settings="navigate('settings')" @open-chat="navigate('chat')" @open-profile="openProfile" @logout="handleLogout" />
+        <ProfileView v-else-if="currentView === 'profile'" :user-id="activeProfileUserId" :username="activeProfileUsername" :can-go-back="true" :docked-header="isTimerDocked" @back="navigate(profileReturnView)" @open-settings="navigate('settings')" @open-chat="navigate('chat')" @open-profile="openProfile" @resolved="handleProfileResolved" @logout="handleLogout" />
 
         <div v-else-if="currentView === 'settings'" class="min-w-0">
-          <WorkspaceCustomizer :focus-account="accountFocusRequest" :focus-workspaces="workspaceFocusRequest" :initial-section="settingsSection" @open-profile="openProfile()" @logout="handleLogout" />
+          <WorkspaceCustomizer :focus-account="accountFocusRequest" :focus-workspaces="workspaceFocusRequest" :initial-section="settingsSection" @section-change="handleSettingsSectionChange" @open-profile="openProfile()" @logout="handleLogout" />
         </div>
 
         <div 
@@ -55,7 +55,7 @@
           ]"
         >
           <div class="space-y-8">
-            <WorkspaceTabs ref="workspaceTabs" :key="workspaces.sessionKey" :initialTab="targetWorkspaceTab" :initial-view="targetWorkspaceView" :navigation-request="workspaceNavigationRequest" :header-inset="isTimerDocked && isNavbarVisible ? workspaceHeaderHeight : 0" @pinned="workspacePinned = $event" @header-offset="headerOffset = $event" @active-module="rememberWorkspaceModule" @active-view="rememberWorkspaceView" @manage-workspaces="openWorkspaceSettings" @open-finance-analysis="openFinanceAnalysis" />
+            <WorkspaceTabs ref="workspaceTabs" :key="workspaces.sessionKey" :initialTab="targetWorkspaceTab" :initial-view="targetWorkspaceView" :navigation-request="workspaceNavigationRequest" :header-inset="isTimerDocked && isNavbarVisible ? workspaceHeaderHeight : 0" @pinned="workspacePinned = $event" @header-offset="headerOffset = $event" @active-module="rememberWorkspaceModule" @active-view="rememberWorkspaceView" @trash-change="handleTrashChange" @manage-workspaces="openWorkspaceSettings" @open-finance-analysis="openFinanceAnalysis" />
             
           </div>
         </div>
@@ -100,6 +100,8 @@ import FocusRoomDialog from '@/features/pomodoro/components/FocusRoomDialog.vue'
 import VoiceRoomPanel from '@/components/ui/VoiceRoomPanel.vue'
 import ProfilePhotoLightbox from '@/components/ui/ProfilePhotoLightbox.vue'
 import { PUBLIC_PROFILE_EVENT, type PublicProfileRequest } from '@/lib/publicProfile'
+import { appRouteTitle, buildAppPath, normalizeSettingsSection, parseAppPath, readBrowserPath, writeBrowserPath, type AppRoute, type SettingsSection } from '@/lib/appRouter'
+import type { PublicProfile } from '@/stores/profile'
 import MfaGate from '@/components/MfaGate.vue'
 
 const CommunityGroupsView=defineAsyncComponent(()=>import('@/views/CommunityGroupsView.vue'))
@@ -135,8 +137,15 @@ watch(() => `${authStore.user?.id || ''}:${authStore.sessionPersistent}`, () => 
 const isNavbarExpanded = computed({ get: () => settingsStore.isPomodoroDocked, set: value => { settingsStore.isPomodoroDocked = value } })
 const calendarConnectionResult = typeof window !== 'undefined' && window.location?.href ? calendarReturn(window.location.href) : null
 let pendingCalendarReturn=Boolean(calendarConnectionResult)
+const initialBrowserRoute: AppRoute | null = calendarConnectionResult ? null : parseAppPath(readBrowserPath())
+let pendingInitialRoute: AppRoute | null = initialBrowserRoute
+let isApplyingRoute = false
+const routeReady = ref(false)
 const currentView = ref<'workspace' | 'community' | 'chat' | 'analytics' | 'settings' | 'profile'>('workspace')
 const activeProfileUserId = ref<string | null>(null)
+const activeProfileUsername = ref<string | null>(null)
+const activeProfileLabel = ref<string>('')
+const workspaceTrashOpen = ref(false)
 const profileReturnView = ref<'workspace' | 'community' | 'chat' | 'analytics' | 'settings'>('workspace')
 const enabledModules = computed<string[]>(() => navigationModules.filter(module => settingsStore.isModuleActive(module.id)).map(module => module.id))
 const workspaceTabs = ref<InstanceType<typeof WorkspaceTabs>>()
@@ -163,15 +172,157 @@ const targetWorkspaceView = ref<string | undefined>(calendarConnectionResult?'ca
 const workspaceNavigationRequest = ref(0)
 const accountFocusRequest = ref(0)
 const workspaceFocusRequest = ref(0)
-const settingsSection=ref('general')
-function openProfile(userId?: string | null) {
+const settingsSection=ref<string>('general')
+function openProfile(userId?: string | null, username?: string | null) {
   if (currentView.value !== 'profile') {
     profileReturnView.value = currentView.value
   }
-  activeProfileUserId.value = userId || authStore.user?.id || null
+  const ownId = authStore.user?.id || null
+  const isSelf = (!userId && !username) || Boolean(ownId && userId === ownId)
+  activeProfileLabel.value = ''
+  if (isSelf) {
+    activeProfileUserId.value = ownId
+    activeProfileUsername.value = null
+  } else {
+    activeProfileUserId.value = userId || null
+    activeProfileUsername.value = username || null
+  }
   pendingWorkspaceAction.value = null
+  workspaceTrashOpen.value = false
   revealNavigation()
   currentView.value = 'profile'
+}
+function handleProfileResolved(resolved: PublicProfile) {
+  activeProfileUserId.value = resolved.id
+  activeProfileLabel.value = resolved.display_name || (resolved.username ? `@${resolved.username}` : '')
+  if (resolved.is_owner) {
+    activeProfileUsername.value = null
+  } else if (resolved.username) {
+    activeProfileUsername.value = resolved.username
+  }
+  syncBrowserRoute('replace')
+}
+function handleSettingsSectionChange(section: SettingsSection) {
+  settingsSection.value = normalizeSettingsSection(section)
+}
+function handleTrashChange(open: boolean) {
+  workspaceTrashOpen.value = open
+}
+function buildCurrentRoute(): AppRoute {
+  switch (currentView.value) {
+    case 'community':
+      return { view: 'community' }
+    case 'chat':
+      return { view: 'chat' }
+    case 'analytics':
+      return { view: 'analytics', section: analyticsSection.value }
+    case 'settings':
+      return { view: 'settings', section: normalizeSettingsSection(settingsSection.value) }
+    case 'profile': {
+      const ownId = authStore.user?.id || null
+      if (!activeProfileUsername.value && (!activeProfileUserId.value || activeProfileUserId.value === ownId)) {
+        return { view: 'profile', self: true }
+      }
+      if (activeProfileUsername.value) {
+        return { view: 'profile', username: activeProfileUsername.value }
+      }
+      if (activeProfileUserId.value) {
+        return { view: 'profile', userId: activeProfileUserId.value }
+      }
+      return { view: 'profile', self: true }
+    }
+    case 'workspace':
+    default: {
+      if (workspaceTrashOpen.value) {
+        return { view: 'workspace', module: currentWorkspaceModule.value || 'plans', action: 'trash' }
+      }
+      return {
+        view: 'workspace',
+        module: currentWorkspaceModule.value || 'plans',
+        ...(currentWorkspaceView.value || targetWorkspaceView.value ? { subView: currentWorkspaceView.value || targetWorkspaceView.value } : {}),
+      }
+    }
+  }
+}
+function syncBrowserRoute(mode: 'push' | 'replace' = 'push') {
+  if (!routeReady.value || isApplyingRoute || !authStore.isAuthenticated || !workspaces.loaded) return
+  const route = buildCurrentRoute()
+  const nextPath = buildAppPath(route)
+  writeBrowserPath(nextPath, mode)
+  if (typeof document !== 'undefined') {
+    document.title = appRouteTitle(route, route.view === 'profile' ? activeProfileLabel.value : undefined)
+  }
+}
+function applyRoute(route: AppRoute, options?: { syncMode?: 'replace' | 'none' }) {
+  isApplyingRoute = true
+  try {
+    pendingWorkspaceAction.value = null
+    if (route.view === 'community' || route.view === 'chat') {
+      workspaceTrashOpen.value = false
+      currentView.value = route.view
+    } else if (route.view === 'analytics') {
+      workspaceTrashOpen.value = false
+      analyticsSection.value = route.section
+      analyticsFinanceMonth.value = undefined
+      currentView.value = 'analytics'
+    } else if (route.view === 'settings') {
+      workspaceTrashOpen.value = false
+      settingsSection.value = normalizeSettingsSection(route.section)
+      currentView.value = 'settings'
+    } else if (route.view === 'profile') {
+      workspaceTrashOpen.value = false
+      activeProfileLabel.value = ''
+      if (route.self) {
+        activeProfileUserId.value = authStore.user?.id || null
+        activeProfileUsername.value = null
+      } else if (route.username) {
+        activeProfileUserId.value = null
+        activeProfileUsername.value = route.username
+      } else if (route.userId) {
+        activeProfileUserId.value = route.userId
+        activeProfileUsername.value = null
+      }
+      currentView.value = 'profile'
+    } else if (route.view === 'workspace') {
+      const fallback = enabledModules.value[0] || 'plans'
+      const resolvedModule = enabledModules.value.includes(route.module) ? route.module : fallback
+      const defaultView = ({ tasks: 'calendar', finance: 'transaction', learning: 'topics' } as Record<string, string>)[resolvedModule]
+      const nextSubView = resolvedModule === route.module ? (route.subView || defaultView) : defaultView
+      currentWorkspaceModule.value = resolvedModule
+      currentWorkspaceView.value = nextSubView
+      targetWorkspaceTab.value = resolvedModule
+      targetWorkspaceView.value = nextSubView
+      workspaceNavigationRequest.value++
+      currentView.value = 'workspace'
+      if (route.action === 'search' || route.action === 'trash') {
+        workspaceTrashOpen.value = route.action === 'trash'
+        pendingWorkspaceAction.value = route.action
+      } else {
+        workspaceTrashOpen.value = false
+        workspaceTabs.value?.closeTrash?.()
+      }
+    }
+    revealNavigation()
+  } finally {
+    isApplyingRoute = false
+  }
+  if (options?.syncMode === 'replace') {
+    syncBrowserRoute('replace')
+  }
+}
+function handlePopState() {
+  if (!authStore.isAuthenticated || !workspaces.loaded) return
+  const parsed = parseAppPath(readBrowserPath())
+  if (parsed) {
+    applyRoute(parsed, { syncMode: 'none' })
+    const titleRoute = buildCurrentRoute()
+    if (typeof document !== 'undefined') {
+      document.title = appRouteTitle(titleRoute, titleRoute.view === 'profile' ? activeProfileLabel.value : undefined)
+    }
+  } else {
+    const fallback = enabledModules.value[0] || 'plans'
+    applyRoute({ view: 'workspace', module: fallback }, { syncMode: 'none' })
+  }
 }
 function handleOpenPublicProfile(event: Event) {
   const detail = (event as CustomEvent<PublicProfileRequest>)?.detail
@@ -214,9 +365,10 @@ function handleSharingConflict() { uiStore.addToast(t('sharing.conflict'), 'warn
 function handleSharingSaveError() { uiStore.addToast(t('sharing.errors.SAVE_FAILED'), 'error') }
 function navigate(view: 'workspace' | 'community' | 'chat' | 'analytics' | 'settings' | 'profile') {
   pendingWorkspaceAction.value = null
+  workspaceTrashOpen.value = false
   if(view==='analytics'){analyticsSection.value='activity';analyticsFinanceMonth.value=undefined}
   if(view==='settings')settingsSection.value='general'
-  if(view==='profile'&&!activeProfileUserId.value)activeProfileUserId.value=authStore.user?.id||null
+  if(view==='profile'&&!activeProfileUserId.value&&!activeProfileUsername.value)activeProfileUserId.value=authStore.user?.id||null
   revealNavigation()
   currentView.value = view
 }
@@ -345,6 +497,7 @@ onMounted(async () => {
   }
   window.addEventListener('scroll', handleScroll, { passive: true })
   window.addEventListener('keydown', handleNavigationKey)
+  window.addEventListener('popstate', handlePopState)
   window.addEventListener('sharing-conflict', handleSharingConflict)
   window.addEventListener('sharing-save-error', handleSharingSaveError)
   window.addEventListener('workspace-open-item', handleWorkspaceOpenItem)
@@ -365,6 +518,7 @@ onUnmounted(() => {
   presenceStore.stop()
   window.removeEventListener('scroll', handleScroll)
   window.removeEventListener('keydown', handleNavigationKey)
+  window.removeEventListener('popstate', handlePopState)
   window.removeEventListener('sharing-conflict', handleSharingConflict)
   window.removeEventListener('sharing-save-error', handleSharingSaveError)
   window.removeEventListener('workspace-open-item', handleWorkspaceOpenItem)
@@ -377,12 +531,48 @@ onUnmounted(() => {
 watch(() => authStore.user?.id, async (id, previous) => {
   if (previous && previous !== id) uiStore.clearUndoToasts()
   workspaces.reset()
+  routeReady.value = false
   pendingWorkspaceAction.value = null
+  workspaceTrashOpen.value = false
   targetWorkspaceTab.value = undefined
   targetWorkspaceView.value = undefined;currentWorkspaceView.value=undefined
-  if (id) { discardStoredInputDrafts(id);void profileStore.load?.(true);presenceStore.start(id);await workspaces.load();if(workspaces.error==='MFA_REQUIRED')window.dispatchEvent(new Event('mfa-required'));void chatStore.loadConversations();if(pendingCalendarReturn&&authStore.user?.id===id){pendingCalendarReturn=false;goToWorkspace('tasks')} }
-  else { presenceStore.stop() }
+  if (id) { discardStoredInputDrafts(id);void profileStore.load?.(true);presenceStore.start(id);await workspaces.load();if(workspaces.error==='MFA_REQUIRED')window.dispatchEvent(new Event('mfa-required'));void chatStore.loadConversations();if(pendingCalendarReturn&&authStore.user?.id===id){pendingCalendarReturn=false;pendingInitialRoute=null;goToWorkspace('tasks')} }
+  else { presenceStore.stop();activeProfileUserId.value=null;activeProfileUsername.value=null;activeProfileLabel.value='' }
 }, { immediate: true, flush: 'sync' })
+watch(
+  () => Boolean(authStore.isAuthenticated && workspaces.loaded && workspaces.scopeReady !== false),
+  (ready) => {
+    if (!ready) {
+      routeReady.value = false
+      return
+    }
+    if (pendingInitialRoute) {
+      const next = pendingInitialRoute
+      pendingInitialRoute = null
+      applyRoute(next, { syncMode: 'none' })
+    }
+    routeReady.value = true
+    syncBrowserRoute('replace')
+  },
+  { immediate: true, flush: 'post' },
+)
+watch(
+  () => [
+    routeReady.value,
+    currentView.value,
+    currentWorkspaceModule.value,
+    currentWorkspaceView.value || targetWorkspaceView.value || '',
+    workspaceTrashOpen.value,
+    analyticsSection.value,
+    settingsSection.value,
+    activeProfileUserId.value || '',
+    activeProfileUsername.value || '',
+  ],
+  () => {
+    if (!routeReady.value || isApplyingRoute) return
+    syncBrowserRoute('push')
+  },
+)
 watch(() => workspaces.activeId, (id,previous) => {
   pendingWorkspaceAction.value = null
   const enabled=workspaces.available?.find(item=>item.id===id)?.active_modules || []
@@ -405,7 +595,13 @@ const handleLogout = async (scope: 'local' | 'global' = 'local') => {
     void settingsStore.flushPreferences()
     const result = await authStore.logout(scope)
     if (!result.success) { uiStore.addToast(t('account.errors.SIGN_OUT_FAILED'), 'error'); return }
+    routeReady.value = false
+    activeProfileUserId.value = null
+    activeProfileUsername.value = null
+    activeProfileLabel.value = ''
+    workspaceTrashOpen.value = false
     currentView.value = 'workspace'
+    writeBrowserPath('/', 'replace')
     isNavbarVisible.value = true 
     
     uiStore.addToast(t('app.signOutSuccess'), 'success')

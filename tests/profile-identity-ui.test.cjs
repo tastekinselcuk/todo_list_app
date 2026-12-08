@@ -91,6 +91,61 @@ test('useProfileStore loads profile, checks/claims username, searches, and manag
           error: null,
         }
       }
+      if (name === 'toggle_profile_star') {
+        return { data: { is_starred: true, star_count: 1 }, error: null }
+      }
+      if (name === 'list_profile_photo_comments') {
+        return {
+          data: [
+            {
+              id: 'c-1',
+              photo_id: args.p_photo_id,
+              author_id: 'u-2',
+              body: 'Harika kare!',
+              created_at: '2026-12-08T10:00:00Z',
+              author: { username: 'ayse.dev', display_name: 'Ayşe', avatar_tone: 'emerald', avatar_url: '' },
+            },
+          ],
+          error: null,
+        }
+      }
+      if (name === 'add_profile_photo_comment') {
+        return {
+          data: {
+            id: 'c-2',
+            photo_id: args.p_photo_id,
+            author_id: 'u-1',
+            body: args.p_body,
+            created_at: '2026-12-08T10:01:00Z',
+            author: { username: 'selcukdev', display_name: 'Selçuk', avatar_tone: 'indigo', avatar_url: '' },
+          },
+          error: null,
+        }
+      }
+      if (name === 'delete_profile_photo_comment') {
+        return { data: { id: args.p_comment_id }, error: null }
+      }
+      if (name === 'get_public_profile_by_username') {
+        return {
+          data: {
+            id: 'u-2',
+            username: args.p_username,
+            display_name: 'Ayşe',
+            avatar_tone: 'emerald',
+            avatar_url: '',
+            cover_url: '',
+            cover_focal_x: 50,
+            cover_focal_y: 50,
+            bio: 'Test bio',
+            is_owner: false,
+            star_count: 3,
+            is_starred: false,
+            photos: [],
+            references: [],
+          },
+          error: null,
+        }
+      }
       return { data: [], error: null }
     },
   }
@@ -121,6 +176,92 @@ test('useProfileStore loads profile, checks/claims username, searches, and manag
   const search = await store.searchProfiles('@ay')
   assert.equal(search.hits.length, 1)
   assert.equal(search.hits[0].username, 'ayse.dev')
+
+  const starRes = await store.toggleProfileStar('u-2')
+  assert.equal(starRes.success, true)
+  assert.equal(starRes.is_starred, true)
+  assert.equal(starRes.star_count, 1)
+
+  const commentsRes = await store.listPhotoComments('p-1')
+  assert.equal(commentsRes.comments.length, 1)
+  assert.equal(commentsRes.comments[0].body, 'Harika kare!')
+
+  const addRes = await store.addPhotoComment('p-1', 'Teşekkürler')
+  assert.equal(addRes.comment.body, 'Teşekkürler')
+
+  const delRes = await store.deletePhotoComment('c-2')
+  assert.equal(delRes.success, true)
+
+  const byHandle = await store.getPublicProfileByUsername('@Ayse.Dev')
+  assert.equal(byHandle.error, '')
+  assert.equal(byHandle.profile.id, 'u-2')
+  assert.equal(byHandle.profile.username, 'ayse.dev')
+
+  // Verify auto-assigned vs custom username state detection
+  pinia.setActivePinia(pinia.createPinia())
+  let firstGet = true
+  const autoStore = load(fs.readFileSync('src/stores/profile.ts', 'utf8'), {
+    vue,
+    pinia,
+    '@/lib/supabase': {
+      supabase: {
+        async rpc(name, args) {
+          if (name === 'get_my_profile') {
+            firstGet = false
+            return {
+              data: {
+                id: 'u-1',
+                username: 'selcuk_4821',
+                username_is_custom: false,
+                display_name: 'Selçuk',
+                avatar_tone: 'indigo',
+                bio: '',
+                username_changed_at: null,
+                can_change_username_at: null,
+                discoverability: 'everyone',
+                allow_invites_from: 'everyone',
+                show_focus_status: true,
+              },
+              error: null,
+            }
+          }
+          if (name === 'claim_or_update_username') {
+            return {
+              data: {
+                id: 'u-1',
+                username: args.new_username,
+                username_is_custom: true,
+                display_name: 'Selçuk',
+                avatar_tone: 'indigo',
+                bio: '',
+                username_changed_at: null,
+                can_change_username_at: null,
+                discoverability: 'everyone',
+                allow_invites_from: 'everyone',
+                show_focus_status: true,
+              },
+              error: null,
+            }
+          }
+          return { data: [], error: null }
+        },
+      },
+    },
+    './auth': { useAuthStore: () => authMock },
+    '@/lib/accountProfile': accountProfile,
+    '@/lib/username': usernameLib,
+  }).useProfileStore()
+
+  await autoStore.load(true)
+  assert.equal(firstGet, false)
+  assert.equal(autoStore.hasUsername, true)
+  assert.equal(autoStore.isAutoAssignedUsername, true)
+  assert.equal(autoStore.profile.username_is_custom, false)
+
+  await autoStore.claimUsername('selcuk.dev')
+  assert.equal(autoStore.profile.username, 'selcuk.dev')
+  assert.equal(autoStore.isAutoAssignedUsername, false)
+  assert.equal(autoStore.profile.username_is_custom, true)
 })
 
 test('profile identity settings, public profile, avatar tools, and user search compile cleanly', () => {
@@ -133,6 +274,7 @@ test('profile identity settings, public profile, avatar tools, and user search c
     'src/components/ui/ProfilePhotoLightbox.vue',
     'src/components/ui/ProfilePhotoPositionDialog.vue',
     'src/components/ui/PublicProfileDialog.vue',
+    'src/views/ProfileView.vue',
   ]) {
     const source = fs.readFileSync(file, 'utf8')
     const { descriptor, errors } = parse(source, { filename: file })

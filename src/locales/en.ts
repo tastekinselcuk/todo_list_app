@@ -448,6 +448,7 @@ export default {
     usernameLabel: 'Username',
     usernamePlaceholder: 'your.handle',
     usernameHint: '3–24 characters: lowercase Latin letters, numbers, dots, or underscores.',
+    usernameAutoAssignedHint: 'This username was auto-assigned—you can customize it anytime.',
     usernameNotSet: 'No username chosen yet',
     usernameSuggestions: 'Suggestions:',
     claimUsername: 'Claim username',
@@ -484,6 +485,7 @@ export default {
     searchEmpty: 'No matching users found.',
     setupPending: 'The database migration for usernames has not been applied yet.',
     errors: {
+      USERNAME_REQUIRED: 'Username cannot be empty.',
       TOO_SHORT: 'Must be at least 3 characters.',
       TOO_LONG: 'Must be at most 24 characters.',
       INVALID_CHARS: 'Use lowercase Latin letters (a-z), numbers, dots, or underscores only.',

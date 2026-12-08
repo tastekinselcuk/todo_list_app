@@ -11,11 +11,12 @@ const source = ts.transpileModule(readFileSync('src/stores/voiceRooms.ts', 'utf8
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText
 
-function fixture({ role = 'listener', remotes = [] } = {}) {
+function fixture({ role = 'listener', remotes = [], profile = { profile: null } } = {}) {
   const media = Promise.withResolvers()
   const started = Promise.withResolvers()
   const identity = role === 'host' ? 'host' : role === 'moderator' ? 'moderator' : 'listener'
   const auth = vue.reactive({ user: { id: identity } })
+  const profileStore = vue.reactive(profile)
   let microphoneCalls = 0
   let lastRoom
   const invocations = []
@@ -39,6 +40,7 @@ function fixture({ role = 'listener', remotes = [] } = {}) {
   const dependencies = {
     vue, pinia,
     './auth': { useAuthStore: () => auth },
+    './profile': { useProfileStore: () => profileStore },
     './ui': { useUIStore: () => ({ addToast() {} }) },
     '@/lib/voiceRoomPresentation': { buildPortraitAvatarSvg: () => '', getCategoryConfig: () => ({ label: 'General' }) },
     '@/lib/supabase': { supabase: { functions: { async invoke(_name, { body }) {
@@ -53,7 +55,7 @@ function fixture({ role = 'listener', remotes = [] } = {}) {
   }
   runInNewContext(source, { exports, require: (name) => dependencies[name] })
   return {
-    store: exports.useVoiceRoomsStore(pinia.createPinia()), auth, media, started: started.promise,
+    store: exports.useVoiceRoomsStore(pinia.createPinia()), auth, profileStore, media, started: started.promise,
     get microphoneCalls() { return microphoneCalls },
     get room() { return lastRoom },
     invocations,
@@ -141,7 +143,47 @@ test('voice room lifecycle is server-authoritative and LiveKit webhooks are sign
   assert.match(rooms, /action === 'end'[\s\S]*!isHost[\s\S]*deleteRoom/)
   assert.match(rooms, /SUCCESSOR_REQUIRED/)
   assert.match(rooms, /updateRoomMetadata[\s\S]*voiceHost: '1'/)
+  assert.match(rooms, /previewParticipants/)
+  assert.match(rooms, /voiceProfileId/)
+  assert.match(rooms, /safeLivekitAvatar/)
   assert.match(webhook, /WebhookReceiver/)
   assert.match(webhook, /receiver\.receive\(rawBody, request\.headers\.get\('authorization'\)/)
   assert.match(config, /\[functions\.voice-room-webhook\][\s\S]*verify_jwt = false/)
+})
+
+test('voice room participants inherit profile store avatars and profile navigation metadata', async () => {
+  const remoteSpeaker = {
+    identity: 'speaker-hash',
+    sid: 'speaker-session',
+    name: 'Selçuk T',
+    attributes: {
+      voiceAvatar: 'https://cdn.example/remote.webp',
+      voiceProfileId: '11111111-1111-4111-8111-111111111111',
+      voiceUsername: 'selcukt',
+    },
+    permissions: { canPublish: true },
+    isMicrophoneEnabled: false,
+    isSpeaking: false,
+  }
+  const demo = fixture({
+    role: 'host',
+    remotes: [remoteSpeaker],
+    profile: {
+      profile: {
+        avatar_url: 'https://cdn.example/me.webp',
+        username: 'hostuser',
+      },
+    },
+  })
+  const pending = demo.store.connect({ action: 'create', title: 'Test Oda' })
+  await demo.started
+  demo.media.resolve()
+  assert.equal(await pending, true)
+  assert.equal(demo.store.me.avatarUrl, 'https://cdn.example/me.webp')
+  assert.equal(demo.store.me.username, 'hostuser')
+  assert.equal(demo.store.me.profileId, 'host')
+  const remoteView = demo.store.participants.find((p) => p.id === 'speaker-hash')
+  assert.equal(remoteView.profileId, '11111111-1111-4111-8111-111111111111')
+  assert.equal(remoteView.username, 'selcukt')
+  assert.equal(remoteView.avatarUrl, 'https://cdn.example/remote.webp')
 })

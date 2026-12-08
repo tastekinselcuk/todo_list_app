@@ -53,7 +53,7 @@ Deno.serve(async (request) => {
 
     const profileRow = await admin
       .from('profiles')
-      .select('display_name, avatar_url')
+      .select('display_name, avatar_url, username')
       .eq('id', user.id)
       .maybeSingle()
     const metadataName = user.user_metadata?.display_name ?? user.user_metadata?.full_name
@@ -61,13 +61,58 @@ Deno.serve(async (request) => {
       ? profileRow.data.display_name
       : (typeof metadataName === 'string' ? metadataName : '')
     const name = rawName.trim().slice(0, 60)
+    const username = typeof profileRow.data?.username === 'string' ? profileRow.data.username.trim().slice(0, 40) : ''
     const metadataAvatar = user.user_metadata?.avatar_url
     const rawAvatar = (typeof profileRow.data?.avatar_url === 'string' && profileRow.data.avatar_url.trim())
       ? profileRow.data.avatar_url.trim()
       : (typeof metadataAvatar === 'string' ? metadataAvatar.trim() : '')
     const avatarUrl = rawAvatar.length <= 65536 ? rawAvatar : ''
     const execute = voiceRoomService(livekitUrl, key, secret)
-    return json(await execute(action, body, { id: user.id, name: name || 'Katılımcı', avatarUrl }))
+    const result = await execute(action, body, { id: user.id, name: name || 'Katılımcı', username, avatarUrl })
+
+    if (action === 'list' && result && typeof result === 'object' && Array.isArray((result as { rooms?: unknown[] }).rooms)) {
+      const roomsList = (result as {
+        rooms: Array<{
+          hostProfileId?: string
+          hostAvatarUrl?: string
+          previewParticipants?: Array<{ profileId?: string; avatarUrl?: string }>
+        }>
+      }).rooms
+      const profileIds = new Set<string>()
+      for (const room of roomsList) {
+        if (room.hostProfileId) profileIds.add(room.hostProfileId)
+        if (Array.isArray(room.previewParticipants)) {
+          for (const participant of room.previewParticipants) {
+            if (participant.profileId) profileIds.add(participant.profileId)
+          }
+        }
+      }
+      if (profileIds.size > 0) {
+        const { data: profilesData } = await admin
+          .from('profiles')
+          .select('id, avatar_url')
+          .in('id', [...profileIds])
+        if (Array.isArray(profilesData)) {
+          const avatarById = new Map<string, string>()
+          for (const row of profilesData) {
+            const av = typeof row?.avatar_url === 'string' ? row.avatar_url.trim() : ''
+            if (row?.id && av && av.length <= 65536) avatarById.set(String(row.id), av)
+          }
+          for (const room of roomsList) {
+            const dbHostAvatar = room.hostProfileId ? avatarById.get(room.hostProfileId) : undefined
+            if (dbHostAvatar) room.hostAvatarUrl = dbHostAvatar
+            if (Array.isArray(room.previewParticipants)) {
+              for (const participant of room.previewParticipants) {
+                const dbAvatar = participant.profileId ? avatarById.get(participant.profileId) : undefined
+                if (dbAvatar) participant.avatarUrl = dbAvatar
+              }
+            }
+          }
+        }
+      }
+    }
+
+    return json(result)
   } catch (error) {
     if (error instanceof VoiceRoomError) return json({ error: error.code }, error.status)
     return json({ error: 'VOICE_BACKEND_UNAVAILABLE' }, 503)

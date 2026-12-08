@@ -18,6 +18,8 @@ const moduleCatalog = load(fs.readFileSync('src/lib/moduleCatalog.ts', 'utf8'))
 const workspaceSections = load(fs.readFileSync('src/lib/workspaceSections.ts', 'utf8'), { './moduleCatalog': moduleCatalog })
 const workspaceNavigation = load(fs.readFileSync('src/lib/workspaceNavigation.ts', 'utf8'))
 const focusEnvironment = load(fs.readFileSync('src/features/pomodoro/lib/focusEnvironment.ts', 'utf8'))
+const usernameLib = load(fs.readFileSync('src/lib/username.ts', 'utf8'))
+const appRouter = load(fs.readFileSync('src/lib/appRouter.ts', 'utf8'), { './username': usernameLib })
 
 test('navigation hides after downward scrolling and reappears on small upward scrolling', () => {
   const state = scroll.createNavigationScrollState(100)
@@ -98,6 +100,7 @@ function harness(authOverride) {
     '@/lib/accountProfile': account,
     '@/lib/workspaceSections': workspaceSections, '@/lib/workspaceNavigation': workspaceNavigation,
     '@/lib/publicProfile': { PUBLIC_PROFILE_EVENT: 'app-open-public-profile', openPublicProfile() {} },
+    '@/lib/appRouter': appRouter,
     '@/features/analytics/lib/focusService': { focusJournal: () => undefined },
     '@/lib/supabase': { supabase: { rpc: async () => ({error:{code:'PGRST202'}}) } },
     '@/views/CommunityGroupsView.vue': { __esModule:true,default: placeholder('Community') },

@@ -4,6 +4,7 @@ import type { Participant, RemoteAudioTrack, Room } from 'livekit-client'
 import { supabase } from '@/lib/supabase'
 import { getCategoryConfig } from '@/lib/voiceRoomPresentation'
 import { useAuthStore } from './auth'
+import { useProfileStore } from './profile'
 import type { GroupCategory } from './teams'
 import { useUIStore } from './ui'
 
@@ -20,8 +21,17 @@ interface RoomTicket extends RoomDetails {
   token: string
 }
 
+export interface RoomParticipantPreview {
+  name: string
+  avatarUrl?: string
+  role?: 'host' | 'moderator' | 'speaker' | 'listener'
+  profileId?: string
+}
+
 interface RoomSummary extends RoomDetails {
   code: string
+  hostProfileId?: string
+  hostUsername?: string
   hostName: string
   hostAvatarUrl?: string
   hostOnline: boolean
@@ -29,6 +39,7 @@ interface RoomSummary extends RoomDetails {
   speakerCount: number
   speakerNames: string[]
   speakerAvatars?: string[]
+  previewParticipants?: RoomParticipantPreview[]
 }
 
 const errors: Record<string, string> = {
@@ -41,7 +52,7 @@ const errors: Record<string, string> = {
   HOST_OFFLINE: 'Ev sahibi henüz odaya bağlanmadı.',
   ALREADY_JOINED: 'Bu hesap başka bir sekmede veya cihazda odaya bağlı.',
   ROOM_FULL: 'Oda dolu.',
-  RATE_LIMITED: 'Çok fazla işlem yapıldı. Biraz sonra tekrar dene.',
+  RATE_LIMITED: 'Kısa sürede çok fazla oda işlemi yapıldı. Biraz bekleyip tekrar dene.',
   PARTICIPANT_CHANGED: 'Katılımcının bağlantısı değişti. Tekrar dene.',
   NO_REQUEST: 'Katılımcının bekleyen söz isteği yok.',
   NO_INVITE: 'Konuşmacı daveti artık geçerli değil.',
@@ -66,7 +77,13 @@ async function request<T>(body: Record<string, unknown>): Promise<T> {
   return result.data as T
 }
 
-function viewOf(participant: Participant, localIdentity?: string, localAvatarUrl?: string) {
+function viewOf(
+  participant: Participant,
+  localIdentity?: string,
+  localAvatarUrl?: string,
+  localUserId?: string,
+  localUsername?: string,
+) {
   const host = participant.attributes.voiceHost === '1'
   const canSpeak = participant.permissions?.canPublish === true
   const micOpen = participant.isMicrophoneEnabled
@@ -75,9 +92,17 @@ function viewOf(participant: Participant, localIdentity?: string, localAvatarUrl
     (localIdentity && participant.identity === localIdentity && localAvatarUrl) ||
     participant.attributes.voiceAvatar ||
     ''
+  const profileId =
+    participant.attributes.voiceProfileId ||
+    (localIdentity && participant.identity === localIdentity ? (localUserId || '') : '')
+  const username =
+    participant.attributes.voiceUsername ||
+    (localIdentity && participant.identity === localIdentity ? (localUsername || '') : '')
   return {
     id: participant.identity,
     user_id: participant.identity,
+    profileId,
+    username,
     sid: participant.sid,
     name,
     role: host ? 'host' : canSpeak && participant.attributes.voiceModerator === '1' ? 'moderator' : canSpeak ? 'speaker' : 'listener',
@@ -94,6 +119,7 @@ function viewOf(participant: Participant, localIdentity?: string, localAvatarUrl
 
 export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
   const auth = useAuthStore()
+  const profileStore = useProfileStore()
   const ui = useUIStore()
   const roomDetails = ref<(RoomDetails & { code: string }) | null>(null)
   const ownedRooms = ref<RoomSummary[]>([])
@@ -113,6 +139,8 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
   let session: Room | null = null
   let attempt = 0
   let disconnectIntent: 'leave' | 'end' | null = null
+  let loadRoomsPromise: Promise<void> | null = null
+  let lastRoomsLoadedAt = 0
   const audioElements = new Map<RemoteAudioTrack, HTMLMediaElement>()
 
   const me = computed(() => participants.value.find((participant) => participant.id === localIdentity.value))
@@ -128,6 +156,8 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
       avatarClass: category.avatarClass,
       hostName: host.value?.name || 'Ev Sahibi',
       hostAvatarUrl: host.value?.customAvatarUrl || '',
+      hostProfileId: host.value?.profileId || '',
+      hostUsername: host.value?.username || '',
     }
   })
   const busy = computed(() => connection.value === 'connecting')
@@ -145,24 +175,34 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
     return inviter ? { invitedByName: participants.value.find((participant) => participant.id === inviter)?.name || 'Oda yönetimi' } : null
   })
 
-  async function loadRooms() {
+  async function loadRooms(force = false) {
     const userId = auth.user?.id
     if (!userId) return
-    try {
-      const { rooms } = await request<{ rooms: RoomSummary[] }>({ action: 'list' })
-      if (auth.user?.id === userId) ownedRooms.value = rooms
-    } catch {
-      if (auth.user?.id === userId) ownedRooms.value = []
-    }
+    if (loadRoomsPromise) return loadRoomsPromise
+    if (!force && Date.now() - lastRoomsLoadedAt < 5000) return
+    loadRoomsPromise = (async () => {
+      try {
+        const { rooms } = await request<{ rooms: RoomSummary[] }>({ action: 'list' })
+        if (auth.user?.id === userId) ownedRooms.value = rooms
+      } catch {
+        if (auth.user?.id === userId) ownedRooms.value = []
+      } finally {
+        lastRoomsLoadedAt = Date.now()
+        loadRoomsPromise = null
+      }
+    })()
+    return loadRoomsPromise
   }
 
   function sync(room: Room) {
     if (room !== session) return
     localIdentity.value = room.localParticipant.identity
-    const myAvatarUrl = (auth.user as { avatarUrl?: string } | null)?.avatarUrl || ''
+    const myAvatarUrl = profileStore.profile?.avatar_url || (auth.user as { avatarUrl?: string } | null)?.avatarUrl || ''
+    const myUserId = auth.user?.id || ''
+    const myUsername = profileStore.profile?.username || ''
     participants.value = [room.localParticipant, ...room.remoteParticipants.values()]
       .filter((participant) => participant.identity && participant.sid)
-      .map((participant) => viewOf(participant, room.localParticipant.identity, myAvatarUrl))
+      .map((participant) => viewOf(participant, room.localParticipant.identity, myAvatarUrl, myUserId, myUsername))
     needsAudioGesture.value = !room.canPlaybackAudio
   }
 
@@ -219,7 +259,7 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
     ownedRooms.value = ownedRooms.value.filter((room) => room.code !== code)
     await clearSession()
     disconnectIntent = null
-    if (code) void loadRooms()
+    if (code) void loadRooms(true)
     return true
   }
 
@@ -239,7 +279,7 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
     ownedRooms.value = ownedRooms.value.filter((room) => room.code !== code)
     await clearSession()
     disconnectIntent = null
-    void loadRooms()
+    void loadRooms(true)
     return true
   }
 
@@ -320,7 +360,7 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
         if (reason === sdk.DisconnectReason.ROOM_DELETED) {
           error.value = ''
           ui.addToast('Sesli oda yönetici tarafından kapatıldı.', 'info')
-          void loadRooms()
+          void loadRooms(true)
           return
         }
         error.value = 'Sesli oda bağlantısı kesildi. Oda koduyla yeniden katılabilirsin.'
@@ -338,7 +378,7 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
       roomDetails.value = { code: ticket.code, title: ticket.title, category: ticket.category ?? 'general', description: ticket.description ?? '', mode: ticket.mode ?? 'speaker' }
       connection.value = 'connected'
       update()
-      void loadRooms()
+      void loadRooms(true)
       return true
     } catch (failure) {
       if (pending !== attempt) return false
@@ -408,7 +448,7 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
   }
 
   watch(
-    () => (auth.user as { avatarUrl?: string } | null)?.avatarUrl,
+    () => [profileStore.profile?.avatar_url, profileStore.profile?.username, (auth.user as { avatarUrl?: string } | null)?.avatarUrl],
     () => {
       if (session) sync(session)
     },
@@ -416,6 +456,7 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
 
   watch(() => auth.user?.id, () => {
     clearSession()
+    lastRoomsLoadedAt = 0
     error.value = ''
     outputMuted.value = false
     outputVolume.value = 100
@@ -423,7 +464,7 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
   }, { flush: 'sync' })
 
   return {
-    activeRoom, connection, participants, me, isMinimized, error, busy, micPending, ownedRooms, loadRooms,
+    activeRoom, connection, participants, me, host, isMinimized, error, busy, micPending, ownedRooms, loadRooms,
     activeSpeaker, speakersAndHost, listeners, handRaiseRequests, activeModerators, selectedParticipant, selectedParticipantId,
     listenerFilter, showAllListeners, canManageRoomModerators, canManageRoomSpeakers, canUseMic, myPendingInvitation,
     totalParticipantCount: computed(() => participants.value.length),

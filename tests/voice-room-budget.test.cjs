@@ -19,6 +19,7 @@ test('only the service role can charge voice room budgets, and creation has its 
     const budgets = readFileSync('supabase/migrations/202610230001_api_budgets.sql', 'utf8')
     await db.exec(budgets.slice(0, budgets.indexOf('-- Register as a PostgREST')) + 'commit;')
     await db.exec(readFileSync('supabase/migrations/202611250001_voice_room_demo_budget.sql', 'utf8'))
+    await db.exec(readFileSync('supabase/migrations/202612080005_voice_room_budget_tuning.sql', 'utf8'))
 
     const { rows: [privileges] } = await db.query(`select
       has_function_privilege('anon', 'public.consume_voice_room_budget(uuid, boolean)', 'execute') as anon,
@@ -33,7 +34,7 @@ test('only the service role can charge voice room budgets, and creation has its 
       )
       return allowed
     }
-    for (let index = 0; index < 3; index++) assert.equal(await consume(true), true)
+    for (let index = 0; index < 5; index++) assert.equal(await consume(true), true)
     assert.equal(await consume(true), false)
     assert.equal(await consume(false), true)
   } finally {

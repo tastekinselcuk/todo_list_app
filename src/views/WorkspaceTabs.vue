@@ -117,7 +117,7 @@ const props = defineProps<{
   headerInset?: number
 }>()
 
-const emit=defineEmits<{ 'manage-workspaces': []; 'open-finance-analysis': [month?:string]; 'active-module': [module:string]; 'active-view':[module:string,view:string]; pinned: [pinned:boolean]; 'header-offset': [offset:number] }>()
+const emit=defineEmits<{ 'manage-workspaces': []; 'open-finance-analysis': [month?:string]; 'active-module': [module:string]; 'active-view':[module:string,view:string]; 'trash-change': [open: boolean]; pinned: [pinned:boolean]; 'header-offset': [offset:number] }>()
 provide(openFinanceAnalysisKey,(month)=>emit('open-finance-analysis',month))
 const activeTab = useWorkspaceDraft('last-tab', (['quick','pomodoro'].includes(props.initialTab||'')?'plans':props.initialTab) || 'plans')
 if (props.initialTab && !['quick','pomodoro'].includes(props.initialTab) && settingsStore.isModuleActive(props.initialTab)) activeTab.value = props.initialTab
@@ -207,7 +207,7 @@ function selectSearchHit(hit: SearchHit) {
   destination.value = { ...hit, sequence: ++searchSequence }
   activeTab.value = hit.module
 }
-defineExpose({ openSearch: openTabSearch, openTrash: () => { trashOpen.value = true }, openAssistant: () => { assistantOpen.value = true }, selectModule, selectModuleView, openItem: selectSearchHit })
+defineExpose({ openSearch: openTabSearch, openTrash: () => { trashOpen.value = true }, closeTrash: () => { trashOpen.value = false }, openAssistant: () => { assistantOpen.value = true }, selectModule, selectModuleView, openItem: selectSearchHit })
 provide(workspaceOpenItemKey,selectSearchHit)
 function handleShortcut(event: KeyboardEvent) {
   if (event.defaultPrevented) return
@@ -312,6 +312,7 @@ watch(activeModules, (newTabs) => {
   }
 }, { immediate: true })
 watch(activeTab,module=>emit('active-module',module),{immediate:true})
+watch(trashOpen, open => emit('trash-change', open))
 </script>
 
 <style scoped>

@@ -101,11 +101,23 @@ export async function compressAvatarImage(file: File, size = 320): Promise<strin
   }
 }
 
+export interface ProfilePhotoPreviewItem {
+  id?: string
+  url: string
+  subtitle?: string
+}
+
 export interface ProfilePhotoPreviewPayload {
   url: string
   name: string
   subtitle?: string
   fit?: 'cover' | 'contain'
+  items?: ProfilePhotoPreviewItem[]
+  index?: number
+  photoOwnerId?: string
+  authorAvatarUrl?: string
+  authorAvatarTone?: AvatarTone
+  authorUsername?: string | null
 }
 
 export const PROFILE_PHOTO_PREVIEW_EVENT = 'app-open-profile-photo'
@@ -113,6 +125,19 @@ export const PROFILE_PHOTO_PREVIEW_EVENT = 'app-open-profile-photo'
 export function openProfilePhotoPreview(payload: ProfilePhotoPreviewPayload) {
   const url = validAvatarUrl(payload.url)
   if (!url || typeof window === 'undefined') return
+  const cleanItems = Array.isArray(payload.items)
+    ? payload.items
+        .map((item) => ({
+          id: typeof item?.id === 'string' && item.id ? item.id : undefined,
+          url: validAvatarUrl(item?.url),
+          subtitle: typeof item?.subtitle === 'string' ? item.subtitle : '',
+        }))
+        .filter((item) => Boolean(item.url))
+    : undefined
+  const rawIndex = typeof payload.index === 'number' && Number.isFinite(payload.index) ? Math.floor(payload.index) : 0
+  const index = cleanItems?.length ? Math.max(0, Math.min(cleanItems.length - 1, rawIndex)) : 0
+  const authorAvatarUrl = validAvatarUrl(payload.authorAvatarUrl)
+  const authorAvatarTone = validAvatarTone(payload.authorAvatarTone)
   window.dispatchEvent(
     new CustomEvent<ProfilePhotoPreviewPayload>(PROFILE_PHOTO_PREVIEW_EVENT, {
       detail: {
@@ -120,6 +145,12 @@ export function openProfilePhotoPreview(payload: ProfilePhotoPreviewPayload) {
         name: payload.name || '',
         subtitle: payload.subtitle || '',
         fit: payload.fit === 'contain' ? 'contain' : 'cover',
+        items: cleanItems?.length ? cleanItems : undefined,
+        index,
+        photoOwnerId: typeof payload.photoOwnerId === 'string' && payload.photoOwnerId ? payload.photoOwnerId : undefined,
+        authorAvatarUrl: authorAvatarUrl || undefined,
+        authorAvatarTone,
+        authorUsername: typeof payload.authorUsername === 'string' && payload.authorUsername ? payload.authorUsername : null,
       },
     }),
   )

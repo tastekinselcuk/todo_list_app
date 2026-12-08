@@ -251,7 +251,7 @@ type SettingsTabId = 'appearance' | 'security' | 'social' | 'workspaces' | 'modu
 
 const settingsStore = useSettingsStore()
 const props = withDefaults(defineProps<{ focusAccount?: number; focusWorkspaces?: number; initialSection?: string }>(), { focusAccount: 0, focusWorkspaces: 0 })
-const emit = defineEmits<{ logout: [scope: 'local' | 'global']; 'open-profile': [] }>()
+const emit = defineEmits<{ logout: [scope: 'local' | 'global']; 'open-profile': []; 'section-change': [section: SettingsTabId] }>()
 const themeStore = useThemeStore()
 const workspaces = useWorkspacesStore()
 const sharing = useSharingStore()
@@ -321,6 +321,10 @@ watch(
     else if (wsReq) activeTab.value = 'workspaces'
   },
 )
+
+watch(activeTab, (tab) => {
+  if (typeof emit === 'function') emit('section-change', tab)
+})
 
 onMounted(() => {
   if (props.initialSection) applyRequestedSection(props.initialSection)
