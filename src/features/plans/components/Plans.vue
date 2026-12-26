@@ -73,7 +73,7 @@ useSearchReveal('plans',async(hit,isCurrent)=>{if(periods.includes(hit.meta.peri
 <template>
  <section class="plans-shell" :aria-busy="store.busy">
   <div class="workspace-toolbar">
-   <form v-if="canWrite" class="capture" @submit.prevent="add"><div class="capture-field"><input v-model="title" type="text" :aria-label="copy.placeholder" :placeholder="copy.placeholder" maxlength="1000" /><div class="period-select"><CustomSelect :model-value="inputPeriod" @update:model-value="inputPeriod=$event as Period" :options="periodOptions" variant="ghost" size="sm" :aria-label="copy.current" popover /></div></div><button class="add-button" :disabled="!title.trim()||store.busy">{{ copy.add }}</button></form>
+   <form v-if="canWrite" class="capture" @submit.prevent="add"><div class="capture-field"><input v-model="title" type="text" :aria-label="copy.placeholder" :placeholder="copy.placeholder" maxlength="1000" /><div class="period-select"><CustomSelect :model-value="inputPeriod" @update:model-value="inputPeriod=$event as Period" :options="periodOptions" variant="ghost" size="sm" :aria-label="copy.current + ' · ' + copy[inputPeriod]" popover /></div></div><button class="add-button" :disabled="!title.trim()||store.busy">{{ copy.add }}</button></form>
    <div v-if="store.error" role="alert" class="error-message"><p>{{ copy.setup }}</p><button :disabled="store.busy" @click="refresh(true)">{{ copy.retry }}</button></div>
    <div class="period-toolbar"><nav class="period-tabs" :aria-label="copy.current"><button v-for="period in periods" :key="period" :class="{selected:selected===period}" :aria-pressed="selected===period" @click="selected=period">{{ copy[period] }}<span v-if="count(period)">{{ count(period) }}</span></button></nav><button v-if="selected!=='timeless'" class="history-switch" role="switch" :aria-checked="showHistory" @click="showHistory=!showHistory"><History :size="15" />{{ copy.archive }}<span class="switch-track" :class="{on:showHistory}"><i /></span></button></div>
   </div>
@@ -104,10 +104,11 @@ useSearchReveal('plans',async(hit,isCurrent)=>{if(periods.includes(hit.meta.peri
 .plans-shell {
   --plan-accent:hsl(var(--primary));
   padding:0;
-  color:hsl(var(--foreground))
+  color:hsl(var(--foreground));
+  container-type:inline-size
 }
 .plans-shell > .workspace-toolbar {
-  margin-bottom:16px
+  margin-bottom:12px
 }
 .capture {
   display:flex;
@@ -120,12 +121,10 @@ useSearchReveal('plans',async(hit,isCurrent)=>{if(periods.includes(hit.meta.peri
   align-items:center;
   flex:1;
   min-width:0;
-  height:40px;
-  border:1px solid hsl(var(--border)/.5);
+  height:44px;
+  border:1px solid hsl(var(--border)/.8);
   border-radius:12px;
   background:hsl(var(--background)/.5);
-  backdrop-filter:blur(4px);
-  box-shadow:0 1px 2px #0000000d;
   transition:border-color .2s,background .2s,box-shadow .2s
 }
 .capture-field:hover {
@@ -169,7 +168,7 @@ useSearchReveal('plans',async(hit,isCurrent)=>{if(periods.includes(hit.meta.peri
   align-items:center;
   justify-content:center;
   flex-shrink:0;
-  height:40px;
+  height:44px;
   background:hsl(var(--primary));
   color:hsl(var(--primary-foreground));
   font-size:12px;
@@ -251,12 +250,13 @@ useSearchReveal('plans',async(hit,isCurrent)=>{if(periods.includes(hit.meta.peri
   display:flex;
   align-items:center;
   gap:13px;
-  padding:10px 12px;
+  padding:8px 12px;
   background:hsl(var(--card)/.4);
   cursor:pointer
 }
 .task-list {
   display:grid;
+  grid-template-columns:minmax(0,1fr);
   gap:6px
 }
 .task-row:hover,.task-row:focus-within {
@@ -314,8 +314,8 @@ useSearchReveal('plans',async(hit,isCurrent)=>{if(periods.includes(hit.meta.peri
   align-items:center;
   justify-content:center;
   color:hsl(var(--muted-foreground));
-  width:28px;
-  height:28px;
+  width:32px;
+  height:32px;
   padding:6px;
   border-radius:6px;
   transition:background .18s,color .18s
@@ -437,7 +437,11 @@ button:focus-visible,summary:focus-visible,textarea:focus-visible {
 button:disabled {
   cursor:not-allowed
 }
-@media(max-width:640px) {
+.plans-shell button:focus-visible {
+  outline:2px solid hsl(var(--primary));
+  outline-offset:1px
+}
+@container(max-width:640px) {
   .period-toolbar {
     gap:10px
   }
@@ -456,16 +460,21 @@ button:disabled {
     margin-top:6px
   }
 }
-@media(max-width:380px) {
-  .capture {
-    flex-wrap:wrap
-  }
-  .capture-field {
-    flex-basis:100%
-  }
-  .capture>.add-button {
-    margin-left:auto
-  }
+@container(max-width:520px) {
+  .task-row { display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px 10px; padding:10px 10px 6px }
+  .task-actions { grid-column:2; justify-content:flex-end; gap:4px }
+  .task-check { width:22px; height:22px }
+  .task-action { width:34px; height:34px }
+  .capture { gap:6px }
+  .capture input { padding-inline:10px; font-size:16px }
+  .period-select { padding-inline:0 }
+  .add-button { padding-inline:12px }
+  .period-tabs { flex-wrap:nowrap; overflow-x:auto; padding:3px; max-width:100% }
+  .period-tabs button { white-space:nowrap }
+}
+@container(max-width:310px) {
+  .capture input { padding-inline:7px; font-size:14px }
+  .period-tabs button { padding-inline:7px }
 }
 .plan-note-preview {
   display:-webkit-box;

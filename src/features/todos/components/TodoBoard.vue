@@ -1,33 +1,34 @@
-﻿<template>
+<template>
   <div class="workspace-content mx-auto space-y-4">
-    <div class="workspace-toolbar space-y-4">
+    <div v-if="!loadFailed && !loading" class="workspace-toolbar space-y-4">
       <div v-if="canWrite">
         <TodoQuickAdd />
       </div>
 
-      <div class="relative z-30">
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <TodoFilters class="max-w-full" v-model:selectedCategories="selectedCategories" v-model:showCompleted="showCompleted" v-model:isGrouped="isGrouped" />
-        </div>
-      </div>
+      <TodoFilters
+        v-model:selectedCategories="selectedCategories" v-model:showCompleted="showCompleted"
+        v-model:isGrouped="isGrouped" v-model:archived="archived" v-model:transfer="transfer"
+        v-model:tag="tag"
+      />
     </div>
 
     <div v-if="loadFailed" role="alert" class="rounded-2xl border border-border/50 px-5 py-8 text-center text-xs text-muted-foreground">
       <p>{{ t('todo.loadFailed') }}</p>
       <button type="button" class="mt-2 rounded-md px-2 py-1 text-foreground underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30" @click="loadNotes">{{ t('workspace.retryModule') }}</button>
     </div>
-    <div v-else-if="loading && !todoStore.todos.length" role="status" :aria-label="t('app.loading')" class="flex justify-center py-10">
+    <div v-else-if="loading" role="status" :aria-label="t('app.loading')" class="flex justify-center py-10">
       <Loader2 class="h-5 w-5 animate-spin text-muted-foreground motion-reduce:animate-none" />
     </div>
-    <div v-else-if="filteredTodosArray.length" class="relative z-0 space-y-5">
+    <div v-else-if="filteredTodosArray.length" class="relative z-0" :class="isGrouped ? 'space-y-7' : 'space-y-5'">
       <template v-if="isGrouped">
-        <section v-for="group in groupedTodos" :key="group.category.id" class="space-y-2.5">
-          <header class="flex min-w-0 items-center gap-2.5 px-1">
-            <span class="h-1 w-1 shrink-0 rounded-full opacity-70" :style="{ backgroundColor: group.category.color }" />
-            <h3 class="truncate text-[11px] font-medium text-muted-foreground">{{ group.category.name }}</h3>
-            <span class="text-[10px] tabular-nums text-muted-foreground/60">{{ group.todos.length }}</span>
+        <section v-for="group in groupedTodos" :key="group.category.id" :data-note-group="group.category.id" class="space-y-2.5">
+          <header class="flex min-w-0 items-center gap-2.5 px-0.5">
+            <span class="h-2 w-2 shrink-0 rounded-full" :style="{ backgroundColor: group.category.color }" />
+            <h3 class="truncate text-xs font-semibold tracking-tight text-foreground">{{ group.category.name }}</h3>
+            <span class="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-muted/75 px-1.5 text-[10px] font-semibold tabular-nums text-muted-foreground">{{ group.todos.length }}</span>
+            <span class="h-px flex-1 bg-border/55" aria-hidden="true" />
           </header>
-          <draggable :model-value="group.todos" @update:model-value="todoStore.reorderTodos($event)" :disabled="!canWrite" item-key="id" class="space-y-1.5" handle=".drag-handle" :animation="180" ghost-class="note-drag-ghost" :delay="100" :delay-on-touch-only="true">
+          <draggable :model-value="group.todos" @update:model-value="todoStore.reorderTodos($event)" :disabled="!canWrite" item-key="id" class="ml-1 space-y-1.5 border-l-2 pl-3" :style="{ borderLeftColor: `color-mix(in srgb, ${group.category.color} 32%, transparent)` }" handle=".drag-handle" :animation="180" ghost-class="note-drag-ghost" :delay="100" :delay-on-touch-only="true">
             <template #item="{ element: todo }">
               <TodoCardItem :todo="todo" :color="group.category.color" :category-name="group.category.name" :disabled="pendingIds.has(todo.id)" @move="moveTodo(todo.id, $event)" @toggle="handleToggleTodo(todo.id)" @delete="handleDeleteTodo(todo.id)" />
             </template>
@@ -45,6 +46,7 @@
       <p class="text-xs font-medium text-muted-foreground">{{ t(todoStore.todos.length ? 'todo.noMatches' : 'todo.noTasks') }}</p>
       <button v-if="hasFilters" type="button" class="mt-2 rounded-lg px-3 py-1.5 text-xs text-foreground/80 transition-colors hover:bg-muted/50" @click="clearFilters">{{ t('todo.clearFilters') }}</button>
     </div>
+    <NoteTransfer v-if="transfer" v-model:open="transfer" :notes="filteredTodosArray" />
   </div>
 </template>
 
@@ -52,7 +54,7 @@
 import { useModuleLoad } from '@/lib/workspaceScope'
 import { useSearchReveal } from '@/lib/searchNavigation'
 import { useModuleAccess } from '@/lib/workspaceScope'
-import { ref, computed, onDeactivated } from 'vue'
+import { ref, computed, onDeactivated, defineAsyncComponent } from 'vue'
 import { CheckSquare, Loader2 } from 'lucide-vue-next'
 import { useTodoStore, type Todo, type Category } from '@/features/todos/stores/todo'
 import { useUIStore } from '@/stores/ui'
@@ -64,39 +66,40 @@ import TodoCardItem from './TodoCard.vue'
 
 const { canWrite } = useModuleAccess('detailed')
 const todoStore = useTodoStore(), uiStore = useUIStore()
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const selectedCategories = ref<string[]>([])
 const showCompleted = ref(true)
 const isGrouped = ref(false)
-const query = ref('')
+const NoteTransfer=defineAsyncComponent(()=>import('./NoteTransfer.vue'))
+const transfer=ref(false),archived=ref(false),tag=ref('')
 const loading = ref(true), loadFailed = ref(false)
 const pendingIds = ref(new Set<string>())
 
+let loadEpoch=0
 async function loadNotes() {
+  const epoch=++loadEpoch
   loading.value = true
   loadFailed.value = false
   try {
-    const results = await Promise.all([todoStore.fetchCategories(), todoStore.fetchTodos()])
-    loadFailed.value = results.some(result => !result)
-  } finally { loading.value = false }
+    const results = await Promise.all([todoStore.fetchCategories(), todoStore.fetchTodos(undefined, true)])
+    if(epoch===loadEpoch)loadFailed.value = results.some(result => !result)
+  } catch { if(epoch===loadEpoch)loadFailed.value=true } finally { if(epoch===loadEpoch)loading.value = false }
 }
 useModuleLoad(loadNotes)
 
 const scopedTodos = computed(() => {
-  const search=query.value.trim().toLocaleLowerCase(locale.value)
   const categoryIds=new Set(todoStore.categories.map(category=>category.id))
   return todoStore.todos.filter(todo => {
+    if(!!todo.archived!==archived.value || (tag.value && !todo.tags?.includes(tag.value)))return false
     const categoryId=todo.categoryId && categoryIds.has(todo.categoryId)?todo.categoryId:'uncategorized'
-    const categoryMatch=!selectedCategories.value.length || selectedCategories.value.includes(categoryId)
-    const description=todo.description.replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ')
-    return categoryMatch && (!search || `${todo.title} ${description}`.toLocaleLowerCase(locale.value).includes(search))
-  })
+    return !selectedCategories.value.length || selectedCategories.value.includes(categoryId)
+  }).sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned))
 })
 const filteredTodosArray = computed({
   get:()=>scopedTodos.value.filter(todo=>showCompleted.value || !todo.completed),
   set:(newValue:Todo[])=>{todoStore.reorderTodos(newValue)},
 })
-const hasFilters = computed(() => Boolean(query.value.trim() || selectedCategories.value.length || !showCompleted.value))
+const hasFilters = computed(() => Boolean(tag.value || archived.value || selectedCategories.value.length || !showCompleted.value))
 const groupedTodos = computed(() => {
   const groups: { category: Category; todos: Todo[] }[] = []
   for (const category of todoStore.categories) {
@@ -110,7 +113,7 @@ const groupedTodos = computed(() => {
 const getCategoryColor = (id: string | null) => todoStore.categories.find(category => category.id === id)?.color || '#94A3B8'
 const getCategoryName = (id: string | null) => todoStore.categories.find(category => category.id === id)?.name || t('todo.uncategorized')
 function clearFilters() {
-  query.value = ''; selectedCategories.value = []; showCompleted.value = true
+  tag.value = ''; archived.value = false; selectedCategories.value = []; showCompleted.value = true
 }
 onDeactivated(() => { clearFilters(); isGrouped.value = false })
 function moveTodo(id: string, direction: number) {
@@ -138,7 +141,7 @@ async function handleDeleteTodo(id: string) {
     if (!saved) uiStore.addToast(t('todo.saveFailed'), 'error')
   } finally { pendingIds.value.delete(id) }
 }
-useSearchReveal('detailed', async (hit, isCurrent) => { await todoStore.fetchTodos(hit.record_id);if(!isCurrent())return;selectedCategories.value=[];showCompleted.value=true;query.value='' })
+useSearchReveal('detailed', async (hit, isCurrent) => { await todoStore.fetchTodos(hit.record_id);if(!isCurrent())return;clearFilters();archived.value=!!todoStore.todos.find(n=>n.id===hit.record_id)?.archived })
 </script>
 
 <style scoped>

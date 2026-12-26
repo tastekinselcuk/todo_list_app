@@ -320,6 +320,31 @@ test('calendar sizing respects the available viewport and changes width without 
  assert.equal(f.emitted.length,0)
 })
 
+test('a fitted calendar uses the workspace viewport and keeps desktop day panel choices separate from mobile', async t=>{
+ const f=calendarFixture({}, {}, {window:{innerHeight:900,matchMedia:()=>({matches:false})}})
+ t.after(f.stop)
+ const viewport={clientHeight:680,scrollTop:30,getBoundingClientRect:()=>({bottom:820})}
+ const root={clientWidth:1180,getBoundingClientRect:()=>({top:174}),querySelector:()=>({getBoundingClientRect:()=>({height:46})}),closest:()=>viewport}
+ f.state.calendarRoot.value=root
+ f.state.fitCalendar()
+ assert.equal(f.state.calendarHeight.value,570)
+ assert.equal(f.state.inspectorVisible.value,true)
+ f.state.toggleInspector()
+ assert.equal(f.state.inspectorVisible.value,false)
+ root.clientWidth=375
+ f.state.fitCalendar()
+ assert.equal(f.state.inspectorVisible.value,false)
+ f.state.toggleInspector()
+ await vue.nextTick()
+ assert.equal(f.state.inspectorVisible.value,true)
+ root.clientWidth=1180
+ f.state.fitCalendar()
+ assert.equal(f.state.inspectorVisible.value,false)
+ await f.state.revealInspector()
+ assert.equal(f.state.inspectorVisible.value,true)
+ assert.equal(f.emitted.length,0)
+})
+
 test('dense day and agenda retain all records inside the fixed calendar frame',t=>{
  const blocks=Array.from({length:13},(_,i)=>({id:'block-'+i,title:'Block '+i,starts_at:'2026-10-21T09:00',ends_at:'2026-10-21T10:00'}))
  const deadlines=Array.from({length:4},(_,i)=>({id:'deadline-'+i,title:'Deadline '+i,due_on:'2026-10-21',status:'todo'}))

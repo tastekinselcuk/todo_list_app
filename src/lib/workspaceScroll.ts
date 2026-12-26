@@ -1,6 +1,6 @@
 /** A native document scroll range drives one clipped, pinned workspace viewport. */
 export function createWorkspaceScroll(stage: HTMLElement, frame: HTMLElement, navigation: HTMLElement, viewport: HTMLElement, content: HTMLElement,
-  options: { headerInset?: number; minTopInset?: number; bottomInset?: number; onPinned?: (pinned: boolean) => void; onHeaderOffset?: (offset: number) => void } = {}) {
+  options: { fillViewport?: boolean; headerInset?: number; minTopInset?: number; bottomInset?: number; onPinned?: (pinned: boolean) => void; onHeaderOffset?: (offset: number) => void } = {}) {
   let disposed = false, queued = 0, needsMeasure = false, transitioning = false, holdHeight = 0
   let maxScroll = 0, expectedScroll = 0
   const minTopInset = Math.max(0, options.minTopInset || 0)
@@ -34,7 +34,7 @@ export function createWorkspaceScroll(stage: HTMLElement, frame: HTMLElement, na
     const naturalHeight = Math.ceil(chrome + contentHeight)
     const screenHeight = Math.max(1, window.innerHeight - headerInset - bottomInset)
     if (!transitioning && !content.querySelector('[data-module-loading="true"]')) holdHeight = 0
-    const stageHeight = Math.max(naturalHeight, holdHeight)
+    const stageHeight = Math.max(naturalHeight, holdHeight, options.fillViewport ? screenHeight : 0)
     const frameHeight = Math.min(stageHeight, screenHeight)
     const viewHeight = Math.max(0, frameHeight - chrome)
     maxScroll = Math.max(0, contentHeight - viewHeight)
@@ -115,7 +115,7 @@ export function createWorkspaceScroll(stage: HTMLElement, frame: HTMLElement, na
 
   function ancestorTransition(event: Event) {
     const target = event.target as HTMLElement | null
-    if (target?.contains(stage) || target?.matches('.pomodoro-host')) refresh()
+    if (target?.contains(stage)) refresh()
   }
 
   loadingObserver.observe(content, { attributes: true, subtree: true, attributeFilter: ['data-module-loading'] })

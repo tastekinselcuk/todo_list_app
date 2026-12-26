@@ -1,5 +1,5 @@
 <template>
-  <div class="profile-page page-width-transition mx-auto flex w-full min-w-0 max-w-[1040px] flex-col gap-5 pb-4">
+  <div class="profile-page page-width-transition mx-auto flex w-full min-w-0 max-w-[98%] flex-col gap-5 pb-4">
     <div v-if="loading" class="flex min-h-80 items-center justify-center rounded-[20px] border border-border/60 bg-card/80">
       <Loader2 class="h-5 w-5 animate-spin text-muted-foreground" />
     </div>

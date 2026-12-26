@@ -1,16 +1,17 @@
 <template>
-  <div ref="root" data-user-profile :inert="!visible && !open" class="profile-host fixed right-2.5 z-[60] flex items-center gap-2" :class="{ 'profile-hidden': !visible && !open, 'profile-docked': docked, 'profile-attached': attached, 'profile-embedded':embedded }" :style="embedded ? undefined : { top: attached ? `${(headerOffset ?? workspaceHeaderHeight) - workspaceHeaderHeight + (workspaceHeaderHeight - 40) / 2}px` : '10px' }" @focusin="emit('reveal')" @keydown.esc.stop.prevent="close(true)">
+  <div data-user-profile :inert="!visible && !open" class="profile-host fixed right-2.5 z-[60] flex items-center gap-2" :class="{ 'profile-hidden': !visible && !open, 'profile-docked': docked, 'profile-attached': attached, 'profile-embedded':embedded }" :style="embedded ? undefined : { top: attached ? `${(headerOffset ?? workspaceHeaderHeight) - workspaceHeaderHeight + (workspaceHeaderHeight - 40) / 2}px` : '10px' }" @focusin="emit('reveal')" @keydown.esc.stop.prevent="close(true)">
+    <slot />
     <NotificationCenter />
-    <div class="relative">
-    <button ref="trigger" type="button" class="profile-trigger inline-flex h-10 items-center gap-1.5 rounded-full border border-border/60 bg-card/80 p-1 pr-2 shadow-sm backdrop-blur-xl transition-colors hover:bg-muted/80 disabled:opacity-50" :aria-label="t('account.menuLabel')" aria-haspopup="menu" :aria-expanded="open" aria-controls="profile-menu" :disabled="auth.accountBusy" @click="open ? close(true) : show()" @keydown.down.prevent="show()" @keydown.up.prevent="show(true)">
-      <span class="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-[11px] font-semibold text-primary">
+    <div ref="account" class="relative">
+    <button ref="trigger" type="button" class="profile-trigger inline-flex h-10 items-center gap-1.5 rounded-full border border-border/60 bg-card/80 p-1 pr-2 shadow-sm backdrop-blur-xl transition-colors hover:bg-muted/80 disabled:opacity-50" :aria-label="avatarUrl ? t('account.menuLabel') : t('account.menuLabel') + ' · ' + initials" aria-haspopup="menu" :aria-expanded="open" aria-controls="profile-menu" :disabled="auth.accountBusy" @click="open ? close(true) : show()" @keydown.down.prevent="show()" @keydown.up.prevent="show(true)">
+      <span aria-hidden="true" class="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-[11px] font-semibold text-primary">
         <img v-if="avatarUrl" :src="avatarUrl" :alt="name || t('account.title')" class="h-full w-full object-cover" />
         <template v-else>{{ initials }}</template>
       </span>
       <ChevronDown class="h-3 w-3 text-muted-foreground transition-transform" :class="{ 'rotate-180': open }" />
     </button>
     <Transition name="profile-menu">
-      <div v-if="open" id="profile-menu" role="menu" :aria-label="t('account.menuLabel')" class="absolute right-0 mt-2 w-60 overflow-hidden rounded-2xl border border-border/60 bg-card p-1.5 shadow-[0_12px_36px_rgb(0,0,0,0.12)]" @keydown="handleKey">
+      <div v-if="open" id="profile-menu" role="menu" :aria-label="t('account.menuLabel')" class="absolute right-0 mt-2 w-60 max-h-[calc(100dvh-8rem)] overflow-y-auto rounded-2xl border border-border/60 bg-card p-1.5 shadow-[0_12px_36px_rgb(0,0,0,0.12)]" @keydown="handleKey">
         <div role="presentation" class="flex items-center gap-2.5 border-b border-border/40 px-2.5 pb-3 pt-2">
           <button
             type="button"
@@ -49,7 +50,7 @@ import { accountInitials, accountName, openProfilePhotoPreview, validAvatarUrl }
 const props = defineProps<{ visible: boolean; docked: boolean; activeView: string; attached?: boolean; headerOffset?: number; embedded?:boolean }>()
 const emit = defineEmits<{ profile: []; settings: []; edit: []; logout: []; reveal: [] }>()
 const auth = useAuthStore(), profileStore = useProfileStore(), { t } = useI18n()
-const root = ref<HTMLElement>(), trigger = ref<HTMLButtonElement>()
+const account = ref<HTMLElement>(), trigger = ref<HTMLButtonElement>()
 const profileButton = ref<HTMLButtonElement>(), settingsButton = ref<HTMLButtonElement>(), logoutButton = ref<HTMLButtonElement>()
 const open = ref(false)
 const name = computed(() => accountName(auth.user)), initials = computed(() => accountInitials(name.value))
@@ -85,8 +86,8 @@ function select(action: 'profile' | 'settings' | 'logout') {
     emit('logout')
   }
 }
-function outside(event: PointerEvent) { if (!root.value?.contains(event.target as Node)) close() }
-function focusOutside(event: FocusEvent) { if (!root.value?.contains(event.target as Node)) close() }
+function outside(event: PointerEvent) { if (!account.value?.contains(event.target as Node)) close() }
+function focusOutside(event: FocusEvent) { if (!account.value?.contains(event.target as Node)) close() }
 function handleKey(event: KeyboardEvent) {
   const items = [profileButton.value, settingsButton.value, logoutButton.value].filter(Boolean) as HTMLButtonElement[]
   const index = items.indexOf(document.activeElement as HTMLButtonElement)
@@ -117,5 +118,5 @@ button:focus-visible { outline: 2px solid hsl(var(--primary) / .5); outline-offs
 .profile-menu-enter-from, .profile-menu-leave-to { opacity: 0; transform: translateY(-4px) scale(.97); }
 @media (prefers-reduced-motion: reduce) { .profile-host, .profile-menu-enter-active, .profile-menu-leave-active, button, svg { transition: none; } }
 
-.profile-host.profile-embedded{position:relative;inset:auto;flex-shrink:0;transform:none}.profile-embedded .profile-trigger{height:34px}.profile-embedded .profile-trigger>span{width:28px;height:28px}
+.profile-host.profile-embedded{position:relative;inset:auto;flex-shrink:0;transform:none}
 </style>

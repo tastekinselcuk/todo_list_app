@@ -4,6 +4,8 @@
       <button v-if="canWrite" type="button" class="note-drag-handle" :class="{ 'drag-handle':!disabled && !saving && !mediaBusy && !isOpen }" :disabled="disabled || saving || mediaBusy || isOpen" :aria-label="`${t('todo.dragToReorder')}: ${todo.title}`" :title="t('todo.reorderHint')" aria-keyshortcuts="ArrowUp ArrowDown" @click.stop @keydown.up.stop.prevent="$emit('move', -1)" @keydown.down.stop.prevent="$emit('move', 1)"><GripVertical class="h-4 w-4" /></button>
       <div class="note-content">
         <button ref="openButtonRef" type="button" class="note-heading" :class="{ 'line-through text-muted-foreground':todo.completed }" :aria-label="`${t('todo.viewNote')}: ${todo.title}`" aria-haspopup="dialog" :aria-expanded="isOpen" :disabled="disabled || saving || mediaBusy" :title="todo.title" @click.stop="onCardClick()">{{ todo.title }}</button>
+        <span v-if="todo.pinned" class="ml-2 text-[10px] text-primary">{{ t('notesPlus.pinned') }}</span>
+        <span v-for="tag in todo.tags" :key="tag" class="ml-2 text-[11px] text-muted-foreground">#{{ tag }}</span>
         <p v-if="descriptionPreview" class="note-preview">{{ descriptionPreview }}</p>
       </div>
       <div class="note-actions" @click.stop>
@@ -25,9 +27,20 @@
                   <time v-if="todo.createdAt" :datetime="todo.createdAt">{{ t('todo.createdOn',{date:formatDate(todo.createdAt)}) }}</time>
                 </div>
                 <div ref="readerRef" class="note-focused-reader" tabindex="0" role="region" :aria-label="todo.title">
-                  <RichTextEditor key="reader" :model-value="todo.description || ''" :disabled="true" />
+                  <RichTextEditor key="reader" :checkable="canWrite && !saving && !disabled" @check-task="checkTask" :model-value="todo.description || ''" :disabled="true" />
                 </div>
-                <footer class="flex shrink-0 justify-end gap-1.5 border-t border-border/30 pt-3">
+                <div v-if="canWrite" class="flex flex-wrap gap-3 text-xs text-muted-foreground">
+                  <button type="button" :disabled="saving || disabled" @click="changeFlag('pinned')">{{ t(todo.pinned?'notesPlus.unpin':'notesPlus.pin') }}</button>
+                  <button type="button" :disabled="saving || disabled" @click="changeFlag('archived')">{{ t(todo.archived?'notesPlus.unarchive':'notesPlus.archive') }}</button>
+                  <button type="button" :disabled="saving || disabled" @click="loadHistory">{{ t('notesPlus.history') }}</button>
+                </div>
+                <div v-if="historyOpen && canWrite" class="max-h-32 overflow-auto text-xs">
+                  <p v-if="!versions.length">{{ t('notesPlus.emptyHistory') }}</p>
+                  <button v-for="v in versions" :key="v.version" type="button" class="flex gap-3 py-2 w-full hover:bg-muted" @click="restoreVersion(v)">
+                    <time>{{ new Date(v.saved_at).toLocaleString(locale) }}</time><span class="flex-1 truncate text-left">{{ v.title }}</span><span>{{ t('notesPlus.restoreDraft') }}</span>
+                  </button>
+                </div>
+                <footer class="flex flex-wrap shrink-0 justify-end gap-1.5 border-t border-border/30 pt-3">
                   <button v-if="canWrite" type="button" :disabled="disabled" class="mr-auto inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:opacity-40" :aria-label="t('todo.toggleCompletion')" :aria-pressed="todo.completed" @click="$emit('toggle')"><Check class="h-3.5 w-3.5" />{{ t(todo.completed ? 'todo.markIncomplete' : 'todo.markComplete') }}</button>
                   <button type="button" class="h-8 rounded-lg px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground" @click="copyNote"><Copy class="mr-1.5 inline h-3.5 w-3.5" />{{ t('common.copy') }}</button>
                   <button v-if="canWrite" type="button" :disabled="disabled" class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-40" @click="startEdit"><Pencil class="h-3.5 w-3.5" />{{ t('common.edit') }}</button>
@@ -35,19 +48,28 @@
               </template>
               <template v-else>
                <div class="flex shrink-0 flex-wrap items-center gap-2">
-                <input ref="titleInputRef" v-model="editForm.title" type="text" required :maxlength="TODO_TITLE_MAX_LENGTH" :disabled="saving || categorySaving" :aria-label="t('todo.title')" class="note-input h-9 min-w-36 flex-1" />
+                <input ref="titleInputRef" v-model="editForm.title" type="text" required :maxlength="TODO_TITLE_MAX_LENGTH" :disabled="saving || categorySaving || !!pendingDraft" :aria-label="t('todo.title')" class="note-input h-9 min-w-36 flex-1" />
                 <CustomSelect :model-value="editForm.categoryId ?? ''" @update:model-value="editForm.categoryId=$event || null" :options="categoryOptions" :disabled="saving || mediaBusy || categorySaving" :action-label="t('todo.addNewCategory')" @action="categoryOpen=true" popover :aria-label="t('todo.category')" size="sm" class="w-40 min-w-0" />
               </div>
               <CategoryModal :open="categoryOpen" @update:open="categoryOpen=$event" @created="editForm.categoryId=$event" @busy-change="categorySaving=$event" />
-              <RichTextEditor :fit-height="true" key="writer" v-model="editForm.description" :disabled="saving || categorySaving" :placeholder="t('todo.descriptionPlaceholder')" @busy-change="mediaBusy=$event" />
+              <div class="flex gap-2 items-center text-xs flex-wrap">
+                <input class="note-input h-8 flex-1 min-w-24" :disabled="saving || categorySaving || !!pendingDraft" :value="editForm.tags?.join(', ')" :placeholder="t('notesPlus.tags')" :aria-label="t('notesPlus.tags')" @change="editForm.tags=tagList(($event.target as HTMLInputElement).value)" />
+                <span role="status" class="text-muted-foreground">{{ draftStatus && t('notesPlus.'+draftStatus) }}</span>
+                <button v-if="pendingDraft" type="button" class="text-primary" @click="recover">{{ t('notesPlus.recover') }}</button>
+                <button v-if="pendingDraft" type="button" @click="discard">{{ t('notesPlus.discard') }}</button>
+              </div>
+              <RichTextEditor :fit-height="true" key="writer" @source-change="sourceMode=$event" v-model="editForm.description" :disabled="saving || categorySaving || !!pendingDraft" :placeholder="t('todo.descriptionPlaceholder')" @busy-change="mediaBusy=$event" />
               <div v-if="editConflict" role="alert" class="shrink-0 rounded-xl border border-border/50 bg-muted/30 p-3 text-xs">
                 <p class="text-muted-foreground">{{ t('sharing.conflict') }}</p>
-                <p v-if="draftRefreshed" class="mt-2 truncate">{{ todo.title }}</p>
+                <details v-if="draftRefreshed" class="mt-2">
+                  <summary>{{ t('notesPlus.current') }} · {{ todo.title }}</summary>
+                  <p class="max-h-28 overflow-auto whitespace-pre-wrap">{{ descriptionText(todo.description || '') }}</p>
+                </details>
                 <button type="button" :disabled="saving" class="mt-2 font-medium text-primary" @click="refreshDraftVersion">{{ t('sharing.refreshDraft') }}</button>
               </div>
-              <div class="flex shrink-0 justify-end gap-1.5 border-t border-border/30 pt-3">
+              <div v-show="!sourceMode" class="flex shrink-0 justify-end gap-1.5 border-t border-border/30 pt-3">
                 <button type="button" :disabled="saving || mediaBusy || categorySaving" class="h-8 rounded-lg px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:opacity-40" @click="cancelEdit">{{ t('common.cancel') }}</button>
-                <button type="submit" :disabled="saving || mediaBusy || categorySaving || !isFormChanged || !editForm.title.trim()" class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-40"><Loader2 v-if="saving" class="h-3 w-3 animate-spin motion-reduce:animate-none" />{{ t('todo.saveChanges') }}</button>
+                <button type="submit" :disabled="saving || mediaBusy || categorySaving || !isFormChanged || !!pendingDraft || (editConflict && !draftRefreshed) || !editForm.title.trim()" class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-40"><Loader2 v-if="saving" class="h-3 w-3 animate-spin motion-reduce:animate-none" />{{ t('todo.saveChanges') }}</button>
                </div>
               </template>
             </form>
@@ -114,6 +136,60 @@ const categoryOpen=ref(false),categorySaving=ref(false)
 const editConflict = ref(false), draftRefreshed = ref(false), saving = ref(false), mediaBusy = ref(false)
 const editForm = ref<Todo>({ ...props.todo })
 
+type Revision={title:string;description:string;category_id:string|null;note_tags:string[];version:number;saved_at:string}
+const historyOpen=ref(false),versions=ref<Revision[]>([])
+async function loadHistory(){
+ if(!canWrite.value || saving.value)return
+ if(historyOpen.value){historyOpen.value=false;return}
+ try{
+  versions.value=await todoStore.history(props.todo.id)
+  historyOpen.value=true
+ }catch{uiStore.addToast(t('notesPlus.historyError'),'error')}
+}
+function restoreVersion(v:Revision){
+ if(!canWrite.value || saving.value)return
+ startEdit()
+ if(!isEditing.value || pendingDraft.value)return
+ editForm.value={...props.todo,title:v.title,description:v.description,tags:v.note_tags,
+  categoryId:todoStore.categories.some(c=>c.id===v.category_id)?v.category_id:null}
+ historyOpen.value=false
+}
+function tagList(value:string){return [...new Set(value.split(',').map(s=>s.trim()).filter(Boolean))]}
+async function saveQuickChange(changes:Partial<Todo>){
+ if(!canWrite.value || saving.value || props.disabled || isEditing.value || !isOpen.value)return
+ saving.value=true
+ try{
+   const ok=await todoStore.updateTodo({...props.todo,...changes})
+   if(!ok){
+     const conflict=todoStore.error?.includes('SHARING_CONFLICT')
+     uiStore.addToast(t(conflict?'sharing.conflict':'todo.saveFailed'),'error')
+     if(conflict)await todoStore.fetchTodos()
+   }
+ }finally{saving.value=false}
+}
+function checkTask(description:string){return saveQuickChange({description})}
+function changeFlag(key:'pinned'|'archived'){return saveQuickChange({[key]:!props.todo[key]})}
+
+const sourceMode=ref(false)
+const pendingDraft=ref<Partial<Todo>|null>(),draftStatus=ref('')
+function discard(){
+ todoStore.draftStore?.clear(props.todo.id)
+ pendingDraft.value=null;draftStatus.value=''
+}
+function recover(){
+ const d=pendingDraft.value
+ if(!d || !canWrite.value)return
+ pendingDraft.value=null
+ editForm.value={...props.todo,title:d.title!,description:d.description!,categoryId:d.categoryId??null,tags:d.tags,version:d.version}
+ editConflict.value=d.version!==props.todo.version
+ draftRefreshed.value=false
+}
+watch(editForm,draft=>{
+ if(!isEditing.value || !canWrite.value || saving.value || pendingDraft.value || !todoStore.draftStore)return
+ draftStatus.value='saving'
+ const ok=todoStore.draftStore.save(props.todo.id,draft)
+ void nextTick(()=>{draftStatus.value=ok?'saved':'draftError'})
+},{deep:true,flush:'sync'})
 const isFormChanged = computed(() => JSON.stringify(editForm.value) !== JSON.stringify(props.todo))
 
 /** Text-only preview: strip images/media; empty when description is image-only. */
@@ -158,7 +234,7 @@ watch([isOpen,isEditing], async ([open]) => {
   ;(isEditing.value?titleInputRef.value:readerRef.value)?.focus({preventScroll:true})
 })
 watch(canWrite,writable=>{if(!writable){isEditing.value=false;categoryOpen.value=false;categorySaving.value=false}})
-watch(isEditing,editing=>{if(!editing)categoryOpen.value=false})
+watch(isEditing,editing=>{if(!editing){categoryOpen.value=false;sourceMode.value=false;mediaBusy.value=false}})
 
 watch(() => props.todo, (newTodo) => {
   if (!isEditing.value) {
@@ -182,8 +258,11 @@ const onCardClick = (event?: MouseEvent) => {
 
 const startEdit = () => {
   if(!canWrite.value || props.disabled || saving.value || mediaBusy.value)return
+  editForm.value={...props.todo}
+  editConflict.value=false;draftRefreshed.value=false
+  pendingDraft.value=todoStore.draftStore?.read(props.todo.id)
   isOpen.value=true;isEditing.value=true
-  if(editForm.value.version!==props.todo.version)editConflict.value=true
+  draftStatus.value=''
 }
 
 const closeEdit = () => {
@@ -193,13 +272,13 @@ const closeEdit = () => {
 
 const cancelEdit = () => {
   if (saving.value || mediaBusy.value || categorySaving.value) return
+  isEditing.value=false;discard()
   editForm.value = { ...props.todo }
   editConflict.value = false; draftRefreshed.value = false
-  isEditing.value=false
 }
 
 const saveEdit = async () => {
-  if (!canWrite.value || !isEditing.value) return
+  if (!canWrite.value || !isEditing.value || pendingDraft.value || (editConflict.value && !draftRefreshed.value)) return
   if (saving.value || mediaBusy.value || categorySaving.value || !editForm.value.title.trim()) return
   if(editForm.value.title.trim().length>TODO_TITLE_MAX_LENGTH && editForm.value.title.trim()!==props.todo.title.trim()){
     uiStore.addToast(t('todo.titleTooLong',{count:TODO_TITLE_MAX_LENGTH}), 'error');return
@@ -208,20 +287,21 @@ const saveEdit = async () => {
   let saved = false
   try { saved = await todoStore.updateTodo({ ...editForm.value, title: editForm.value.title.trim(), completed: props.todo.completed }) } finally { saving.value = false }
   if (!saved) {
+    draftRefreshed.value=false
     editConflict.value = Boolean(todoStore.error?.includes('SHARING_CONFLICT'))
     if (!editConflict.value) uiStore.addToast(t('todo.saveFailed'), 'error')
     return
   }
   editConflict.value = false; draftRefreshed.value = false
   uiStore.addToast(t('todo.taskUpdated') || 'Görev güncellendi', 'info')
+  isEditing.value=false;discard()
   editForm.value={...(todoStore.todos.find(note=>note.id===props.todo.id) || props.todo)}
-  isEditing.value=false
 }
 const refreshDraftVersion = async () => {
   if (!await todoStore.fetchTodos()) return
   const latest = todoStore.todos.find(todo => todo.id === props.todo.id)
   if (!latest) return
-  editForm.value.version = latest.version
+  editForm.value={...latest,title:editForm.value.title,description:editForm.value.description,categoryId:editForm.value.categoryId,tags:editForm.value.tags}
   draftRefreshed.value = true
   uiStore.addToast(t('sharing.draftReady'), 'info')
 }

@@ -1,9 +1,6 @@
 <template>
   <div
-    :class="[
-      'page-width-transition mx-auto w-full min-w-0 space-y-4 pb-10',
-      settings.isFullScreen ? 'max-w-[98%]' : 'max-w-[1380px]',
-    ]"
+    class="page-width-transition mx-auto w-full min-w-0 max-w-[98%] space-y-4 pb-10"
   >
     <p v-if="teamsStore.unavailable" class="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-700 dark:text-amber-300">
       {{ t('teams.setupPending') }}
@@ -957,7 +954,6 @@ import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
 import { useFocusRoomsStore } from '@/stores/focusRooms'
 import VoiceRoomLobby from '@/components/ui/VoiceRoomLobby.vue'
-import { useSettingsStore } from '@/stores/settings'
 import {
   useTeamsStore,
   type GroupActivityEvent,
@@ -981,7 +977,6 @@ const emit = defineEmits<{ 'enter-workspace': [module: string] }>()
 
 const { t, locale } = useI18n()
 const auth = useAuthStore()
-const settings = useSettingsStore()
 const teamsStore = useTeamsStore()
 const focusRooms = useFocusRoomsStore()
 const workspaces = useWorkspacesStore()

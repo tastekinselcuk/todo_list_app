@@ -70,3 +70,20 @@ test('finance relies on the upper workspace tabs and still receives investment a
   assert.ok(toolbar.querySelector('input[type="month"]'));assert.ok(f.doc.querySelector('select[aria-label="'+f.t('finance.category')+'"]'))
  }finally{f.close()}
 })
+
+test('finance note and placeholder keys are localized in both TR and EN',()=>{
+ const loadLocale=file=>{
+  const exports={}
+  const mfa=vm.compileFunction(ts.transpileModule(fs.readFileSync('src/lib/mfaMessages.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,['exports'])
+  const mfaExp={};mfa(mfaExp)
+  const sec=vm.compileFunction(ts.transpileModule(fs.readFileSync('src/features/secure_notes/lib/messages.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,['exports'])
+  const secExp={};sec(secExp)
+  vm.compileFunction(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,['exports','require'])(exports,name=>name==='@/features/secure_notes/lib/messages'?secExp:name==='@/lib/mfaMessages'?mfaExp:require(name))
+  return exports.default
+ }
+ for(const file of ['src/locales/tr.ts','src/locales/en.ts']){
+  const locale=loadLocale(file)
+  assert.ok(locale.finance?.note && !locale.finance.note.includes('finance.'),`${file} missing finance.note`)
+  assert.ok(locale.finance?.notePlaceholder && !locale.finance.notePlaceholder.includes('finance.'),`${file} missing finance.notePlaceholder`)
+ }
+})

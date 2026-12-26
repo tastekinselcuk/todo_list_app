@@ -1,5 +1,5 @@
 <template>
-  <div ref="root" class="notification-center relative">
+  <div ref="root" class="notification-center relative" @keydown.esc.stop.prevent="dismiss">
     <button
       type="button"
       class="inline-flex h-10 w-10 items-center justify-center rounded-full border border-border/60 bg-card/80 text-muted-foreground shadow-sm backdrop-blur-xl transition-colors hover:bg-muted/80 hover:text-foreground"
@@ -235,6 +235,11 @@ watch(
   { immediate: true },
 )
 
+function dismiss() {
+  if (!open.value) return
+  open.value = false
+  root.value?.querySelector('button')?.focus()
+}
 function toggle() {
   open.value = !open.value
   if (open.value) void social.load(true)
@@ -432,6 +437,10 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutsideClick))
 </script>
 
 <style scoped>
+.notification-center [role=dialog] { max-height:calc(100dvh - 8rem); overflow-y:auto; }
+@media(max-width:460px) {
+  .notification-center [role=dialog] { right:-52px; max-width:calc(100vw - 64px); }
+}
 .notif-popover-enter-active { transition: opacity 150ms ease, transform 180ms cubic-bezier(.22,1,.36,1); }
 .notif-popover-leave-active { transition: opacity 110ms ease, transform 110ms ease; }
 .notif-popover-enter-from, .notif-popover-leave-to { opacity: 0; transform: translateY(-4px) scale(.98); }

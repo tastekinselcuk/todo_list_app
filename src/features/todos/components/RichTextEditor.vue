@@ -1,6 +1,6 @@
 <template>
   <div ref="rootRef" class="note-editor relative flex min-w-0 flex-col" :class="[fitHeight && 'editor-fitted', compact && 'editor-compact', disabled && !fitHeight ? 'editor-reader' : 'editor-writer rounded-xl border border-border/50 bg-background/40 transition-colors focus-within:border-primary/40 focus-within:ring-1 focus-within:ring-primary/20']" @keydown.esc="handleEscape">
-    <div v-if="!disabled" class="flex flex-wrap items-center gap-0.5 rounded-t-xl border-b border-border/40 bg-muted/10 p-1">
+    <div v-show="!sourceOpen" v-if="!disabled" class="flex flex-wrap items-center gap-0.5 rounded-t-xl border-b border-border/40 bg-muted/10 p-1">
       <CustomSelect ref="textSelectRef" :preserve-focus="true" @open-change="selectOpened('text', $event)" :model-value="textMode" :options="textOptions" :aria-label="t('noteEditor.textStyle')" variant="ghost" size="sm" class="w-fit" @update:model-value="setTextMode" />
       <button v-for="tool in formatTools" :key="tool.name" type="button" class="editor-tool" :class="[isActive(tool.name) && 'is-active',['underline','strike'].includes(tool.name) && 'editor-secondary']" :title="t('noteEditor.'+tool.name)" :aria-label="t('noteEditor.'+tool.name)" :aria-pressed="isActive(tool.name)" @mousedown.prevent @click="run(tool.name)"><component :is="tool.icon" class="h-3.5 w-3.5" /></button>
       <button type="button" class="editor-tool editor-secondary" data-editor-menu="color" :class="menu==='color' && 'is-active'" :title="t('noteEditor.colors')" :aria-label="t('noteEditor.colors')" :aria-expanded="menu==='color'" @mousedown.prevent @click="openMenu('color')"><Palette class="h-3.5 w-3.5" /></button>
@@ -11,11 +11,13 @@
       <button type="button" class="editor-tool editor-secondary" :class="isActive('link') && 'is-active'" :title="t('noteEditor.link')" :aria-label="t('noteEditor.link')" data-editor-menu="link" :aria-expanded="menu==='link'" @mousedown.prevent @click="openMenu('link')"><Link2 class="h-3.5 w-3.5" /></button>
       <button type="button" class="editor-tool text-primary/80 hover:text-primary" :class="menu==='ai' && 'is-active'" :title="t('noteEditor.aiActions')" :aria-label="t('noteEditor.aiActions')" data-editor-menu="ai" :aria-expanded="menu==='ai'" @mousedown.prevent @click="openMenu('ai')"><Sparkles class="h-3.5 w-3.5" /></button>
       <button type="button" class="editor-tool" :title="t('noteEditor.more')" :aria-label="t('noteEditor.more')" data-editor-menu="more" :aria-expanded="menu==='more'" @mousedown.prevent @click="openMenu('more')"><MoreHorizontal class="h-3.5 w-3.5" /></button>
+      <button type="button" class="editor-context-action" :disabled="uploading || !editor" ref="sourceButton" @mousedown.prevent @click="menu=null; changeSource(true)"><Code2 class="h-4 w-4" />{{ t('noteSource.title') }}</button>
       <div class="editor-history ml-auto flex items-center gap-0.5">
         <button v-for="tool in historyTools" :key="tool.name" type="button" class="editor-tool" :disabled="!canHistory(tool.name)" :title="t('noteEditor.'+tool.name)" :aria-label="t('noteEditor.'+tool.name)" @mousedown.prevent @click="run(tool.name)"><component :is="tool.icon" class="h-3.5 w-3.5" /></button>
       </div>
     </div>
 
+    <NoteSourcePanel v-if="sourceOpen && editor && !disabled" :editor="editor" @close="changeSource(false)" />
     <Transition name="editor-menu">
       <div v-if="menu && !disabled" ref="panelRef" class="editor-panel" :class="{'editor-table-panel':menu==='table'}" @keydown.esc.stop.prevent="menu=null">
         <template v-if="menu==='table'">
@@ -50,19 +52,41 @@
       </div>
     </Transition>
 
-    <div v-if="!disabled && isActive('table')" class="flex flex-wrap items-center gap-1 border-b border-border/40 bg-muted/5 px-2 py-1">
+    <div v-if="!sourceOpen && !disabled && isActive('table')" class="flex flex-wrap items-center gap-1 border-b border-border/40 bg-muted/5 px-2 py-1">
       <span class="mr-1 text-[10px] text-muted-foreground">{{ t('noteEditor.table') }}</span>
       <button v-for="action in ['addRowAfter','addColumnAfter']" :key="action" type="button" :disabled="!canTableAction(action)" class="editor-context-action" @mousedown.prevent @click="tableAction(action)"><Plus class="h-3 w-3" />{{ t('noteEditor.'+action) }}</button>
       <CustomSelect ref="tableSelectRef" :preserve-focus="true" @open-change="selectOpened('table', $event)" :model-value="''" :options="tableOptions" :placeholder="t('noteEditor.tableActions')" :aria-label="t('noteEditor.tableActions')" variant="ghost" size="sm" class="w-fit" @update:model-value="tableAction" />
       <button type="button" class="editor-tool" :title="t('noteEditor.deleteTable')" :aria-label="t('noteEditor.deleteTable')" @mousedown.prevent @click="tableAction('deleteTable')"><Trash2 class="h-3.5 w-3.5" /></button>
     </div>
-    <div v-if="!disabled && isActive('image')" class="flex flex-wrap items-center gap-1 border-b border-border/40 bg-muted/5 px-2 py-1">
+    <div v-if="!sourceOpen && !disabled && isActive('image')" class="flex flex-wrap items-center gap-1 border-b border-border/40 bg-muted/5 px-2 py-1">
       <span class="mr-1 text-[10px] text-muted-foreground">{{ t('noteEditor.imageSize') }}</span>
       <button v-for="width in [25,50,75,100]" :key="width" type="button" class="rounded-md px-2 py-1 text-[10px] text-muted-foreground hover:bg-muted/50" :class="Number(editor?.getAttributes('image').displayWidth || 100)===width && 'bg-muted/50 text-foreground'" @mousedown.prevent @click="resizeImage(width)">{{ width }}%</button>
+      <select class="editor-field" :aria-label="t('notesPlus.align')" :value="editor?.getAttributes('image').alignment||'left'" @change="updateImageAttribute('alignment',($event.target as HTMLSelectElement).value)">
+        <option v-for="side in ['left','center','right']" :key="side" :value="side">{{ t('notesPlus.'+side) }}</option>
+      </select>
+      <input class="editor-field min-w-24 flex-1" maxlength="300" :aria-label="t('notesPlus.caption')" :placeholder="t('notesPlus.caption')" :value="editor?.getAttributes('image').caption||''" @input="updateImageAttribute('caption',($event.target as HTMLInputElement).value)" />
       <input v-model="imageAlt" :aria-label="t('noteEditor.imageAlt')" :placeholder="t('noteEditor.imageAlt')" maxlength="200" class="editor-field ml-1 min-w-24 flex-1" @input="updateImageAlt" />
       <button type="button" class="editor-tool" :title="t('common.delete')" :aria-label="t('common.delete')" @mousedown.prevent @click="deleteImage"><Trash2 class="h-3.5 w-3.5" /></button>
     </div>
-    <EditorContent :editor="editor" class="editor-content min-w-0" :class="disabled?'editor-readonly':'editor-editable'" />
+    <div v-if="disabled && !fitHeight && (outline.tasks || outline.headings.length || outline.details)" class="reader-bar">
+      <span v-if="outline.tasks">{{ t('notesPlus.progress',{done:outline.done,total:outline.tasks}) }}</span>
+      <select v-if="outline.headings.length" class="min-w-0 max-w-full bg-background" :aria-label="t('notesPlus.contents')" @change="jumpTo($event)">
+        <option value="">{{ t('notesPlus.contents') }}</option>
+        <option v-for="h in outline.headings" :key="h.pos" :value="h.pos">{{ '  '.repeat(h.level-1)+h.name }}</option>
+      </select>
+      <button v-if="outline.details" type="button" @click="toggleSections">{{ t(allOpen?'notesPlus.collapse':'notesPlus.expand') }}</button>
+    </div>
+    <div v-if="slash && !disabled" class="command-list" @keydown.stop="commandKey">
+      <input ref="searchField" v-model="commandQuery" role="combobox" autocomplete="off" :aria-label="t('notesPlus.blocks')" :placeholder="t('notesPlus.blocks')" aria-expanded="true" aria-controls="note-commands" :aria-activedescendant="matches.length?'command-'+commandIndex:undefined" class="editor-field w-full" @input="commandIndex=0" />
+      <div id="note-commands" role="listbox" class="max-h-40 overflow-auto">
+        <button v-for="(name,i) in matches" :id="'command-'+i" :key="name" type="button" role="option" :aria-selected="i===commandIndex" class="editor-menu-item" :class="{'bg-muted':i===commandIndex}" @mousedown.prevent @click="chooseCommand(name)">{{ t('noteEditor.'+name) }}</button>
+        <p v-if="!matches.length" class="p-2 text-xs">{{ t('todo.noMatches') }}</p>
+      </div>
+    </div>
+    <div v-if="hasSelection && !sourceOpen && !disabled" class="reader-bar">
+      <button type="button" v-for="name in ['link','clear','aiActions']" :key="name" @mousedown.prevent @click="name==='clear'?run(name):openMenu(name==='link'?'link':'ai')">{{ t('noteEditor.'+name) }}</button>
+    </div>
+    <EditorContent @change.capture="checkReaderTask" @click="syncOpen" v-show="!sourceOpen" :editor="editor" class="editor-content min-w-0" :class="disabled?'editor-readonly':'editor-editable'" />
     <Teleport to="body">
       <dialog ref="imageDialogRef" class="note-image-viewer" :aria-label="t('noteEditor.imagePreview')" @cancel.prevent="closeImagePreview" @close="onPreviewClosed" @click="event=>{if(event.target===imageDialogRef)closeImagePreview()}">
         <div v-if="imagePreview" class="image-viewer-shell">
@@ -76,14 +100,15 @@
       </dialog>
     </Teleport>
     <input ref="fileRef" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple class="hidden" :disabled="disabled || uploading" :aria-label="t('noteEditor.uploadImage')" @change="chooseFiles" />
-    <div v-if="uploading || error" class="flex items-center gap-1.5 px-3 pb-2 text-[11px]" :class="error?'text-destructive':'text-muted-foreground'" role="status"><Loader2 v-if="uploading" class="h-3 w-3 animate-spin motion-reduce:animate-none" />{{ error?t('noteEditor.'+error):t('noteEditor.imageUploading') }}</div>
+    <div v-if="uploading || error" class="flex items-center gap-1.5 px-3 pb-2 text-[11px]" :class="error?'text-destructive':'text-muted-foreground'" role="status"><Loader2 v-if="uploading" class="h-3 w-3 animate-spin motion-reduce:animate-none" />{{ error?t('noteEditor.'+error):t('noteEditor.imageUploading')+' '+uploadStep }}
+      <button v-if="error && retryFiles.length && !disabled" type="button" class="underline" @click="processImageFiles(retryFiles)">{{ t('workspace.retryModule') }}</button></div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch, nextTick } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch, nextTick } from 'vue'
 import { useEditor, EditorContent } from '@tiptap/vue-3'
-import { Extension } from '@tiptap/core'
+import { Extension, getHTMLFromFragment } from '@tiptap/core'
 import { NodeSelection, Plugin, PluginKey, TextSelection, type SelectionBookmark } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { Bold, Italic, Strikethrough, Underline, List, ListOrdered, ListTodo, ChevronRight, Table2, ImagePlus, Link2, Palette, MoreHorizontal, Undo2, Redo2, Quote, Code2, Minus, RemoveFormatting, Upload, Loader2, X, Trash2, Plus, ZoomIn, ZoomOut, Sparkles } from 'lucide-vue-next'
@@ -94,9 +119,19 @@ import { createNoteExtensions } from '@/lib/noteEditor'
 import { sanitizeNoteHtml, safeNoteImageUrl, safeNoteLink } from '@/lib/noteContent'
 import { uploadNoteImage, resolveNoteImage, discardNoteImage } from '@/lib/noteImages'
 
+const NoteSourcePanel = defineAsyncComponent(()=>import('./NoteSourcePanel.vue'))
+const sourceOpen = ref(false)
+const sourceButton=ref<HTMLButtonElement>()
+function changeSource(open:boolean){
+ if(open)slash.value=false
+ sourceOpen.value=open
+ emit('busy-change',open)
+ emit('source-change',open)
+ if(!open)void nextTick(()=>sourceButton.value?.focus())
+}
 type AiTransformEventPayload = { action: string; html: string; selectedText: string }
-const props=defineProps<{modelValue:string;placeholder?:string;disabled?:boolean;fitHeight?:boolean;compact?:boolean;allowImages?:boolean}>()
-const emit=defineEmits<{'update:modelValue':[value:string];'busy-change':[value:boolean];focus:[];'ai-transform':[payload:AiTransformEventPayload]}>()
+const props=defineProps<{modelValue:string;placeholder?:string;disabled?:boolean;fitHeight?:boolean;compact?:boolean;allowImages?:boolean;checkable?:boolean}>()
+const emit=defineEmits<{'update:modelValue':[value:string];'busy-change':[value:boolean];'source-change':[value:boolean];focus:[];'check-task':[html:string];'ai-transform':[payload:AiTransformEventPayload]}>()
 const {t}=useI18n()
 const canUploadImages=computed(()=>props.allowImages ?? !props.compact)
 const rootRef=ref<HTMLElement|null>(null),fileRef=ref<HTMLInputElement|null>(null),panelRef=ref<HTMLElement|null>(null)
@@ -189,6 +224,14 @@ const editor=useEditor({
  editorProps:{
   attributes:{class:'note-prose',role:props.disabled?'document':'textbox','aria-multiline':props.disabled?'false':'true','aria-label':props.placeholder || t('todo.description')},
   transformPastedHTML:sanitizeNoteHtml,
+  handleKeyDown(view,event){
+    if(event.key!=='/' || event.isComposing || event.ctrlKey || event.metaKey || event.altKey)return false
+    return openCommands(view.state.selection)
+  },
+  // Virtual keyboards may dispatch text input without a printable keydown.
+  handleTextInput(view,from,to,text){
+    return text==='/' && from===to && !view.composing && openCommands(view.state.selection)
+  },
   handlePaste:(_view,event)=>handlePaste(event),
   handleDrop:(_view,event,_slice,moved)=>moved?false:handleDrop(event),
  },
@@ -197,6 +240,85 @@ const editor=useEditor({
  onTransaction:({transaction})=>{revision.value++;if(bookmark)bookmark=bookmark.map(transaction.mapping)},
  onSelectionUpdate:({editor:current})=>{imageAlt.value=current.isActive('image')?(current.getAttributes('image').alt || ''):''},
 })
+const slash=ref(false),commandQuery=ref(''),commandIndex=ref(0),searchField=ref<HTMLInputElement>()
+const matches=computed(()=>['paragraph','h1','h2','h3','bulletList','orderedList','taskList','details','blockquote','codeBlock','divider',...(!isActive('table')?['table']:[]),...(canUploadImages.value?['image']:[])]
+ .filter(name=>(name+' '+t('noteEditor.'+name)).toLocaleLowerCase().includes(commandQuery.value.toLocaleLowerCase())))
+function openCommands(selection:import('@tiptap/pm/state').Selection){
+ const pos=selection.$from
+ if(props.disabled || !selection.empty || pos.parent.type.spec.code ||
+   (pos.parentOffset && !/\s$/.test(pos.parent.textBetween(0,pos.parentOffset))))return false
+ menu.value=null;slash.value=true;commandIndex.value=0;commandQuery.value=''
+ void nextTick(()=>searchField.value?.focus())
+ return true
+}
+function chooseCommand(name:string){
+ slash.value=false
+ if(['paragraph','h1','h2','h3'].includes(name))setTextMode(name)
+ else if(name==='table')insertTable(3,3)
+ else if(name==='image')openMenu('image')
+ else run(name)
+}
+function commandKey(event:KeyboardEvent){
+ if(event.isComposing)return
+ const count=matches.value.length
+ if(['ArrowUp','ArrowDown'].includes(event.key) && count){
+   event.preventDefault();commandIndex.value=(commandIndex.value+(event.key==='ArrowDown'?1:-1)+count)%count
+   void nextTick(()=>rootRef.value?.querySelector('[aria-selected="true"][role="option"]')?.scrollIntoView({block:'nearest'}))
+ }else if(event.key==='Enter'){event.preventDefault();if(count)chooseCommand(matches.value[commandIndex.value])}
+ else if(event.key==='Escape' || (event.key==='/' && !commandQuery.value)){
+   event.preventDefault();slash.value=false
+   if(event.key==='/')editor.value?.commands.insertContent('/')
+   editor.value?.commands.focus()
+ }
+}
+const hasSelection=computed(()=>{void revision.value;return editor.value?.state.selection instanceof TextSelection && !editor.value.state.selection.empty})
+const allOpen=ref(false)
+const outline=computed(()=>{
+ void revision.value
+ const info={tasks:0,done:0,details:0,headings:[] as {pos:number;level:number;name:string}[]}
+ editor.value?.state.doc.descendants((node,pos)=>{
+   if(node.type.name==='taskItem'){info.tasks++;if(node.attrs.checked)info.done++}
+   if(node.type.name==='details')info.details++
+   if(node.type.name==='heading')info.headings.push({pos,level:node.attrs.level,name:node.textContent})
+ })
+ return info
+})
+function syncOpen(){
+ allOpen.value=!rootRef.value?.querySelector('[data-type="details"]:not(.is-open)')
+}
+function toggleSections(){
+ const open=!allOpen.value
+ rootRef.value?.querySelectorAll<HTMLElement>('[data-type="details"]').forEach(el=>{
+   if(open!==el.classList.contains('is-open'))el.querySelector<HTMLButtonElement>(':scope > button')?.click()
+ })
+ syncOpen()
+}
+function jumpTo(event:Event){
+ const input=event.target as HTMLSelectElement
+ if(!input.value)return
+ const node=editor.value?.view.nodeDOM(Number(input.value)) as HTMLElement|null
+ input.value=''
+ if(!node)return
+ for(let parent=node.parentElement;parent && parent!==rootRef.value;parent=parent.parentElement)
+   if(parent.matches('[data-type="details"]:not(.is-open)'))parent.querySelector<HTMLButtonElement>(':scope > button')?.click()
+ node.scrollIntoView({block:'nearest'})
+ node.tabIndex=-1;node.focus({preventScroll:true})
+}
+function checkReaderTask(event:Event){
+ const current=editor.value,box=event.target as HTMLInputElement
+ if(!props.disabled || !props.checkable || !current || box.type!=='checkbox')return
+ const item=box.closest('li[data-type="taskItem"]')
+ if(!item)return
+ // Keep the last committed state until the parent confirms the versioned write.
+ const pos=current.view.posAtDOM(item,0)-1
+ if(pos<0)return
+ const node=current.state.doc.nodeAt(pos)
+ if(node?.type.name!=='taskItem' || node.attrs.checked===box.checked)return
+ const doc=current.state.tr.setNodeAttribute(pos,'checked',box.checked).doc
+ event.stopPropagation()
+ box.checked=node.attrs.checked
+ emit('check-task',sanitizeNoteHtml(getHTMLFromFragment(doc.content,current.schema)))
+}
 const formatTools=[{name:'bold',icon:Bold},{name:'italic',icon:Italic},{name:'underline',icon:Underline},{name:'strike',icon:Strikethrough}]
 const blockTools=[{name:'bulletList',icon:List},{name:'orderedList',icon:ListOrdered},{name:'taskList',icon:ListTodo},{name:'details',icon:ChevronRight}]
 const historyTools=[{name:'undo',icon:Undo2},{name:'redo',icon:Redo2}]
@@ -310,7 +432,7 @@ function tableAction(name:string){
   case 'toggleHeaderRow':chain.toggleHeaderRow().run();break;case 'deleteTable':chain.deleteTable().run();break
  }
 }
-function updateImageAttribute(name:'alt'|'displayWidth',value:string|number){
+function updateImageAttribute(name:'alt'|'caption'|'alignment'|'displayWidth',value:string|number){
  const current=editor.value
  if(!current || props.disabled)return
  const selection=current.state.selection
@@ -336,22 +458,26 @@ function insertLinkedImage(){
  if(!src || !src.startsWith('https://')){error.value='invalidUrl';return}
  editor.value.chain().focus().setImage({src,alt:''}).run();imageUrl.value='';menu.value=null
 }
+const uploadStep=ref(''),retryFiles=ref<File[]>([])
 async function processImageFiles(files:FileList|File[]){
  if(props.disabled || disposed || uploading.value || !editor.value)return false
  const images=Array.from(files)
+ retryFiles.value=[];let done=0
  if(!images.length)return false
  if(images.length>6){error.value='imageCount';return false}
  uploading.value=true;emit('busy-change',true);error.value='';menu.value=null
  bookmark=editor.value.state.selection.getBookmark()
  try{
   for(const file of images){
+   uploadStep.value=(done+1)+' / '+images.length
    const image=await uploadNoteImage(file)
    if(disposed || props.disabled || !editor.value || editor.value.isDestroyed){void discardNoteImage(image.path);return false}
    const selection=bookmark?.resolve(editor.value.state.doc) || editor.value.state.selection
    editor.value.chain().focus().insertContentAt({from:selection.from,to:selection.to},{type:'image',attrs:{storagePath:image.path,alt:image.alt}}).run()
+   done++
   }
   return true
- }catch(failure){if(!disposed){const code=(failure as Error).message;error.value=['imagePermission','imageType','imageSizeError','imageDimensions','imageCount','imageSetup','imageUploadFailed'].includes(code)?code:'imageUploadFailed'}return false}
+ }catch(failure){if(!disposed){retryFiles.value=images.slice(done);const code=(failure as Error).message;error.value=['imagePermission','imageType','imageSizeError','imageDimensions','imageCount','imageSetup','imageUploadFailed'].includes(code)?code:'imageUploadFailed'}return false}
  finally{bookmark=null;uploading.value=false;if(!disposed)emit('busy-change',false)}
 }
 function chooseFiles(event:Event){const input=event.target as HTMLInputElement;if(input.files)void processImageFiles(input.files);input.value=''}
@@ -383,9 +509,10 @@ watch(()=>props.modelValue,value=>{
  if(!current || value===lastEmitted || cleaned===sanitizeNoteHtml(current.getHTML()))return
  current.commands.setContent(cleaned,{emitUpdate:false})
 })
-watch(()=>props.disabled,value=>{editor.value?.setEditable(!value,false);if(value)menu.value=null})
+watch(()=>props.disabled,value=>{editor.value?.setEditable(!value,false);if(value){menu.value=null;if(sourceOpen.value)changeSource(false)}})
 function handleEscape(event:KeyboardEvent){if(menu.value){event.preventDefault();event.stopPropagation();menu.value=null}}
 function clickOutside(event:Event){
+ if(slash.value && !(event.target as HTMLElement)?.closest?.('.command-list'))slash.value=false
  if(!menu.value)return
  const target=event.target as Node
  if(panelRef.value?.contains(target))return
@@ -407,6 +534,14 @@ defineExpose({focus:focusEditor})
 </script>
 
 <style scoped>
+.reader-bar { display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:7px 10px;font-size:12px;color:hsl(var(--muted-foreground));border-bottom:1px solid hsl(var(--border)/.6) }
+.reader-bar button { color:hsl(var(--primary)) }
+.command-list { position:absolute;top:8px;left:8px;z-index:40;width:min(280px,95%);padding:8px;background:hsl(var(--popover));border:1px solid hsl(var(--border));border-radius:12px;box-shadow:0 6px 24px #0001;max-height:95%;overflow:auto }
+:deep(.note-prose pre) { overflow:auto;max-width:100%;white-space:pre }
+:deep(.note-prose .tableWrapper) { max-width:100%;overscroll-behavior-x:contain }
+:deep(.note-prose .tableWrapper table) { min-width:max-content }
+:deep(.note-prose td),:deep(.note-prose th) { min-width:7em;max-width:32em }
+
 .note-image-viewer { width:calc(100vw - 32px); max-width:1200px; max-height:calc(100dvh - 32px); padding:0; margin:auto; border:1px solid hsl(var(--border)/.6); border-radius:16px; background:hsl(var(--card)); color:hsl(var(--foreground)); box-shadow:0 24px 80px rgb(0 0 0 / .25); }
 .note-image-viewer::backdrop { background:hsl(var(--background)/.85); backdrop-filter:blur(8px); }
 .image-viewer-shell { display:flex; flex-direction:column; max-height:calc(100dvh - 34px); }
@@ -480,6 +615,11 @@ defineExpose({focus:focusEditor})
 :deep(.note-prose .selectedCell::after) { position:absolute; inset:0; z-index:1; background:hsl(var(--primary)/.08); content:''; pointer-events:none; }
 :deep(.note-prose .column-resize-handle) { position:absolute; top:0; right:-2px; bottom:0; width:4px; background:hsl(var(--primary)/.4); pointer-events:none; }
 :deep(.note-prose.resize-cursor) { cursor:col-resize; }
+:deep(.note-image-node[data-align="center"]) { margin-inline:auto }
+:deep(.note-image-node[data-align="right"]) { margin-left:auto }
+:deep(.note-image-node[data-align="center"] img) { margin-inline:auto }
+:deep(.note-image-node[data-align="right"] img) { margin-left:auto }
+:deep(.image-caption) { font-size:12px;color:hsl(var(--muted-foreground));overflow-wrap:anywhere }
 :deep(.note-image-node) { display:block; position:relative; max-width:100%; margin:.5em 0; border-radius:8px; }
 :deep(.note-image-node img) { display:block; max-width:100%; height:auto; border-radius:8px; border:1px solid hsl(var(--border)/.5); }
 :deep(.note-image-resize) { display:none; position:absolute; bottom:4px; right:4px; width:18px; height:18px; border:2px solid hsl(var(--background)); border-radius:5px; background:hsl(var(--primary)); cursor:nwse-resize; touch-action:none; }

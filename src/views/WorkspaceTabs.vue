@@ -2,20 +2,18 @@
   <div ref="workspaceStage" class="workspace-stage relative">
     <div
       ref="workspaceShell"
-      class="workspace-shell group/workspace bg-card/60 text-card-foreground px-4 pb-5 pt-3 sm:px-6 sm:pb-6 rounded-[22px] shadow-[0_6px_24px_rgb(0,0,0,0.025)] border border-border/60 relative"
+      class="workspace-shell text-card-foreground rounded-[22px] border border-border/60"
+      :data-module="activeTab"
       :style="{ '--workspace-content-max': settingsStore.isFullScreen ? 'none' : undefined }"
     >
-
-      <div class="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"><div class="absolute -top-10 left-1/2 -translate-x-1/2 w-full h-32 bg-primary/[0.025] rounded-full blur-3xl pointer-events-none"></div></div>
-
-      <div ref="workspaceNavigation" class="workspace-navigation relative !mt-0">
-        <div class="relative z-20 flex min-w-0 items-center gap-1 pr-8 !mt-0">
+      <div ref="workspaceNavigation" class="workspace-navigation">
+        <div class="workspace-tabs">
           <WorkspaceModulePicker :model-value="activeTab" :active-view="activeModuleView" :enabled="activeModules.map(tab=>tab.id)" @update:model-value="selectModule" @navigate="selectModuleView" />
         </div>
 
         <button
           type="button"
-          class="absolute top-0 right-0 z-20 !m-0 p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-full transition-all duration-300 opacity-0 scale-90 pointer-events-none group-hover/workspace:opacity-100 group-hover/workspace:scale-100 group-hover/workspace:pointer-events-auto focus-visible:opacity-100 focus-visible:scale-100 focus-visible:pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 [@media(hover:none)]:opacity-100 [@media(hover:none)]:scale-100 [@media(hover:none)]:pointer-events-auto"
+          class="workspace-width-button inline-flex shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/50 focus-visible:outline-primary"
           :title="widthToggleLabel"
           :aria-label="widthToggleLabel"
           :aria-pressed="settingsStore.isFullScreen"
@@ -24,6 +22,7 @@
           <Shrink v-if="settingsStore.isFullScreen" class="w-4 h-4" />
           <Expand v-else class="w-4 h-4" />
         </button>
+        <div ref="actionsHost" class="workspace-actions" />
       </div>
 
       <div ref="moduleViewport" class="workspace-viewport relative z-10">
@@ -156,13 +155,14 @@ const componentMap = shallowReactive<Record<string, Component>>(Object.fromEntri
 const workspaceStage = ref<HTMLElement>()
 const workspaceShell = ref<HTMLElement>()
 const workspaceNavigation = ref<HTMLElement>()
+const actionsHost = ref<HTMLElement>()
 const moduleViewport = ref<HTMLElement>()
 const moduleContent = ref<HTMLElement>()
 let workspaceScroll: ReturnType<typeof createWorkspaceScroll> | undefined
 provide(searchScrollKey, (element, behavior) => workspaceScroll?.reveal(element, behavior))
 onMounted(() => {
   if (workspaceStage.value && workspaceShell.value && workspaceNavigation.value && moduleViewport.value && moduleContent.value) {
-    workspaceScroll = createWorkspaceScroll(workspaceStage.value, workspaceShell.value, workspaceNavigation.value, moduleViewport.value, moduleContent.value, { headerInset: props.headerInset, minTopInset: 14, bottomInset: 14, onPinned: pinned => emit('pinned', pinned), onHeaderOffset: offset => emit('header-offset', offset) })
+    workspaceScroll = createWorkspaceScroll(workspaceStage.value, workspaceShell.value, workspaceNavigation.value, moduleViewport.value, moduleContent.value, { headerInset: props.headerInset, minTopInset: 10, bottomInset: 10, fillViewport: true, onPinned: pinned => emit('pinned', pinned), onHeaderOffset: offset => emit('header-offset', offset) })
   }
 })
 onBeforeUnmount(() => workspaceScroll?.dispose())
@@ -207,7 +207,7 @@ function selectSearchHit(hit: SearchHit) {
   destination.value = { ...hit, sequence: ++searchSequence }
   activeTab.value = hit.module
 }
-defineExpose({ openSearch: openTabSearch, openTrash: () => { trashOpen.value = true }, closeTrash: () => { trashOpen.value = false }, openAssistant: () => { assistantOpen.value = true }, selectModule, selectModuleView, openItem: selectSearchHit })
+defineExpose({ actionsHost, openSearch: openTabSearch, openTrash: () => { trashOpen.value = true }, closeTrash: () => { trashOpen.value = false }, openAssistant: () => { assistantOpen.value = true }, selectModule, selectModuleView, openItem: selectSearchHit })
 provide(workspaceOpenItemKey,selectSearchHit)
 function handleShortcut(event: KeyboardEvent) {
   if (event.defaultPrevented) return
@@ -316,13 +316,59 @@ watch(trashOpen, open => emit('trash-change', open))
 </script>
 
 <style scoped>
+.workspace-shell {
+  padding: 0 clamp(12px, 1.4vw, 24px) 16px;
+  gap: 14px;
+  container-type: inline-size;
+}
+.workspace-shell:is([data-module="plans"], [data-module="tasks"]) { padding-bottom: 40px; }
+:global(.workspace-layout[data-workspace-wide] .workspace-shell) { padding-inline:clamp(8px,1vw,16px); }
+.workspace-navigation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 58px;
+  padding-block: 8px;
+  border-bottom: 1px solid hsl(var(--border) / .65);
+}
+.workspace-tabs { flex: 1; min-width: 0; }
+.workspace-actions { flex-shrink: 0; }
+.workspace-width-button { width: 34px; height: 34px; }
+.workspace-module-content, .workspace-navigation {
+  margin-inline: auto;
+  width: 100%;
+  max-width: var(--workspace-content-max, 64rem);
+  transition: max-width 240ms ease;
+}
+.workspace-shell:is([data-module="plans"], [data-module="tasks"]) :is(.workspace-module-content,.workspace-navigation) {
+  max-width: var(--workspace-content-max, max(64rem, 94%));
+  --workspace-default-max: none;
+}
+@media (max-width:1023px) {
+  .workspace-navigation { padding-left: 42px; }
+}
+@container (max-width: 560px) {
+  .workspace-navigation { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; padding: 4px 0 7px; }
+  .workspace-tabs { grid-area: 2 / 1 / 3 / -1; }
+  .workspace-width-button { grid-column: 2; }
+  .workspace-actions { grid-column: 3; }
+}
+@container (max-width: 410px) {
+  .workspace-width-button { width: 30px; }
+  .workspace-navigation { column-gap: 3px; }
+}
+@media (max-width: 639px) {
+  .workspace-shell { padding-inline: 10px; border-radius: 17px; gap: 10px; }
+  .workspace-actions :deep(.profile-host) { gap: 5px; }
+}
+
 .module-switch-enter-active { transition: opacity 280ms ease-out, transform 280ms cubic-bezier(.22,1,.36,1); }
 .module-switch-enter-from { opacity: 0; transform: translateY(12px); }
 .module-switch-enter-to { opacity: 1; transform: translateY(0); }
 .module-switch-leave-active { transition: none; }
 .module-switch-leave-to { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
-  .module-switch-enter-active, .module-switch-leave-active { transition: none; }
+  .workspace-navigation, .workspace-module-content, .module-switch-enter-active, .module-switch-leave-active { transition: none; }
   .module-switch-enter-from, .module-switch-enter-to { transform: none; }
 }
 </style>

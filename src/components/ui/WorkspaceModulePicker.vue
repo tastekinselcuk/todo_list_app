@@ -76,15 +76,24 @@ function navigateTabs(event:KeyboardEvent){
 </template>
 
 <style scoped>
-.workspace-module-tabs{display:flex;flex-wrap:wrap;align-items:center;gap:2px;max-width:100%;min-width:0}
-.workspace-module-tab{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:30px;padding:6px 9px;border:1px solid transparent;border-radius:8px;white-space:nowrap;font-size:11px;font-weight:500;color:hsl(var(--muted-foreground));transition:background 150ms,color 150ms,border-color 150ms}
+.workspace-module-tabs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;max-width:100%;min-width:0}
+.workspace-module-tab{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:34px;padding:7px 11px;border:1px solid transparent;border-radius:8px;white-space:nowrap;font-size:12px;font-weight:550;color:hsl(var(--muted-foreground));transition:background 150ms,color 150ms,border-color 150ms}
 .workspace-module-tab:hover{background:hsl(var(--primary)/.06);color:hsl(var(--primary))}
 .workspace-module-tab[aria-selected='true']{background:hsl(var(--primary)/.1);border-color:hsl(var(--primary)/.12);color:hsl(var(--primary))}
-.workspace-module-tab:focus-visible{outline:2px solid hsl(var(--primary)/.3);outline-offset:2px}
+.workspace-module-tab:focus-visible{outline:2px solid hsl(var(--primary));outline-offset:2px}
 .workspace-module-tab{cursor:grab;touch-action:pan-y;user-select:none}
 .workspace-module-tab:active{cursor:grabbing}
 .workspace-tab-ghost{opacity:.3}
 .workspace-tab-dragging{background:hsl(var(--card));border-color:hsl(var(--primary)/.2);border-radius:8px;box-shadow:0 6px 18px rgb(0 0 0/.1);cursor:grabbing}
-@media(max-width:639px){.workspace-module-tab{width:32px;padding:7px}.workspace-module-tab>span{display:none}}
+@container (max-width: 825px){.workspace-module-tab{padding-inline:7px;gap:5px}}
+@container (min-width: 691px) and (max-width: 770px) {
+  .workspace-module-tab[aria-selected=false]>svg { display:none }
+}
+@container (max-width: 510px), (min-width: 561px) and (max-width: 690px) {
+  .workspace-module-tabs{gap:3px}
+  .workspace-module-tab{min-width:38px;min-height:36px;padding-inline:9px}
+  .workspace-module-tab[aria-selected=false]>span{display:none}
+  .workspace-module-tab>svg{width:16px;height:16px}
+}
 @media(prefers-reduced-motion:reduce){.workspace-module-tab{transition:none}}
 </style>

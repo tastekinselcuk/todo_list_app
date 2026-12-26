@@ -10,6 +10,9 @@ export type Priority = 'low' | 'medium' | 'high'
 const getCurrentUserId = async () => useAuthStore().user?.id || null
 
 export interface Todo {
+  tags?: string[];
+  pinned?: boolean;
+  archived?: boolean;
   version?: number;
   id: string;
   title: string;
@@ -88,8 +91,27 @@ export const useTodoStore = defineStore('todo', () => {
     { deep: true }
   )
 
+  const draftKey=workspaceStorageKey('todo-edit:notes')
+  const draftStore={
+    read(id:string){
+      if(!supabase.canWrite('detailed')) return null
+      return readStoredJSON<Partial<Todo>|null>(draftKey+':'+id,null,raw=>{
+        const data=raw as Partial<Todo>
+        return !!data && typeof data.title==='string' && typeof data.description==='string' &&
+          (!data.tags || (Array.isArray(data.tags) && data.tags.every(tag=>typeof tag==='string')))
+      })
+    },
+    save(id:string,value:Partial<Todo>){
+      return supabase.canWrite('detailed') && writeStoredJSON(draftKey+':'+id,value)
+    },
+    clear(id:string){try{localStorage.removeItem(draftKey+':'+id)}catch{/* unavailable */}}
+  }
+  const history=(id:string)=>supabase.noteHistory(id)
+  let categoryGeneration=0
+  let latestCategories:Promise<boolean>
+  const fetchCategories=()=>latestCategories=readCategories(++categoryGeneration)
   // ===== CATEGORY OPERATIONS =====
-  const fetchCategories = async () => {
+  const readCategories = async (generation:number):Promise<boolean> => {
     isLoading.value = true
     error.value = null
     try {
@@ -98,6 +120,7 @@ export const useTodoStore = defineStore('todo', () => {
         .select('*')
         .order('created_at', { ascending: false })
       
+      if(generation!==categoryGeneration)return latestCategories
       if (err) throw err
       categories.value = (data || []).map((cat: Record<string, any>) => ({
         id: cat.id,
@@ -107,6 +130,7 @@ export const useTodoStore = defineStore('todo', () => {
       }))
       return true
     } catch (err) {
+      if(generation!==categoryGeneration)return latestCategories
       error.value = (err as Error).message
       console.error('Error fetching categories:', err)
       return false
@@ -212,7 +236,18 @@ export const useTodoStore = defineStore('todo', () => {
 
   // ===== TODO OPERATIONS =====
   let fetchTodosGeneration = 0
-  const fetchTodos = async (targetId?: string) => {
+  // A realtime subscription or search can supersede the first read while mounting.
+  // The board waits for the winning query. Individual searches still report supersession.
+  let latestTodos:Promise<boolean>
+  const fetchTodos = async (targetId?: string, followLatest = false): Promise<boolean> => {
+    let current = latestTodos = readTodos(targetId)
+    while (true) {
+      const result = await current
+      if (!followLatest || current === latestTodos) return result
+      current = latestTodos
+    }
+  }
+  const readTodos = async (targetId?: string):Promise<boolean> => {
     const request = ++fetchTodosGeneration
     isLoading.value = true
     error.value = null
@@ -231,6 +266,7 @@ export const useTodoStore = defineStore('todo', () => {
       }
       if (request !== fetchTodosGeneration) return false
       const fetched: Todo[] = (data || []).map((todo: Record<string, any>) => ({
+        tags:todo.note_tags ?? [],pinned:!!todo.note_pinned,archived:!!todo.note_archived,
         version: todo.version,
         id: todo.id,
         title: todo.title,
@@ -259,7 +295,7 @@ export const useTodoStore = defineStore('todo', () => {
     }
   }
 
-  const addTodo = async (todo: Omit<Todo, 'id' | 'createdAt' | 'updatedAt'>) => {
+  const addTodo = async (todo: Omit<Todo, 'id' | 'createdAt' | 'updatedAt'>, importKey?:string) => {
     if(todo.title.trim().length>TODO_TITLE_MAX_LENGTH){error.value='TITLE_TOO_LONG';return {success:false,message:error.value}}
     isLoading.value = true
     error.value = null
@@ -275,6 +311,8 @@ export const useTodoStore = defineStore('todo', () => {
         .from('todos')
         .insert([{
           created_by: userId,
+          ...(todo.tags?.length ? {note_tags:todo.tags}:{}),
+          ...(importKey ? {note_import_key:importKey}:{}),
           title: todo.title,
           description: todo.description,
           completed: todo.completed,
@@ -293,6 +331,7 @@ export const useTodoStore = defineStore('todo', () => {
       if (record && record.id) {
         // Data direkt geldiyse hemen UI'a ekle
         const newTodo = {
+          tags:record.note_tags ?? [],pinned:!!record.note_pinned,archived:!!record.note_archived,
           version: record.version,
           id: record.id,
           title: record.title,
@@ -341,7 +380,7 @@ export const useTodoStore = defineStore('todo', () => {
     }
   }
 
-  const updateTodo = async (updatedTodo: Todo) => {
+  const updateTodo = async (updatedTodo: Todo, importKey?:string) => {
     const previous=todos.value.find(todo=>todo.id===updatedTodo.id)
     if(updatedTodo.title.trim().length>TODO_TITLE_MAX_LENGTH && updatedTodo.title.trim()!==previous?.title.trim()){error.value='TITLE_TOO_LONG';return false}
     const categoryId = updatedTodo.categoryId?.trim() || null
@@ -352,6 +391,10 @@ export const useTodoStore = defineStore('todo', () => {
         .from('todos')
         .update({
           ...(updatedTodo.version === undefined ? {} : { version: updatedTodo.version }),
+          ...(JSON.stringify(updatedTodo.tags??[])!==JSON.stringify(previous?.tags??[])?{note_tags:updatedTodo.tags??[]}:{}),
+          ...(updatedTodo.pinned!==previous?.pinned?{note_pinned:!!updatedTodo.pinned}:{}),
+          ...(updatedTodo.archived!==previous?.archived?{note_archived:!!updatedTodo.archived}:{}),
+          ...(importKey ? {note_import_key:importKey}:{}),
           title: updatedTodo.title,
           description: updatedTodo.description,
           completed: updatedTodo.completed,
@@ -363,10 +406,11 @@ export const useTodoStore = defineStore('todo', () => {
       
       if (err) throw err
       
+      if(!data || (Array.isArray(data) && !data.length))throw Error('SHARING_CONFLICT')
       const index = todos.value.findIndex(t => t.id === updatedTodo.id)
       if (index !== -1) {
         const record = Array.isArray(data) ? data[0] : data
-        todos.value[index] = { ...updatedTodo, categoryId, ...(record?.version === undefined ? {} : { version: record.version }) }
+        todos.value[index] = { ...updatedTodo, categoryId, updatedAt:record?.updated_at || new Date().toISOString(), ...(record?.version === undefined ? {} : { version: record.version }) }
       }
       return true
     } catch (err) {
@@ -678,6 +722,7 @@ export const useTodoStore = defineStore('todo', () => {
     codeSnippets,
     isLoading,
     error,
+    draftStore,history,
     fetchCategories,
     fetchTodos,
     fetchQuickNotes,

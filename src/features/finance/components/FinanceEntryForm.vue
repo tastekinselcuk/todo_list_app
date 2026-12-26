@@ -1,53 +1,293 @@
 <template>
-  <form class="space-y-3" @submit.prevent="save">
-    <p v-if="record || schedule" class="text-xs font-medium text-muted-foreground">{{ t('finance.editEntry') }}</p>
-    <div class="flex flex-wrap items-center gap-2">
-      <template v-if="entity==='transaction'">
-        <input ref="firstInput" v-model="name" maxlength="160" :aria-label="t('finance.description')" :placeholder="t('finance.description')" :disabled="disabled" class="finance-input !w-auto min-w-[180px] flex-1" />
-        <div class="relative w-28 shrink-0">
-          <input v-model="amount" required inputmode="decimal" :aria-label="t('finance.amount')" :placeholder="t('finance.amount')" :disabled="disabled" class="finance-input !pl-3 !pr-10" />
-          <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">{{ currency }}</span>
+  <form
+    class="space-y-2.5"
+    :class="!(record || schedule) && 'workspace-card bg-card/45 p-3 sm:p-3.5'"
+    @submit.prevent="save"
+  >
+    <template v-if="entity==='transaction'">
+      <div class="grid grid-cols-1 gap-2 sm:grid-cols-12 sm:items-center">
+        <div
+          class="relative min-w-0"
+          :class="isEditing ? 'sm:col-span-4' : 'sm:col-span-3 lg:col-span-2'"
+        >
+          <input
+            v-model="amount"
+            required
+            inputmode="decimal"
+            :aria-label="t('finance.amount')"
+            :placeholder="t('finance.amount')"
+            :disabled="disabled"
+            class="finance-input !pl-3 !pr-11 text-right tabular-nums"
+          />
+          <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-medium text-muted-foreground">{{ currency }}</span>
         </div>
-        <CustomSelect v-model="kind" :options="kindOptions" :aria-label="t('finance.type')" :disabled="disabled" class="w-fit shrink-0" popover />
-        <CustomSelect v-model="cashCategory" :options="cashCategoryOptions" :aria-label="t('finance.category')" :disabled="disabled" class="w-40 max-w-full shrink-0" :action-label="t('finance.addCategory')" popover @action="emit('manage-categories')" />
-      </template>
-      <template v-else>
-        <CustomSelect v-model="category" :options="categoryOptions" :aria-label="t('finance.category')" :disabled="disabled" class="w-fit max-w-[160px] shrink-0" popover />
-        <CustomSelect v-model="selection" :options="instrumentOptions" :aria-label="t('finance.instrument')" :disabled="disabled" class="w-fit max-w-[220px] shrink-0" popover />
-        <input ref="firstInput" v-model="quantity" required inputmode="decimal" :aria-label="t('finance.quantity')" :placeholder="t(selected?.unit==='g'?'finance.grams':selected?.unit==='piece'?'finance.pieces':'finance.quantity')" :disabled="disabled" class="finance-input !w-24 !pl-3 shrink-0" />
-        <div class="relative w-36 shrink-0">
-          <input v-model="buyPrice" required inputmode="decimal" :aria-label="t('finance.buyPrice')" :placeholder="t('finance.buyPrice')" :disabled="disabled" class="finance-input !pl-3 !pr-10 !text-xs" />
-          <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">{{ currency }}</span>
+
+        <CustomSelect
+          v-model="kind"
+          :options="kindOptions"
+          :aria-label="t('finance.type')"
+          :disabled="disabled"
+          class="w-full min-w-0"
+          :class="isEditing ? 'sm:col-span-4' : 'sm:col-span-3 lg:col-span-2'"
+          popover
+        />
+
+        <input
+          v-if="!isEditing"
+          ref="firstInput"
+          v-model="name"
+          maxlength="160"
+          :aria-label="t('finance.description')"
+          :placeholder="t('finance.transactionPlaceholder')"
+          :disabled="disabled"
+          class="finance-input min-w-0 !pl-3.5 !pr-3 sm:col-span-6 lg:col-span-3"
+        />
+
+        <CustomSelect
+          v-model="cashCategory"
+          :options="cashCategoryOptions"
+          :aria-label="t('finance.category')"
+          :disabled="disabled"
+          class="w-full min-w-0"
+          :class="isEditing ? 'sm:col-span-4' : 'sm:col-span-8 lg:col-span-3'"
+          :action-label="t('finance.addCategory')"
+          popover
+          @action="emit('manage-categories')"
+        />
+
+        <input
+          v-if="isEditing"
+          ref="firstInput"
+          v-model="name"
+          maxlength="160"
+          :aria-label="t('finance.description')"
+          :placeholder="t('finance.transactionPlaceholder')"
+          :disabled="disabled"
+          class="finance-input min-w-0 !pl-3.5 !pr-3 sm:col-span-8"
+        />
+
+        <div
+          class="flex items-center justify-end gap-1.5"
+          :class="isEditing ? 'sm:col-span-4' : 'sm:col-span-4 lg:col-span-2'"
+        >
+          <button
+            type="button"
+            class="finance-icon !h-10 !w-10 rounded-xl border border-border/50 bg-background/50"
+            :class="detailsOpen && '!border-primary/35 !bg-primary/10 !text-primary'"
+            :aria-expanded="detailsOpen"
+            :aria-label="t('finance.entryDetails')"
+            :title="t('finance.entryDetails')"
+            @click="detailsOpen=!detailsOpen"
+          >
+            <SlidersHorizontal class="h-4 w-4" />
+          </button>
+          <button
+            v-if="isEditing"
+            type="button"
+            class="finance-icon !h-10 !w-10 rounded-xl border border-border/50 bg-background/50"
+            :aria-label="t('common.cancel')"
+            :disabled="store.saving"
+            @click="emit('cancel')"
+          >
+            <X class="h-4 w-4" />
+          </button>
+          <button
+            type="submit"
+            :disabled="disabled || !canSubmit"
+            class="workspace-add-button flex-1 whitespace-nowrap !px-4 sm:flex-none"
+          >
+            <Loader2 v-if="store.saving" class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+            <span>{{ t(isEditing ? 'common.save' : 'quickNotes.add') }}</span>
+          </button>
         </div>
-      </template>
-      <div class="ml-auto flex shrink-0 items-center gap-1.5">
-        <button v-if="entity==='transaction'" type="button" class="finance-icon !h-10 !w-10" :aria-expanded="detailsOpen" :aria-label="t('finance.entryDetails')" :title="t('finance.entryDetails')" @click="detailsOpen=!detailsOpen"><SlidersHorizontal class="h-4 w-4" /></button>
-        <button v-if="record || schedule" type="button" class="finance-icon shrink-0" :aria-label="t('common.cancel')" :disabled="store.saving" @click="emit('cancel')"><X class="h-4 w-4" /></button>
-        <button type="submit" :disabled="disabled || !canSubmit" class="workspace-add-button"><Loader2 v-if="store.saving" class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" /><span>{{ t(record || schedule?'common.save':'quickNotes.add') }}</span></button>
       </div>
-    </div>
-    <div v-if="detailsOpen || entity==='position'" class="flex flex-wrap items-end gap-3 rounded-xl bg-muted/20 p-3">
-      <label class="space-y-1.5"><span class="block text-xs text-muted-foreground">{{ t(entity==='position'?'finance.purchaseDate':'finance.date') }}</span><input v-model="date" required type="date" min="1900-01-01" :max="entity==='position'?today:'2100-12-31'" :disabled="disabled" class="finance-input !h-9 !w-36 !px-2.5 !text-xs" /></label>
-      <label v-if="entity==='transaction' && (!record || schedule)" class="space-y-1.5"><span class="block text-xs text-muted-foreground">{{ t('finance.repeat') }}</span><CustomSelect v-model="cadence" :options="cadenceOptions" :aria-label="t('finance.repeat')" :disabled="disabled" size="sm" class="w-36" popover /></label>
-      <label v-if="entity==='transaction' && cadence==='once'" class="min-w-[200px] flex-1 space-y-1.5"><span class="block text-xs text-muted-foreground">{{ t('finance.note') }}</span><input v-model="note" maxlength="2000" :aria-label="t('finance.note')" :placeholder="t('finance.notePlaceholder')" :disabled="disabled" class="finance-input !h-9 !px-2.5 !text-xs" /></label>
-    </div>
-    <p v-else class="text-xs text-muted-foreground">{{ new Date(`${date}T12:00:00Z`).toLocaleDateString(locale,{day:'numeric',month:'short',timeZone:'UTC'}) }} · {{ t(`finance.${cadence}`) }}</p>
-    <div v-if="legacy" class="flex flex-wrap items-center gap-1.5">
-      <input v-if="legacy" v-model="manualPrice" inputmode="decimal" :placeholder="t('finance.currentPrice')" :aria-label="t('finance.currentPrice')" :disabled="disabled" class="finance-input !h-9 !w-40 !text-xs" />
-    </div>
-    <p v-if="validation || store.error" class="text-xs text-destructive" role="alert">{{ t(`finance.${validation || store.error}`) }}</p>
+
+      <div v-if="detailsOpen" class="flex flex-wrap items-end gap-2.5 border-t border-border/45 pt-2.5">
+        <label class="space-y-1">
+          <span class="finance-label font-medium">{{ t('finance.date') }}</span>
+          <input
+            v-model="date"
+            required
+            type="date"
+            min="1900-01-01"
+            max="2100-12-31"
+            :disabled="disabled"
+            class="finance-input !h-8 !w-36 !rounded-xl !px-2.5 !text-xs"
+          />
+        </label>
+        <label v-if="!record || schedule" class="space-y-1">
+          <span class="finance-label font-medium">{{ t('finance.repeat') }}</span>
+          <CustomSelect
+            v-model="cadence"
+            :options="cadenceOptions"
+            :aria-label="t('finance.repeat')"
+            :disabled="disabled"
+            size="sm"
+            class="w-32"
+            popover
+          />
+        </label>
+        <label v-if="cadence==='once'" class="min-w-[180px] flex-1 space-y-1">
+          <span class="finance-label font-medium">{{ t('finance.note') }}</span>
+          <input
+            v-model="note"
+            maxlength="2000"
+            :aria-label="t('finance.note')"
+            :placeholder="t('finance.notePlaceholder')"
+            :disabled="disabled"
+            class="finance-input !h-8 !rounded-xl !px-2.5 !text-xs"
+          />
+        </label>
+      </div>
+      <div v-else class="flex items-center justify-between gap-2 pt-0.5 text-[11px] text-muted-foreground">
+        <button
+          type="button"
+          class="inline-flex min-w-0 items-center gap-1.5 rounded-md py-0.5 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/30"
+          @click="detailsOpen=true"
+        >
+          <Calendar class="h-3 w-3 shrink-0 opacity-70" />
+          <span class="truncate">{{ shortDate }} · {{ t(`finance.${cadence}`) }}<template v-if="note.trim()"> · {{ note.trim() }}</template></span>
+        </button>
+      </div>
+    </template>
+
+    <template v-else>
+      <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-12 sm:items-end">
+        <label
+          class="min-w-0 space-y-1"
+          :class="isEditing ? 'sm:col-span-4' : 'sm:col-span-4 lg:col-span-2'"
+        >
+          <span class="finance-label font-medium">{{ t('finance.category') }}</span>
+          <CustomSelect
+            v-model="category"
+            :options="categoryOptions"
+            :aria-label="t('finance.category')"
+            :disabled="disabled"
+            class="w-full"
+            popover
+          />
+        </label>
+
+        <label
+          class="min-w-0 space-y-1"
+          :class="isEditing ? 'sm:col-span-8' : 'sm:col-span-8 lg:col-span-4'"
+        >
+          <span class="finance-label font-medium">{{ t('finance.instrument') }}</span>
+          <CustomSelect
+            v-model="selection"
+            :options="instrumentOptions"
+            :aria-label="t('finance.instrument')"
+            :disabled="disabled"
+            class="w-full"
+            popover
+          />
+        </label>
+
+        <label
+          class="min-w-0 space-y-1"
+          :class="isEditing ? 'sm:col-span-6' : 'sm:col-span-6 lg:col-span-3'"
+        >
+          <span class="finance-label font-medium">{{ t(selected?.unit==='g'?'finance.grams':selected?.unit==='piece'?'finance.pieces':'finance.quantity') }}</span>
+          <div class="relative">
+            <input
+              ref="firstInput"
+              v-model="quantity"
+              required
+              inputmode="decimal"
+              :aria-label="t('finance.quantity')"
+              :placeholder="t(selected?.unit==='g'?'finance.grams':selected?.unit==='piece'?'finance.pieces':'finance.quantity')"
+              :disabled="disabled"
+              class="finance-input !pl-3 !pr-12 text-right tabular-nums"
+            />
+            <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-medium text-muted-foreground">{{ unitSuffix }}</span>
+          </div>
+        </label>
+
+        <label
+          class="min-w-0 space-y-1"
+          :class="isEditing ? 'sm:col-span-6' : 'sm:col-span-6 lg:col-span-3'"
+        >
+          <span class="finance-label font-medium">{{ t('finance.buyPrice') }}</span>
+          <div class="relative">
+            <input
+              v-model="buyPrice"
+              required
+              inputmode="decimal"
+              :aria-label="t('finance.buyPrice')"
+              :placeholder="t('finance.buyPrice')"
+              :disabled="disabled"
+              class="finance-input !pl-3 !pr-11 text-right tabular-nums"
+            />
+            <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-medium text-muted-foreground">{{ currency }}</span>
+          </div>
+        </label>
+      </div>
+
+      <div class="flex flex-wrap items-end justify-between gap-2.5 border-t border-border/45 pt-2.5">
+        <div class="flex flex-wrap items-end gap-2.5">
+          <label class="space-y-1">
+            <span class="finance-label font-medium">{{ t('finance.purchaseDate') }}</span>
+            <input
+              v-model="date"
+              required
+              type="date"
+              min="1900-01-01"
+              :max="today"
+              :disabled="disabled"
+              class="finance-input !h-8 !w-36 !rounded-xl !px-2.5 !text-xs"
+            />
+          </label>
+          <label v-if="legacy" class="space-y-1">
+            <span class="finance-label font-medium">{{ t('finance.currentPrice') }}</span>
+            <input
+              v-model="manualPrice"
+              inputmode="decimal"
+              :placeholder="t('finance.currentPrice')"
+              :aria-label="t('finance.currentPrice')"
+              :disabled="disabled"
+              class="finance-input !h-8 !w-36 !rounded-xl !px-2.5 !text-xs text-right tabular-nums"
+            />
+          </label>
+          <p v-if="!isEditing" class="hidden pb-1.5 text-[11px] text-muted-foreground xl:block">{{ t('finance.positionHint') }}</p>
+        </div>
+
+        <div class="ml-auto flex shrink-0 items-center gap-1.5">
+          <button
+            v-if="isEditing"
+            type="button"
+            class="finance-icon !h-9 !w-9 rounded-xl border border-border/50 bg-background/50"
+            :aria-label="t('common.cancel')"
+            :disabled="store.saving"
+            @click="emit('cancel')"
+          >
+            <X class="h-4 w-4" />
+          </button>
+          <button
+            type="submit"
+            :disabled="disabled || !canSubmit"
+            class="workspace-add-button !h-9 whitespace-nowrap !px-4"
+          >
+            <Loader2 v-if="store.saving" class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+            <span>{{ t(isEditing ? 'common.save' : 'quickNotes.add') }}</span>
+          </button>
+        </div>
+      </div>
+    </template>
+
+    <p v-if="validation || store.error" class="rounded-xl border border-destructive/25 bg-destructive/10 px-3 py-2 text-xs text-destructive" role="alert">{{ t(`finance.${validation || store.error}`) }}</p>
   </form>
 </template>
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Loader2, SlidersHorizontal, X } from 'lucide-vue-next'
+import { Calendar, Loader2, SlidersHorizontal, X } from 'lucide-vue-next'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import { useFinanceStore } from '../stores/finance'
 import { investmentCategories, investmentInstruments, investmentInstrument, localFinanceDay, parseFinanceNumber, validFinanceDate, type FinanceEntity, type FinanceTransaction, type FinancePosition, type FinanceSchedule } from '../lib/finance'
 const props=defineProps<{entity:FinanceEntity;record:FinanceTransaction|FinancePosition|null;schedule?:FinanceSchedule|null;currency:string;draftId:string}>()
 const emit=defineEmits<{saved:[];cancel:[];'manage-categories':[]}>()
 const store=useFinanceStore(),{t,locale}=useI18n(),today=localFinanceDay(),firstInput=ref<HTMLInputElement>()
+const isEditing=computed(()=>Boolean(props.record || props.schedule))
 const cash=props.entity==='transaction'?props.record as FinanceTransaction|null:null
 const cashCategory=ref(props.schedule?.category_id || cash?.category_id || '')
 const detailsOpen=ref(Boolean(props.record || props.schedule))
@@ -58,12 +298,14 @@ const category=ref<string>(matched?.category || position?.kind || 'metal')
 const selection=ref(matched?.value || (position?'legacy':'market:XAU')),kind=ref(props.schedule?.kind || cash?.kind || 'expense')
 const cadence=ref<string>(props.schedule?.cadence || 'once')
 const date=ref(props.schedule?.starts_on || cash?.occurred_on || position?.purchased_on || today)
+const shortDate=computed(()=>new Date(`${date.value}T12:00:00Z`).toLocaleDateString(locale.value,{day:'numeric',month:'short',timeZone:'UTC'}))
 const amount=ref(props.schedule?String(props.schedule.amount):cash?String(cash.amount):'')
 const entryTitle=props.schedule?.title || cash?.title || ''
 const name=ref(['income','expense'].includes(entryTitle)?'':entryTitle)
 const note=ref(cash?.note || '')
 const quantity=ref(position?String(position.quantity):''),buyPrice=ref(position?String(position.buy_price):''),manualPrice=ref(position?.manual_price==null?'':String(position.manual_price))
 const selected=computed(()=>investmentInstruments.find(item=>item.value===selection.value && item.category===category.value)),legacy=computed(()=>selection.value==='legacy' && position?.kind===category.value)
+const unitSuffix=computed(()=>selected.value?.unit==='g'?'g':selected.value?.unit==='piece'?t('finance.pieces'):t('finance.units'))
 const validation=ref('')
 const disabled=computed(()=>store.saving || store.status!=='ready')
 const canSubmit=computed(()=>props.entity==='transaction'?Boolean(amount.value.trim()):Boolean(quantity.value.trim() && buyPrice.value.trim()))

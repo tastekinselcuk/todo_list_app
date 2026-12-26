@@ -68,7 +68,7 @@ function fixture({ cache = new Map(), workspace = 'personal', viewer = false } =
   const useTodoStore = load(fs.readFileSync('src/features/todos/stores/todo.ts', 'utf8'), {
     '@/lib/workspaceScope': { defineWorkspaceStore: pinia.defineStore, useWorkspaceClient: () => client, workspaceStorageKey: key => workspace + ':' + key },
     '../../../stores/auth': { useAuthStore: () => ({ user: { id: 'owner' } }) },
-  }, { localStorage: { getItem: key => cache.get(key) || null, setItem: (key, value) => cache.set(key, value) } }).useTodoStore
+  }, { localStorage: { removeItem:key=>cache.delete(key), getItem: key => cache.get(key) || null, setItem: (key, value) => cache.set(key, value) } }).useTodoStore
   return { store: useTodoStore(), rows, calls, failures, cache,
     hold() { held = new Promise(resolve => { release = resolve }) }, resume() { held = undefined; release() } }
 }
@@ -259,16 +259,17 @@ test('quick and detailed notes delete immediately, deduplicate repeated clicks a
   }finally{board.app.unmount();quick.app.unmount()}
 })
 
-test('board combines search, categories and completion without legacy priority filtering', async () => {
+test('board leaves search to Ctrl+F and combines categories and completion', async () => {
   const h = fixture()
   const { state, app } = setupState('src/features/todos/components/TodoBoard.vue', h.store)
   await settle()
   assert.equal(state.loading.value, false)
   assert.equal(state.groupedTodos.value.reduce((count, group) => count + group.todos.length, 0), 4)
-  state.query.value = 'İŞ'; state.selectedCategories.value = ['work']; state.showCompleted.value = false
-  assert.deepEqual(state.filteredTodosArray.value.map(todo => todo.id), ['a'])
-  state.query.value = 'rapor'
-  assert.deepEqual(state.filteredTodosArray.value.map(todo => todo.id), ['a'])
+  assert.equal('query' in state, false)
+  state.selectedCategories.value = ['work','uncategorized']
+  assert.deepEqual(state.filteredTodosArray.value.map(todo => todo.id), ['a','c','d'])
+  state.showCompleted.value = false
+  assert.deepEqual(state.filteredTodosArray.value.map(todo => todo.id), ['a','c'])
   state.clearFilters(); assert.equal(state.filteredTodosArray.value.length, 4)
   app.unmount()
 })
@@ -314,7 +315,7 @@ test('category dropdown keeps multiple selections open and filters the board unt
   filters.app.unmount(); board.app.unmount()
 })
 
-test('uncategorized filtering combines with categories, search and completion and follows category removal',async()=>{
+test('uncategorized filtering combines with categories and completion and follows category removal',async()=>{
   const h=fixture()
   h.rows.todos.push({...h.rows.todos[0],id:'legacy',category_id:'',title:'Legacy note'}, {...h.rows.todos[0],id:'orphan',category_id:'removed',title:'Orphan note'})
   const board=setupState('src/features/todos/components/TodoBoard.vue',h.store);await settle()
@@ -326,7 +327,7 @@ test('uncategorized filtering combines with categories, search and completion an
     toggle('uncategorized');assert.equal(filters.state.categoryLabel.value,'todo.uncategorized');assert.deepEqual(visible(),['d','legacy','orphan'])
     assert.equal(board.state.groupedTodos.value.length,1);assert.equal(board.state.groupedTodos.value[0].category.id,'uncategorized')
     board.state.showCompleted.value=false;assert.deepEqual(visible(),['legacy','orphan'])
-    board.state.showCompleted.value=true;board.state.query.value='completed';assert.deepEqual(visible(),['d']);board.state.query.value=''
+    board.state.showCompleted.value=true;assert.deepEqual(visible(),['d','legacy','orphan'])
     toggle('work');assert.ok(filters.state.categoryLabel.value.startsWith('todo.uncategorized, '));assert.deepEqual(visible(),['a','c','d','legacy','orphan'])
     toggle('uncategorized');assert.deepEqual(visible(),['a','c']);toggle('uncategorized');toggle('work')
     const calls=h.calls.length;await filters.state.handleDeleteCategory('uncategorized');assert.equal(h.calls.length,calls,'the virtual option cannot be deleted')
@@ -336,7 +337,7 @@ test('uncategorized filtering combines with categories, search and completion an
   }finally{filters.app.unmount();board.app.unmount()}
 })
 
-test('category menu renders Uncategorized before named categories even when no categories exist',async()=>{
+test('category menu shows Archive directly above Uncategorized with or without named categories',async()=>{
   const {JSDOM}=require('jsdom')
   for(const empty of [false,true]){
     const h=fixture();if(empty)h.rows.categories=[];await h.store.fetchCategories()
@@ -347,9 +348,9 @@ test('category menu renders Uncategorized before named categories even when no c
       const dom=new JSDOM(await renderToString(vue.createSSRApp(component,props))),doc=dom.window.document
       try{
         const options=[...doc.querySelectorAll('[data-category-option]')]
-        assert.equal(options[0].textContent,'todo.all');assert.equal(options[1].textContent,'todo.uncategorized');assert.equal(options[1].getAttribute('aria-checked'),'true')
-        assert.equal(options.length,h.store.categories.length+2);assert.equal(doc.querySelectorAll('.category-delete').length,empty?0:2)
-        assert.equal(options[1].parentElement.querySelector('.category-delete'),null)
+        assert.equal(options[0].textContent,'todo.all');assert.equal(options[1].textContent.trim(),'notesPlus.archived');assert.equal(options[2].textContent,'todo.uncategorized');assert.equal(options[2].getAttribute('aria-checked'),'true')
+        assert.equal(options.length,h.store.categories.length+3);assert.equal(doc.querySelectorAll('.category-delete').length,empty?0:2)
+        assert.equal(options[2].parentElement.querySelector('.category-delete'),null)
       }finally{dom.window.close()}
     }finally{f.app.unmount()}
   }
@@ -738,4 +739,111 @@ test('detailed-note handle keyboard moves preserve filtered and grouped position
  }finally{f.app.unmount()}
  const v=fixture({viewer:true}),view=setupState('src/features/todos/components/TodoBoard.vue',v.store,{},true)
  try{await settle();view.state.moveTodo('b',-1);assert.deepEqual(ids(v.store),['a','b','c','d'])}finally{view.app.unmount()}
+})
+
+test('shared subscription superseding first load resolves both waiters and retains real errors',async()=>{
+ for(const viewer of [false,true]){
+  const h=fixture({viewer})
+  h.hold()
+  const board=setupState('src/features/todos/components/TodoBoard.vue',h.store,{},viewer)
+  await settle()
+  assert.equal(board.state.loading.value,true)
+  const subscription=h.store.fetchTodos()
+  h.resume();assert.equal(await subscription,true)
+  await settle()
+  assert.equal(board.state.loadFailed.value,false)
+  assert.equal(board.state.loading.value,false)
+  assert.equal(board.state.filteredTodosArray.value.length,4)
+  h.failures.add('todos:select')
+  await board.state.loadNotes()
+  assert.equal(board.state.loadFailed.value,true)
+  board.app.unmount()
+ }
+})
+test('reader updates use the captured version, preserve sibling tasks and never stage failed writes',async()=>{
+ const h=fixture()
+ await h.store.fetchTodos()
+ const note=h.store.todos[0]
+ const card=setupState('src/features/todos/components/TodoCard.vue',h.store,{todo:note})
+ card.state.isOpen.value=true
+ const html='<ul data-type="taskList"><li data-type="taskItem" data-checked="true"><p>1</p></li><li data-type="taskItem" data-checked="false"><p>2</p></li></ul>'
+ h.failures.add('update')
+ await card.state.checkTask(html)
+ assert.equal(h.store.todos[0].description,note.description)
+ assert.ok(card.toasts.length)
+ h.failures.clear()
+ await card.state.checkTask(html)
+ assert.equal(h.calls.at(-1).payload.version,3)
+ await h.store.fetchTodos()
+ assert.equal(h.store.todos[0].description,html)
+ card.app.unmount()
+})
+test('device recovery survives offline edits and is scoped by workspace and write role',async()=>{
+ const cache=new Map(),h=fixture({cache})
+ await h.store.fetchTodos()
+ const card=setupState('src/features/todos/components/TodoCard.vue',h.store,{todo:h.store.todos[0]})
+ card.state.startEdit()
+ card.state.editForm.value.description='offline'
+ h.failures.add('update')
+ await card.state.saveEdit()
+ card.app.unmount()
+ assert.equal(fixture({cache}).store.draftStore.read('a').description,'offline')
+ assert.equal(fixture({cache,viewer:true}).store.draftStore.read('a'),null)
+ assert.equal(fixture({cache,workspace:'other'}).store.draftStore.read('a'),null)
+ h.store.draftStore.clear('a')
+ assert.equal(h.store.draftStore.read('a'),null)
+})
+test('archive, pin and tag filtering compose with categories and sorting is removed',async()=>{
+ const h=fixture()
+ h.rows.todos[0].note_tags=['team'];h.rows.todos[1].note_archived=true;h.rows.todos[2].note_pinned=true
+ const b=setupState('src/features/todos/components/TodoBoard.vue',h.store)
+ await settle()
+ assert.equal('sort' in b.state,false)
+ assert.equal(b.state.filteredTodosArray.value[0].id,'c')
+ b.state.tag.value='team'
+ assert.deepEqual(b.state.filteredTodosArray.value.map(n=>n.id),['a'])
+ b.state.clearFilters();b.state.archived.value=true
+ assert.deepEqual(b.state.filteredTodosArray.value.map(n=>n.id),['b'])
+ b.app.unmount()
+
+ const filtersSrc=fs.readFileSync('src/features/todos/components/TodoFilters.vue','utf8')
+ const transferSrc=fs.readFileSync('src/features/todos/components/NoteTransfer.vue','utf8')
+ const boardSrc=fs.readFileSync('src/features/todos/components/TodoBoard.vue','utf8')
+ assert.doesNotMatch(filtersSrc,/notesPlus\.sort|update:sort|SlidersHorizontal/)
+ assert.match(filtersSrc,/v-if="tags\.length \|\| tag"[^>]*ref="tagTrigger"/)
+ assert.match(transferSrc,/<Teleport to="body">/)
+ assert.match(transferSrc,/<dialog/)
+ assert.match(transferSrc,/inspectSource/)
+ assert.match(transferSrc,/exportSource/)
+ assert.match(transferSrc,/NOTE_ALREADY_IMPORTED/)
+ assert.match(boardSrc,/data-note-group/)
+ assert.doesNotMatch(boardSrc,/v-model:sort|:sorted=/)
+})
+
+test('archive is an exclusive destination and ordinary categories return to active notes',async()=>{
+  const h=fixture()
+  h.rows.todos[3].note_archived=true
+  const board=setupState('src/features/todos/components/TodoBoard.vue',h.store)
+  await settle()
+  const props=vue.reactive({selectedCategories:['work'],showCompleted:false,isGrouped:false,tag:'tag',archived:false,transfer:false})
+  const filters=setupState('src/features/todos/components/TodoFilters.vue',h.store,props)
+  function sync(){
+    for(const [event,value] of filters.events.splice(0)){
+      const name=event.split(':')[1]
+      props[name]=value
+      board.state[name].value=value
+    }
+  }
+  try{
+    filters.state.showArchive();sync()
+    assert.equal(filters.state.categoryLabel.value,'notesPlus.archived')
+    assert.equal(filters.state.allSelected.value,false)
+    assert.deepEqual(board.state.filteredTodosArray.value.map(n=>n.id),['d'])
+    filters.state.handleCategoryToggle('work');sync()
+    assert.deepEqual(board.state.filteredTodosArray.value.map(n=>n.id),['a','c'])
+    filters.state.showArchive();sync()
+    filters.state.clearCategorySelection();sync()
+    assert.equal(filters.state.allSelected.value,true)
+    assert.deepEqual(board.state.filteredTodosArray.value.map(n=>n.id),['a','b','c'])
+  }finally{filters.app.unmount();board.app.unmount()}
 })

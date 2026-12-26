@@ -21,18 +21,27 @@
     
     <WorkspaceRail :model-value="currentWorkspaceModule" :active-page="currentView" :enabled="enabledModules" :workspace-name="workspaces.active?.name" :chat-unread-count="chatStore.totalUnreadCount" @update:model-value="goToWorkspace" @search="openWorkspaceAction('search')" @trash="openWorkspaceAction('trash')" @community="navigate('community')" @chat="navigate('chat')" @analytics="navigate('analytics')" @settings="navigate('settings')" @manage="openWorkspaceSettings" />
 
-    <UserProfileMenu v-if="!isTimerDocked" class="app-profile" :active-view="currentView" :visible="isNavbarVisible" :docked="false" @profile="openProfile()" @settings="navigate('settings')" @edit="openProfile()" @logout="handleLogout('local')" @reveal="revealNavigation" />
+    <Teleport :to="actionsHost" :disabled="!actionsHost">
+      <UserProfileMenu :class="{ 'app-profile': !actionsHost }" :active-view="currentView" :visible="!!actionsHost || isNavbarVisible" :embedded="!!actionsHost" :docked="isTimerDocked" @profile="openProfile()" @settings="navigate('settings')" @edit="openProfile()" @logout="handleLogout('local')" @reveal="revealNavigation">
+        <button v-if="timerAvailable" ref="clockButton" type="button" data-pomodoro-toggle class="app-clock"
+          :aria-expanded="controlsVisible" :aria-controls="timerOpen ? 'pomodoro-panel' : undefined"
+          :aria-label="clockLabel + ' · ' + focusTimer.formattedTime" :title="clockLabel" @click="toggleTimerPanel">
+          <Clock3 :size="17" :stroke-width="1.7" />
+          <span v-if="!isTimerDocked || !isNavbarVisible">{{ focusTimer.formattedTime }}</span>
+        </button>
+      </UserProfileMenu>
+    </Teleport>
 
-    <div class="app-content workspace-layout px-4 sm:px-6" :data-workspace-wide="settingsStore.isFullScreen ? '' : undefined" :data-page-layout="currentView !== 'workspace' ? '' : undefined" :data-chat-full="currentView === 'chat' && !isTimerDocked ? '' : undefined" :class="currentView === 'chat' ? 'h-dvh overflow-hidden pb-2.5 flex flex-col' : currentView === 'profile' ? 'pb-10' : currentView === 'workspace' ? 'pb-2.5' : 'pb-8'" :style="{ '--app-top-space': currentView === 'chat' ? (isTimerDocked ? '4.5rem' : '0.625rem') : (isTimerDocked ? '5rem' : showTimerCard ? '2rem' : '4.25rem') }">
+    <PomodoroTimer ref="timerPanel" :visible="timerOpen" :navbar-visible="isNavbarVisible" :docked="isTimerDocked" :attached="workspacePinned" :header-offset="headerOffset"
+      @expand="placeTimer(true)" @collapse="placeTimer(false)" @close="hideTimerPanel" @focus-task="openFocusTask" />
 
-      <div v-show="showTimerCard || isTimerDocked || hasActiveFocus" class="pomodoro-host mx-auto grid shrink-0" :style="{ gridTemplateRows: isTimerDocked ? '0fr' : '1fr' }" :class="[isTimerDocked ? 'mb-0' : 'mb-6', settingsStore.isFullScreen ? 'max-w-[98%]' : 'max-w-5xl']">
-        <div class="min-h-0 overflow-hidden">
-          <PomodoroTimer :navbar-visible="isNavbarVisible" :docked="isTimerDocked" :attached="workspacePinned" :header-offset="headerOffset" @expand="isNavbarExpanded = true" @collapse="restoreTimerCard" @focus-task="openFocusTask">
-            <template #profile><UserProfileMenu :embedded="true" :active-view="currentView" :visible="isNavbarVisible" :docked="true" @profile="openProfile()" @settings="navigate('settings')" @edit="openProfile()" @logout="handleLogout('local')" @reveal="revealNavigation" /></template>
-          </PomodoroTimer>
-        </div>
-      </div>
-      
+    <div class="app-content workspace-layout px-4 sm:px-6"
+      :data-workspace-wide="currentView === 'workspace' && settingsStore.isFullScreen ? '' : undefined"
+      :data-page-layout="currentView !== 'workspace' ? '' : undefined"
+      :data-chat-full="currentView === 'chat' && !isTimerDocked ? '' : undefined"
+      :data-docked="isTimerDocked ? '' : undefined"
+      :class="currentView === 'chat' ? 'h-dvh overflow-hidden pb-2.5 flex flex-col' : currentView === 'profile' ? 'pb-10' : currentView === 'workspace' ? 'pb-2.5' : 'pb-8'"
+      :style="{ '--app-top-space': topSpace }">
       <transition name="fade-slide" mode="out-in">
         
         <CommunityGroupsView v-if="currentView === 'community'" @enter-workspace="goToWorkspace" />
@@ -47,17 +56,8 @@
           <WorkspaceCustomizer :focus-account="accountFocusRequest" :focus-workspaces="workspaceFocusRequest" :initial-section="settingsSection" @section-change="handleSettingsSectionChange" @open-profile="openProfile()" @logout="handleLogout" />
         </div>
 
-        <div 
-          v-else-if="currentView === 'workspace'" 
-          :class="[
-            'workspace-width-transition mx-auto w-full min-w-0',
-            settingsStore.isFullScreen ? 'max-w-[98%]' : 'max-w-5xl'
-          ]"
-        >
-          <div class="space-y-8">
-            <WorkspaceTabs ref="workspaceTabs" :key="workspaces.sessionKey" :initialTab="targetWorkspaceTab" :initial-view="targetWorkspaceView" :navigation-request="workspaceNavigationRequest" :header-inset="isTimerDocked && isNavbarVisible ? workspaceHeaderHeight : 0" @pinned="workspacePinned = $event" @header-offset="headerOffset = $event" @active-module="rememberWorkspaceModule" @active-view="rememberWorkspaceView" @trash-change="handleTrashChange" @manage-workspaces="openWorkspaceSettings" @open-finance-analysis="openFinanceAnalysis" />
-            
-          </div>
+        <div v-else-if="currentView === 'workspace'" class="workspace-width-transition mx-auto w-full min-w-0">
+          <WorkspaceTabs ref="workspaceTabs" :key="workspaces.sessionKey" :initialTab="targetWorkspaceTab" :initial-view="targetWorkspaceView" :navigation-request="workspaceNavigationRequest" :header-inset="isTimerDocked && isNavbarVisible ? workspaceHeaderHeight : 0" @pinned="workspacePinned = $event" @header-offset="headerOffset = $event" @active-module="rememberWorkspaceModule" @active-view="rememberWorkspaceView" @trash-change="handleTrashChange" @manage-workspaces="openWorkspaceSettings" @open-finance-analysis="openFinanceAnalysis" />
         </div>
 
       </transition>
@@ -91,7 +91,7 @@ import { useTeamsStore } from '@/stores/teams'
 import { useChatStore } from '@/stores/chat'
 import { useProfileStore } from '@/stores/profile'
 import { usePresenceStore } from '@/stores/presence'
-import { workspaceSectionFor } from '@/lib/workspaceSections'
+import { Clock3 } from 'lucide-vue-next'
 import { supabase } from '@/lib/supabase'
 import { navigationModules } from '@/lib/moduleCatalog'
 import { discardStoredInputDrafts } from '@/lib/storage'
@@ -165,8 +165,41 @@ const analyticsSection=ref<'activity'|'finance'>('activity')
 const analyticsFinanceMonth=ref<string>()
 function openFinanceAnalysis(month?:string){navigate('analytics');analyticsFinanceMonth.value=month;analyticsSection.value='finance'}
 const hasActiveFocus = computed(() => focusTimer.canReset || focusTimer.starting || focusTimer.clearing)
-const showTimerCard = computed(() => currentView.value === 'workspace' && settingsStore.isModuleActive('pomodoro') && ['notes','learning'].includes(workspaceSectionFor(currentWorkspaceModule.value) || ''))
-const isTimerDocked = computed(() => (isNavbarExpanded.value && settingsStore.isModuleActive('pomodoro')) || (hasActiveFocus.value && !showTimerCard.value))
+const actionsHost = computed(() => currentView.value === 'workspace' ? workspaceTabs.value?.actionsHost : undefined)
+const isNavbarVisible = ref(true)
+const clockButton = ref<HTMLButtonElement>()
+const timerPanel = ref<InstanceType<typeof PomodoroTimer>>()
+const timerAvailable = computed(() => settingsStore.isModuleActive('pomodoro') || hasActiveFocus.value)
+// Hiding the controls never resets the timer or changes the saved placement.
+const panelVisible = ref<boolean>()
+const timerOpen = computed(() => timerAvailable.value && (panelVisible.value ?? (isNavbarExpanded.value || hasActiveFocus.value)))
+const isTimerDocked = computed(() => timerOpen.value && isNavbarExpanded.value)
+const controlsVisible = computed(() => timerOpen.value && (!isTimerDocked.value || isNavbarVisible.value))
+const clockLabel = computed(() => t(controlsVisible.value ? 'pomodoro.hidePanel' : 'pomodoro.showPanel'))
+const topSpace = computed(() => {
+  if (currentView.value === 'workspace') return isTimerDocked.value ? workspaceHeaderHeight + 'px' : '10px'
+  if (currentView.value === 'chat') return isTimerDocked.value ? '4.5rem' : '0.625rem'
+  return isTimerDocked.value ? '5rem' : '4.25rem'
+})
+function toggleTimerPanel() {
+  panelVisible.value = !controlsVisible.value
+  revealNavigation()
+  if (panelVisible.value) void nextTick(() => timerPanel.value?.focusControls())
+}
+function hideTimerPanel() {
+  panelVisible.value = false
+  revealNavigation()
+  nextTick(() => clockButton.value?.focus({ preventScroll: true }))
+}
+function placeTimer(docked: boolean) {
+  panelVisible.value = true
+  isNavbarExpanded.value = docked
+  revealNavigation()
+}
+watch(() => focusTimer.currentTarget?.id, id => {
+  if (id && focusTimer.isRunning) panelVisible.value = true
+})
+watch(() => authStore.user?.id, () => { panelVisible.value = undefined })
 const targetWorkspaceTab = ref<string | undefined>(calendarConnectionResult?'tasks':undefined)
 const targetWorkspaceView = ref<string | undefined>(calendarConnectionResult?'calendar':undefined)
 const workspaceNavigationRequest = ref(0)
@@ -329,7 +362,6 @@ function handleOpenPublicProfile(event: Event) {
   if (detail?.userId) openProfile(detail.userId)
 }
 function openWorkspaceSettings() { workspaceFocusRequest.value++;navigate('settings');settingsSection.value='workspaces' }
-const isNavbarVisible = ref(true)
 const workspaceScrollDistances = { reveal: 40, hide: 56 }
 let navigationScroll = createNavigationScrollState()
 let scrollFrame = 0
@@ -372,7 +404,6 @@ function navigate(view: 'workspace' | 'community' | 'chat' | 'analytics' | 'sett
   revealNavigation()
   currentView.value = view
 }
-function restoreTimerCard() {isNavbarExpanded.value=false;if(!showTimerCard.value)goToWorkspace('plans')}
 watch(isNavbarExpanded, revealNavigation)
 watch(currentView, async () => {
   workspacePinned.value = false
@@ -611,55 +642,58 @@ const handleLogout = async (scope: 'local' | 'global' = 'local') => {
 
 <style>
 :root { --workspace-rail-open-width:224px; --workspace-ai-open-width:clamp(312px, 26vw, 384px); }
-.profile-host.app-profile { position:absolute; transition: right 230ms cubic-bezier(.22,1,.36,1); }
+.profile-host.app-profile { position:fixed; transition: right 230ms cubic-bezier(.22,1,.36,1); }
 .app-content { min-width:0; padding-top:var(--app-top-space,4.25rem); transition: padding-top 260ms cubic-bezier(.22,1,.36,1), padding-left 240ms cubic-bezier(.22,1,.36,1), padding-right 240ms cubic-bezier(.22,1,.36,1); }
 @media (max-width:1023px) { .app-content { padding-top:max(4.25rem,var(--app-top-space,4.25rem)); } }
 .workspace-width-transition, .page-width-transition { transition: max-width 300ms cubic-bezier(.22,1,.36,1); }
-.pomodoro-host { transition: grid-template-rows 240ms cubic-bezier(.22,1,.36,1), margin-bottom 240ms cubic-bezier(.22,1,.36,1); }
+.app-clock { display:inline-flex; align-items:center; justify-content:center; flex:none; height:38px; min-width:38px; gap:9px; padding-inline:10px; border:1px solid hsl(var(--border)/.7); border-radius:999px; background:hsl(var(--background)/.45); color:hsl(var(--foreground)); font-size:14px; font-weight:600; font-variant-numeric:tabular-nums; }
+.app-clock:has(span) { padding-inline:14px; }
+.app-clock svg { color:hsl(var(--muted-foreground)); }
+.app-clock:hover,.app-clock[aria-expanded=true] { background:hsl(var(--primary)/.08); border-color:hsl(var(--primary)/.22); }
+.app-clock:focus-visible { outline:2px solid hsl(var(--primary)); outline-offset:2px; }
+.app-content:not([data-page-layout]) { padding-inline:8px; padding-top:var(--app-top-space); }
+@media (min-width:640px) {
+  body:has([data-page-layout][data-docked]) .pomodoro-dock { right:184px; }
+}
+@media (max-width:639px) {
+  .app-clock:has(span) { padding-inline:10px; gap:6px; font-size:13px; }
+  .app-content[data-page-layout][data-docked] { padding-top:110px; }
+  body:has([data-page-layout][data-docked]) .pomodoro-dock { top:56px !important; }
+}
 @media (min-width:1024px) {
   body:has([data-workspace-rail]) { --workspace-sidebar-inset:90px; --workspace-right-inset:64px; --workspace-content-shift:calc((var(--workspace-sidebar-inset) - var(--workspace-right-inset)) / 2); }
-  /* Pinned rail: reserve 10px offset + rail width + 20px gap on the left, keep 64px on the right for the floating AI button. */
-  body:has(.workspace-layout[data-workspace-wide]):has([data-workspace-rail][data-pinned-open]),
-  body:has(.workspace-layout[data-page-layout]):has([data-workspace-rail][data-pinned-open]) {
-    --workspace-sidebar-inset:calc(var(--workspace-rail-open-width) + 30px);
-    --workspace-right-inset:64px;
+  body:has([data-app-screen="workspace"]) { --workspace-sidebar-inset:82px; --workspace-right-inset:10px; --workspace-content-shift:0px; }
+  body:has([data-workspace-rail][data-pinned-open]) {
+    --workspace-sidebar-inset:calc(var(--workspace-rail-open-width) + 22px);
     --workspace-content-shift:0px;
     --workspace-wide-max:100%;
   }
-  body:has([data-workspace-assistant]),
-  body:has(.workspace-layout[data-workspace-wide]):has([data-workspace-rail][data-pinned-open]):has([data-workspace-assistant]),
-  body:has(.workspace-layout[data-page-layout]):has([data-workspace-rail][data-pinned-open]):has([data-workspace-assistant]) {
-    --workspace-right-inset:calc(var(--workspace-ai-user-width, var(--workspace-ai-open-width)) + 30px);
+  body:has([data-workspace-assistant]) {
+    --workspace-right-inset:calc(var(--workspace-ai-user-width, var(--workspace-ai-open-width)) + 22px);
     --workspace-content-shift:0px;
     --workspace-wide-max:100%;
   }
-  body:has(.workspace-layout[data-workspace-wide]):has([data-workspace-rail][data-pinned-open]):has([data-workspace-assistant]),
-  body:has(.workspace-layout[data-page-layout]):has([data-workspace-rail][data-pinned-open]):has([data-workspace-assistant]) {
+  body:has([data-workspace-rail][data-pinned-open]):has([data-workspace-assistant]) {
     --workspace-ai-open-width:clamp(296px, 23vw, 368px);
   }
   body:has([data-workspace-assistant]) .profile-host.app-profile,
-  body:has([data-workspace-assistant]) .pomodoro-dock,
-  body:has(.workspace-layout[data-workspace-wide]):has([data-workspace-rail][data-pinned-open]):has([data-workspace-assistant]) .pomodoro-dock,
-  body:has(.workspace-layout[data-page-layout]):has([data-workspace-rail][data-pinned-open]):has([data-workspace-assistant]) .pomodoro-dock { right:calc(var(--workspace-ai-user-width, var(--workspace-ai-open-width)) + 22px); }
+  body:has([data-workspace-assistant]) .pomodoro-dock { right:var(--workspace-right-inset); }
   .app-content.workspace-layout { padding-left:var(--workspace-sidebar-inset,90px); padding-right:var(--workspace-right-inset,24px); }
-  .workspace-layout[data-workspace-wide] .workspace-width-transition,
   .workspace-layout[data-workspace-wide] .page-width-transition,
-  .workspace-layout[data-workspace-wide] .pomodoro-host { max-width:var(--workspace-wide-max,98%); }
-  body:has(.workspace-layout[data-workspace-wide]):has([data-workspace-rail][data-pinned-open]) .pomodoro-dock,
-  body:has(.workspace-layout[data-page-layout]):has([data-workspace-rail][data-pinned-open]) .pomodoro-dock { right:var(--workspace-right-inset); }
+  .workspace-layout[data-page-layout] .page-width-transition { max-width:var(--workspace-wide-max,98%); }
   body:has([data-app-screen="chat"]):has([data-workspace-rail]) { --workspace-sidebar-inset:82px; --workspace-right-inset:10px; --workspace-content-shift:0px; }
   body:has([data-app-screen="chat"] .workspace-layout):has([data-workspace-rail][data-pinned-open]) { --workspace-sidebar-inset:calc(var(--workspace-rail-open-width) + 22px); --workspace-right-inset:10px; --workspace-content-shift:0px; }
   body:has([data-app-screen="chat"]):has([data-workspace-assistant]) { --workspace-right-inset:calc(var(--workspace-ai-user-width, var(--workspace-ai-open-width)) + 30px); }
   body:has(.workspace-layout[data-chat-full]) .profile-host.app-profile { position:fixed; top:22px !important; right:24px; }
   body:has([data-workspace-assistant]):has(.workspace-layout[data-chat-full]) .profile-host.app-profile { right:calc(var(--workspace-ai-user-width, var(--workspace-ai-open-width)) + 44px); }
-  .workspace-layout[data-chat-full] .chat-detail-header { padding-right:140px; }
+  .workspace-layout[data-chat-full] .chat-detail-header { padding-right:238px; }
 }
 .fade-slide-enter-active { transition: opacity 220ms ease, transform 220ms cubic-bezier(.22,1,.36,1); }
 .fade-slide-leave-active { transition: opacity 140ms ease, transform 140ms ease; }
 .fade-slide-enter-from { opacity: 0; transform: translateY(8px); }
 .fade-slide-leave-to { opacity: 0; transform: translateY(-5px); }
 @media (prefers-reduced-motion: reduce) {
-  .app-content, .workspace-width-transition, .page-width-transition, .pomodoro-host, .fade-slide-enter-active, .fade-slide-leave-active { transition: none; }
+  .app-content, .workspace-width-transition, .page-width-transition, .fade-slide-enter-active, .fade-slide-leave-active { transition: none; }
   .fade-slide-enter-from, .fade-slide-leave-to { transform: none; }
 }
 </style>

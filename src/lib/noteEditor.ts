@@ -18,6 +18,8 @@ export function createNoteExtensions(options:NoteEditorOptions={}):Extensions {
    ...this.parent?.(),
    storagePath:{default:null,parseHTML:element=>element.getAttribute('data-note-image'),renderHTML:attrs=>attrs.storagePath?{'data-note-image':attrs.storagePath}:{}},
    src:{default:null,parseHTML:element=>safeNoteImageUrl(element.getAttribute('src') || ''),renderHTML:attrs=>attrs.storagePath?{}:attrs.src?{src:attrs.src}:{}},
+   caption:{default:null,parseHTML:el=>el.getAttribute('data-caption'),renderHTML:a=>a.caption?{'data-caption':a.caption}:{}},
+   alignment:{default:null,parseHTML:el=>['left','center','right'].includes(el.getAttribute('data-align')||'')?el.getAttribute('data-align'):null,renderHTML:a=>a.alignment?{'data-align':a.alignment}:{}},
    displayWidth:{default:100,parseHTML:element=>Number(element.getAttribute('data-width') || 100),renderHTML:attrs=>attrs.displayWidth!==100?{'data-width':attrs.displayWidth}:{}},
   }},
   parseHTML(){return [
@@ -30,7 +32,9 @@ export function createNoteExtensions(options:NoteEditorOptions={}):Extensions {
    dom.className='note-image-node';dom.contentEditable='false';image.draggable=false;image.loading='eager';image.referrerPolicy='no-referrer'
    message.type='button';message.className='note-image-status';message.textContent=options.imageLoading || '…';message.disabled=true
    resize.type='button';resize.className='note-image-resize';resize.setAttribute('role','slider');resize.setAttribute('aria-label',options.resizeLabel || 'Resize image');resize.setAttribute('aria-valuemin','25');resize.setAttribute('aria-valuemax','100')
-   dom.append(image,message,resize)
+   const caption=document.createElement('span')
+   caption.className='image-caption'
+   dom.append(image,message,resize,caption)
    let current=node,disposed=false,generation=0,lastSource:string|null=null
    let stopResize:(()=>void)|undefined
    let loadTimer:ReturnType<typeof setTimeout>|undefined
@@ -56,6 +60,9 @@ export function createNoteExtensions(options:NoteEditorOptions={}):Extensions {
    const render=()=>{
     image.alt=current.attrs.alt || '';image.title=current.attrs.title || ''
     if(!editor.isEditable && options.onImagePreview){image.tabIndex=0;image.setAttribute('role','button');image.setAttribute('aria-label',options.previewLabel || 'Enlarge image')}else{image.removeAttribute('tabindex');image.removeAttribute('role');image.removeAttribute('aria-label')}
+    caption.textContent=current.attrs.caption||''
+    caption.hidden=!current.attrs.caption
+    dom.dataset.align=current.attrs.alignment||'left'
     const width=Math.max(25,Math.min(100,Number(current.attrs.displayWidth) || 100))
     dom.style.width=width+'%';resize.setAttribute('aria-valuenow',String(width));resize.hidden=!editor.isEditable
     const source=current.attrs.storagePath || current.attrs.src || ''

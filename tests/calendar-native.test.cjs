@@ -161,6 +161,7 @@ test('loaded events, deadlines and late requests cannot break task editing or a 
   assert.ok([...document.querySelectorAll('.fc-event-title')].some(node=>node.textContent.includes('Loaded event')),JSON.stringify({errors:f.errors.map(e=>e.message),blocks:f.store.blocks,titles:[...document.querySelectorAll('.fc-event-title')].map(n=>n.textContent)}))
   assert.ok(document.querySelector('.work-deadline'))
   // A genuine user interaction rebuilds the day header content/options.
+  assert.equal(document.querySelector('.fc-scroller .fc-timegrid-cols tr[role="row"]').tabIndex,0)
   document.querySelector('.calendar-weekday').click();await f.flush()
   f.external.at(-1)([{id:'outlook',title:'Meeting',start:new Date().toISOString(),end:new Date(Date.now()+1800000).toISOString(),calendar_name:'Work',color:'#3355aa'}]);await f.flush()
   assert.ok(document.querySelector('.work-external-event'))
@@ -327,7 +328,7 @@ test('agenda removes duplicate controls, marks the selected day button, and scro
   const add=(date,id,title)=>{const start=new Date(date);start.setHours(12,0,0,0);f.blocks.push({id,title,starts_at:start.toISOString(),ends_at:new Date(start.getTime()+3600000).toISOString(),version:1,timezone:'Europe/Istanbul'})}
   add(earlier,'previous','Previous event');add(later,'later','Later event');await f.store.loadCalendar(undefined,undefined,true);await f.flush()
   assert.equal(document.querySelector('.calendar-add'),null);assert.equal(document.querySelector('.inspector-tabs'),null);assert.equal(document.querySelector('.inspector-task-list'),null);assert.ok(document.querySelector('.inspector-add'))
-  document.querySelector('button[aria-label="tasks.calendarPeriod"]').click();await f.flush()
+  document.querySelector('button[aria-label^="tasks.calendarPeriod · "]').click();await f.flush()
   ;[...document.querySelectorAll('.select-option')].find(button=>button.textContent.trim()==='tasks.agenda').click();await f.flush();await f.flush()
   const agenda=document.querySelector('.calendar-agenda');assert.ok(agenda);assert.equal(document.querySelector('.fc'),null)
   const selectedHeader=agenda.querySelector(`[data-agenda-day="${localDay(selected)}"] .agenda-day-heading`)
@@ -342,7 +343,7 @@ test('agenda removes duplicate controls, marks the selected day button, and scro
   laterSection.querySelector('.agenda-event').click();await f.flush();await f.flush()
   assert.equal(document.querySelector('.work-dialog input[aria-label="tasks.blockTitle"]').value,'Later event')
   document.querySelector('.work-dialog button[aria-label="common.close"]').click();await f.flush()
-  document.querySelector('button[aria-label="tasks.calendarPeriod"]').click();await f.flush()
+  document.querySelector('button[aria-label^="tasks.calendarPeriod · "]').click();await f.flush()
   ;[...document.querySelectorAll('.select-option')].find(button=>button.textContent.trim()==='tasks.week').click();await f.flush();await f.flush()
   assert.ok(document.querySelector('.fc'));assert.equal(document.querySelector('.calendar-agenda'),null)
   assert.deepEqual(f.errors.map(error=>error.message),[])

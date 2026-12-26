@@ -240,16 +240,16 @@ test('workspace changes carry an enabled module and calendar view, otherwise def
  }finally{app.unmount()}
 })
 
-test('removing the top navigation moves the timer up and leaves no empty header reservation',async()=>{
+test('plans and tasks share the same top inset with no extra row for the hidden timer',async()=>{
  const h=harness();h.enabled.value=['plans','tasks','pomodoro'];let emitPanel,panelProps
  h.dependencies['@/views/WorkspaceTabs.vue']={default:{props:['headerInset'],emits:['active-module'],setup(props,{emit}){emitPanel=emit;panelProps=props;return()=>vue.h('div','Workspace')}}}
  const app=h.renderer.createApp(h.component('src/App.vue'));app.config.globalProperties.$t=key=>key
  const content=()=>h.find(node=>String(node.props.class||'').split(' ').includes('app-content'))
  try{
-  app.mount(h.root);await settle();assert.equal(content().style['--app-top-space'],'2rem');assert.equal(panelProps.headerInset,0)
+  app.mount(h.root);await settle();assert.equal(content().style['--app-top-space'],'10px');assert.equal(panelProps.headerInset,0)
   assert.equal(h.find(node=>node.props['data-app-navigation']!==undefined),undefined)
   assert.equal(h.find(node=>node.props['aria-label']==='app.home'),undefined)
-  emitPanel('active-module','tasks');await settle();assert.equal(content().style['--app-top-space'],'4.25rem');assert.equal(panelProps.headerInset,0)
+  emitPanel('active-module','tasks');await settle();assert.equal(content().style['--app-top-space'],'10px');assert.equal(panelProps.headerInset,0)
   h.click(h.find(node=>node.props['aria-label']==='app.settings'));await settle();assert.equal(content().style['--app-top-space'],'4.25rem')
  }finally{app.unmount()}
 })
@@ -261,11 +261,11 @@ test('profile editing and logout remain available with and without the Pomodoro 
   for(const docked of [false,true]){
    if(docked){h.click(h.find(node=>node.props['aria-label']==='workspaceNav.sections.notes'));await settle();h.click(h.find(node=>node.props['aria-label']==='pomodoro.expandToNavbar'));await settle()}
    assert.ok(h.find(node=>node.props['data-user-profile']!==undefined))
-   h.click(h.find(node=>node.props['aria-label']==='account.menuLabel'));await settle()
+   h.click(h.find(node=>node.props['aria-controls']==='profile-menu' && node.props['aria-label']?.startsWith('account.menuLabel')));await settle()
    h.click(h.find(node=>node.props.role==='menuitem'&&h.text(node)==='account.viewProfile'));await settle()
    assert.ok(h.find(node=>node.text==='Profile'));assert.equal(h.find(node=>node.props.role==='menu'&&node.props.id!=='pomodoro-options'),undefined)
   }
-  h.click(h.find(node=>node.props['aria-label']==='account.menuLabel'));await settle()
+  h.click(h.find(node=>node.props['aria-controls']==='profile-menu' && node.props['aria-label']?.startsWith('account.menuLabel')));await settle()
   h.click(h.find(node=>node.props.role==='menuitem'&&h.text(node)==='app.signOut'));await settle()
   assert.equal(h.find(node=>node.props.role==='menu'&&node.props.id!=='pomodoro-options'),undefined)
  }finally{app.unmount()}
@@ -296,6 +296,7 @@ test('the fixed sidebar survives page changes while the docked timer keeps runni
  const h=harness(),app=h.renderer.createApp(h.component('src/App.vue'));app.config.globalProperties.$t=key=>key
  try{
   app.mount(h.root);await settle();const rail=h.find(node=>node.props['data-workspace-rail']!==undefined)
+  h.click(h.find(node=>node.props['data-pomodoro-toggle']!==undefined));await settle()
   h.click(h.find(node=>node.tag==='button'&&h.text(node)==='pomodoro.start'));await settle();h.advance(5_000)
   h.click(h.find(node=>node.props['aria-label']==='pomodoro.expandToNavbar'));await settle()
   assert.equal(h.find(node=>node.props['data-app-navigation']!==undefined),undefined)
@@ -311,8 +312,11 @@ test('the fixed sidebar survives page changes while the docked timer keeps runni
   assert.equal(rail.props.inert,undefined,'sidebar stays usable while the dock hides')
   h.scrollTo(290);await settle();assert.equal(h.find(node=>node.props['data-pomodoro-navigation']!==undefined).props.inert,false)
   h.click(h.find(node=>node.props['aria-label']==='pomodoro.collapse'));await settle()
-  assert.ok(h.find(node=>node.text==='Workspace'));assert.equal(h.intervals.size,1)
-  assert.equal(h.find(node=>node.props['aria-label']==='workspaceNav.sections.notes').props['aria-current'],'page')
+  assert.equal(h.find(node=>node.props['aria-label']==='app.analytics').props['aria-current'],'page','undocking stays on the current page')
+  assert.ok(h.find(node=>node.props['data-teleport']==='compact'));assert.equal(h.intervals.size,1)
+  h.click(h.find(node=>node.props['aria-label']==='pomodoro.hidePanel'));await settle()
+  assert.equal(h.find(node=>node.props.id==='pomodoro-panel'),undefined)
+  assert.equal(h.intervals.size,1)
  }finally{app.unmount()}
  assert.equal(h.intervals.size,0);assert.equal(h.documentListeners.size,0);assert.equal(h.listeners.size,0)
 })
@@ -332,7 +336,7 @@ test('disabling Pomodoro while docked restores the regular navigation layout', a
   app.unmount()
 })
 
-test('grouped workspace hides the idle timer outside notes and preserves a running timer through calendar and finance', async () => {
+test('the clock opens on any module and preserves a hidden running timer through calendar and finance', async () => {
   const h=harness()
   h.enabled.value=['plans','detailed','tasks','finance','pomodoro']
   let workspaceEvents
@@ -340,27 +344,36 @@ test('grouped workspace hides the idle timer outside notes and preserves a runni
   const app=h.renderer.createApp(h.component('src/App.vue'))
   app.config.globalProperties.$t=key=>key
   app.mount(h.root)
-  const timerHost=()=>h.find(node=>String(node.props.class||'').split(' ').includes('pomodoro-host'))
+  const clock=()=>h.find(node=>node.props['data-pomodoro-toggle']!==undefined)
+  const panel=()=>h.find(node=>node.props.id==='pomodoro-panel')
   const navigation=()=>h.find(node=>node.props['data-workspace-rail']!==undefined)
   try {
     await settle()
-    assert.notEqual(timerHost().style.display,'none','the notes surface retains the familiar timer card')
+    assert.equal(clock().props['aria-expanded'],false)
+    assert.equal(panel(),undefined)
     for(const module of ['tasks','finance']) {
       workspaceEvents('active-module',module);await settle()
-      assert.equal(timerHost().style.display,'none',`idle Pomodoro does not crowd ${module}`)
+      h.click(clock());await settle()
+      assert.equal(panel().props['data-teleport'],'compact')
+      assert.equal(clock().props['aria-expanded'],true)
+      h.click(clock());await settle()
+      assert.equal(panel(),undefined)
       assert.equal(h.find(node=>node.props['data-pomodoro-navigation']!==undefined),undefined)
       assert.ok(navigation())
       assert.equal(h.intervals.size,0,'opening another group cannot start a timer')
     }
     workspaceEvents('active-module','detailed');await settle()
-    assert.notEqual(timerHost().style.display,'none')
+    h.click(clock());await settle()
+    assert.ok(panel())
     const timer= h.dependencies['@/features/pomodoro/stores/pomodoro'].usePomodoroStore()
     h.click(h.find(node=>node.tag==='button'&&h.text(node)==='pomodoro.start'))
     await settle();h.advance(5_000);await settle()
     assert.equal(timer.timeLeft,1495);assert.equal(h.intervals.size,1)
+    h.click(clock());await settle()
     for(const module of ['tasks','finance']) {
       workspaceEvents('active-module',module);await settle()
-      assert.ok(h.find(node=>node.props['data-pomodoro-navigation']!==undefined),'active focus remains reachable as a compact dock')
+      assert.equal(panel(),undefined)
+      assert.equal(h.text(clock()),timer.formattedTime)
       assert.ok(navigation())
       assert.equal(h.intervals.size,1,'section navigation preserves the single running clock')
       h.advance(5_000);await settle()
@@ -368,7 +381,8 @@ test('grouped workspace hides the idle timer outside notes and preserves a runni
     assert.equal(timer.timeLeft,1485)
     workspaceEvents('active-module','plans');await settle()
     assert.equal(h.find(node=>node.props['data-pomodoro-navigation']!==undefined),undefined)
-    assert.notEqual(timerHost().style.display,'none')
+    h.click(clock());await settle()
+    assert.ok(panel())
     assert.ok(navigation())
     assert.equal(timer.timeLeft,1485);assert.equal(timer.isRunning,true)
     assert.equal(h.intervals.size,1)
@@ -376,7 +390,7 @@ test('grouped workspace hides the idle timer outside notes and preserves a runni
   assert.equal(h.intervals.size,0);assert.equal(h.documentListeners.size,0);assert.equal(h.listeners.size,0)
 })
 
-test('a paused break remains reachable outside notes and reset removes only the idle dock',async()=>{
+test('a paused break remains reachable outside notes and reset closes the automatically opened timer',async()=>{
   const h=harness()
   h.enabled.value=['plans','tasks','finance','pomodoro']
   let workspaceEvents
@@ -392,13 +406,13 @@ test('a paused break remains reachable outside notes and reset removes only the 
     workspaceEvents('active-module','finance');await settle()
     timer.pauseTimer();await settle()
     assert.equal(timer.timeLeft,295);assert.equal(timer.isRunning,false)
-    assert.ok(h.find(node=>node.props['data-pomodoro-navigation']!==undefined),'pausing a break cannot hide its resume control')
+    assert.ok(h.find(node=>node.props.id==='pomodoro-panel'),'pausing a break cannot hide its resume control')
     h.click(h.find(node=>node.tag==='button'&&h.text(node)==='pomodoro.start'))
     await settle();h.advance(5_000);await settle()
     assert.equal(timer.timeLeft,290);assert.equal(timer.isRunning,true)
     await timer.resetTimer();await settle()
     assert.equal(timer.timeLeft,300);assert.equal(timer.isRunning,false)
-    assert.equal(h.find(node=>node.props['data-pomodoro-navigation']!==undefined),undefined)
+    assert.equal(h.find(node=>node.props.id==='pomodoro-panel'),undefined)
     assert.equal(h.intervals.size,0)
   } finally { app.unmount() }
 })
@@ -449,10 +463,10 @@ test('workspace management, standalone Profile page and Settings navigation open
   try{
     app.mount(h.root);await settle()
     workspaceEvents('manage-workspaces');await settle();assert.equal(settingsProps.initialSection,'workspaces')
-    h.click(h.find(node=>node.props['aria-label']==='account.menuLabel'));await settle()
+    h.click(h.find(node=>node.props['aria-controls']==='profile-menu' && node.props['aria-label']?.startsWith('account.menuLabel')));await settle()
     h.click(h.find(node=>node.tag==='button'&&h.text(node).includes('account.viewProfile')));await settle()
     assert.equal(profileProps.userId,'owner');assert.equal(profileProps.canGoBack,true)
-    h.click(h.find(node=>node.props['aria-label']==='account.menuLabel'));await settle()
+    h.click(h.find(node=>node.props['aria-controls']==='profile-menu' && node.props['aria-label']?.startsWith('account.menuLabel')));await settle()
     h.click(h.find(node=>node.tag==='button'&&h.text(node).includes('app.settings')));await settle()
     assert.equal(settingsProps.initialSection,'general')
     h.click(h.find(node=>node.props['aria-label']==='workspaceNav.sections.notes'));await settle()
@@ -484,7 +498,7 @@ test('unified analytics preserves report filters and opens chart details with on
  }finally{app.unmount()}
 })
 
-test('analytics and settings use the shared sidebar-aware layout in both width modes',async()=>{
+test('full-page surfaces keep a stable width while only workspace modules use the width toggle',async()=>{
   const h=harness(),settings=h.dependencies['@/stores/settings'].useSettingsStore()
   const app=h.renderer.createApp(h.component('src/App.vue'));app.config.globalProperties.$t=key=>key
   const layout=()=>h.find(node=>node.props.class?.includes('app-content'))
@@ -495,11 +509,19 @@ test('analytics and settings use the shared sidebar-aware layout in both width m
     for(const view of ['app.analytics','app.settings']){
       h.click(h.find(node=>node.props['aria-label']===view));await settle()
       assert.equal(layout().props['data-page-layout'],'')
-      assert.equal(layout().props['data-workspace-wide'],'')
+      assert.equal(layout().props['data-workspace-wide'],undefined)
       settings.isFullScreen=false;await settle()
       assert.equal(layout().props['data-page-layout'],'','pinned sidebars also reserve room in narrow mode')
       assert.equal(layout().props['data-workspace-wide'],undefined)
       settings.isFullScreen=true;await settle()
+      assert.equal(layout().props['data-workspace-wide'],undefined,'workspace width preference must not resize standalone pages')
+    }
+    const appSource=fs.readFileSync('src/App.vue','utf8')
+    assert.match(appSource,/\.workspace-layout\[data-page-layout\]\s+\.page-width-transition/)
+    for(const viewPath of ['src/views/ProfileView.vue','src/views/CommunityGroupsView.vue','src/views/AnalyticsView.vue','src/views/WorkspaceCustomizer.vue']){
+      const src=fs.readFileSync(viewPath,'utf8')
+      assert.match(src,/page-width-transition[^>]*max-w-\[98%\]/)
+      assert.doesNotMatch(src,/isFullScreen/)
     }
   }finally{app.unmount()}
 })

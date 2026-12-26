@@ -77,27 +77,40 @@ async function request<T>(body: Record<string, unknown>): Promise<T> {
   return result.data as T
 }
 
+interface HydratedParticipantLookup {
+  byProfileId: Record<string, string>
+  byIdentity: Record<string, string>
+  byName: Record<string, string>
+  usernamesByProfileId: Record<string, string>
+}
+
 function viewOf(
   participant: Participant,
   localIdentity?: string,
   localAvatarUrl?: string,
   localUserId?: string,
   localUsername?: string,
+  hydrated?: HydratedParticipantLookup,
 ) {
   const host = participant.attributes.voiceHost === '1'
   const canSpeak = participant.permissions?.canPublish === true
   const micOpen = participant.isMicrophoneEnabled
   const name = participant.name || 'Katılımcı'
-  const customAvatar =
-    (localIdentity && participant.identity === localIdentity && localAvatarUrl) ||
-    participant.attributes.voiceAvatar ||
-    ''
   const profileId =
     participant.attributes.voiceProfileId ||
     (localIdentity && participant.identity === localIdentity ? (localUserId || '') : '')
+  const normName = name.trim().toLocaleLowerCase('tr')
+  const customAvatar =
+    (localIdentity && participant.identity === localIdentity && localAvatarUrl) ||
+    participant.attributes.voiceAvatar ||
+    (profileId ? hydrated?.byProfileId[profileId] || '' : '') ||
+    hydrated?.byIdentity[participant.identity] ||
+    (normName ? hydrated?.byName[normName] || '' : '') ||
+    ''
   const username =
     participant.attributes.voiceUsername ||
-    (localIdentity && participant.identity === localIdentity ? (localUsername || '') : '')
+    (localIdentity && participant.identity === localIdentity ? (localUsername || '') : '') ||
+    (profileId ? hydrated?.usernamesByProfileId[profileId] || '' : '')
   return {
     id: participant.identity,
     user_id: participant.identity,
@@ -134,13 +147,20 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
   const outputMuted = ref(false)
   const outputVolume = ref(100)
   const selectedParticipantId = ref<string | null>(null)
-  const listenerFilter = ref<'all' | 'raised'>('all')
   const showAllListeners = ref(false)
+  const hydratedAvatarsByProfileId = ref<Record<string, string>>({})
+  const hydratedAvatarsByIdentity = ref<Record<string, string>>({})
+  const hydratedAvatarsByName = ref<Record<string, string>>({})
+  const hydratedUsernamesByProfileId = ref<Record<string, string>>({})
+  const attemptedProfileLookups = new Set<string>()
   let session: Room | null = null
   let attempt = 0
   let disconnectIntent: 'leave' | 'end' | null = null
   let loadRoomsPromise: Promise<void> | null = null
   let lastRoomsLoadedAt = 0
+  let rosterFetchCode = ''
+  let rosterFetchKey = ''
+  let rosterInFlight = false
   const audioElements = new Map<RemoteAudioTrack, HTMLMediaElement>()
 
   const me = computed(() => participants.value.find((participant) => participant.id === localIdentity.value))
@@ -162,7 +182,7 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
   })
   const busy = computed(() => connection.value === 'connecting')
   const speakersAndHost = computed(() => participants.value.filter((participant) => participant.role !== 'listener'))
-  const listeners = computed(() => participants.value.filter((participant) => participant.role === 'listener' && (listenerFilter.value === 'all' || participant.handRaised)))
+  const listeners = computed(() => participants.value.filter((participant) => participant.role === 'listener'))
   const handRaiseRequests = computed(() => participants.value.filter((participant) => participant.handRaised))
   const activeModerators = computed(() => participants.value.filter((participant) => participant.role === 'moderator'))
   const activeSpeaker = computed(() => participants.value.find((participant) => participant.speaking))
@@ -175,6 +195,125 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
     return inviter ? { invitedByName: participants.value.find((participant) => participant.id === inviter)?.name || 'Oda yönetimi' } : null
   })
 
+  function harvestRoomSummaryAvatars(summary: RoomSummary): boolean {
+    let updated = false
+    const hostAv = typeof summary.hostAvatarUrl === 'string' ? summary.hostAvatarUrl.trim() : ''
+    if (summary.hostProfileId && hostAv && hydratedAvatarsByProfileId.value[summary.hostProfileId] !== hostAv) {
+      hydratedAvatarsByProfileId.value[summary.hostProfileId] = hostAv
+      updated = true
+    }
+    if (summary.hostProfileId && summary.hostUsername && !hydratedUsernamesByProfileId.value[summary.hostProfileId]) {
+      hydratedUsernamesByProfileId.value[summary.hostProfileId] = summary.hostUsername
+      updated = true
+    }
+    const nameCounts = new Map<string, number>()
+    const bump = (rawName?: string) => {
+      const key = (rawName || '').trim().toLocaleLowerCase('tr')
+      if (key) nameCounts.set(key, (nameCounts.get(key) || 0) + 1)
+    }
+    bump(summary.hostName)
+    for (const p of summary.previewParticipants || []) {
+      const pAv = typeof p.avatarUrl === 'string' ? p.avatarUrl.trim() : ''
+      if (p.profileId && pAv && hydratedAvatarsByProfileId.value[p.profileId] !== pAv) {
+        hydratedAvatarsByProfileId.value[p.profileId] = pAv
+        updated = true
+      }
+      bump(p.name)
+    }
+    const hostKey = (summary.hostName || '').trim().toLocaleLowerCase('tr')
+    if (hostKey && hostAv && nameCounts.get(hostKey) === 1 && hydratedAvatarsByName.value[hostKey] !== hostAv) {
+      hydratedAvatarsByName.value[hostKey] = hostAv
+      updated = true
+    }
+    for (const p of summary.previewParticipants || []) {
+      const pAv = typeof p.avatarUrl === 'string' ? p.avatarUrl.trim() : ''
+      const pKey = (p.name || '').trim().toLocaleLowerCase('tr')
+      if (pKey && pAv && nameCounts.get(pKey) === 1 && hydratedAvatarsByName.value[pKey] !== pAv) {
+        hydratedAvatarsByName.value[pKey] = pAv
+        updated = true
+      }
+    }
+    return updated
+  }
+
+  function hydrateRemoteAvatars(room: Room) {
+    const missing = participants.value.filter(
+      (participant) => participant.id !== localIdentity.value && !participant.avatarUrl,
+    )
+    if (!missing.length) return
+
+    if (typeof supabase.rpc === 'function') {
+      for (const participant of missing) {
+        const pid = participant.profileId
+        if (!pid || attemptedProfileLookups.has(pid)) continue
+        attemptedProfileLookups.add(pid)
+        void (async () => {
+          try {
+            const { data, error: rpcError } = await supabase.rpc('get_public_profile', { target_id: pid })
+            if (rpcError || !data || typeof data !== 'object') return
+            const record = data as Record<string, unknown>
+            const av = typeof record.avatar_url === 'string' ? record.avatar_url.trim() : ''
+            const uname = typeof record.username === 'string' ? record.username.trim() : ''
+            let changed = false
+            if (av && hydratedAvatarsByProfileId.value[pid] !== av) {
+              hydratedAvatarsByProfileId.value[pid] = av
+              changed = true
+            }
+            if (uname && !hydratedUsernamesByProfileId.value[pid]) {
+              hydratedUsernamesByProfileId.value[pid] = uname
+              changed = true
+            }
+            if (changed && session === room) sync(room)
+          } catch {
+            // Best-effort profile avatar lookup; roster fallback below handles private profiles.
+          }
+        })()
+      }
+    }
+
+    const code = roomDetails.value?.code || ''
+    const missingKey = missing.map((participant) => participant.id).sort().join(',')
+    if (
+      code &&
+      connection.value === 'connected' &&
+      !rosterInFlight &&
+      (rosterFetchCode !== code || rosterFetchKey !== missingKey)
+    ) {
+      rosterInFlight = true
+      rosterFetchCode = code
+      rosterFetchKey = missingKey
+      void (async () => {
+        try {
+          const res = await request<{
+            participants?: Array<{ identity: string; profileId?: string; username?: string; name?: string; avatarUrl?: string }>
+          }>({ action: 'roster', code })
+          if (session !== room || roomDetails.value?.code !== code || !Array.isArray(res?.participants)) return
+          let changed = false
+          for (const entry of res.participants) {
+            const av = typeof entry.avatarUrl === 'string' ? entry.avatarUrl.trim() : ''
+            if (entry.identity && av && hydratedAvatarsByIdentity.value[entry.identity] !== av) {
+              hydratedAvatarsByIdentity.value[entry.identity] = av
+              changed = true
+            }
+            if (entry.profileId && av && hydratedAvatarsByProfileId.value[entry.profileId] !== av) {
+              hydratedAvatarsByProfileId.value[entry.profileId] = av
+              changed = true
+            }
+            if (entry.profileId && typeof entry.username === 'string' && entry.username.trim() && !hydratedUsernamesByProfileId.value[entry.profileId]) {
+              hydratedUsernamesByProfileId.value[entry.profileId] = entry.username.trim()
+              changed = true
+            }
+          }
+          if (changed && session === room) sync(room)
+        } catch {
+          // Ignore when backend has not deployed roster action yet.
+        } finally {
+          rosterInFlight = false
+        }
+      })()
+    }
+  }
+
   async function loadRooms(force = false) {
     const userId = auth.user?.id
     if (!userId) return
@@ -183,7 +322,14 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
     loadRoomsPromise = (async () => {
       try {
         const { rooms } = await request<{ rooms: RoomSummary[] }>({ action: 'list' })
-        if (auth.user?.id === userId) ownedRooms.value = rooms
+        if (auth.user?.id === userId) {
+          ownedRooms.value = rooms
+          const activeCode = roomDetails.value?.code
+          if (activeCode && session) {
+            const matched = rooms.find((room) => room.code === activeCode)
+            if (matched && harvestRoomSummaryAvatars(matched)) sync(session)
+          }
+        }
       } catch {
         if (auth.user?.id === userId) ownedRooms.value = []
       } finally {
@@ -200,10 +346,17 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
     const myAvatarUrl = profileStore.profile?.avatar_url || (auth.user as { avatarUrl?: string } | null)?.avatarUrl || ''
     const myUserId = auth.user?.id || ''
     const myUsername = profileStore.profile?.username || ''
+    const hydrated: HydratedParticipantLookup = {
+      byProfileId: hydratedAvatarsByProfileId.value,
+      byIdentity: hydratedAvatarsByIdentity.value,
+      byName: hydratedAvatarsByName.value,
+      usernamesByProfileId: hydratedUsernamesByProfileId.value,
+    }
     participants.value = [room.localParticipant, ...room.remoteParticipants.values()]
       .filter((participant) => participant.identity && participant.sid)
-      .map((participant) => viewOf(participant, room.localParticipant.identity, myAvatarUrl, myUserId, myUsername))
+      .map((participant) => viewOf(participant, room.localParticipant.identity, myAvatarUrl, myUserId, myUsername, hydrated))
     needsAudioGesture.value = !room.canPlaybackAudio
+    hydrateRemoteAvatars(room)
   }
 
   function detachAudio(track: RemoteAudioTrack) {
@@ -233,8 +386,12 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
     micPending.value = false
     actionPending.value = false
     selectedParticipantId.value = null
-    listenerFilter.value = 'all'
     showAllListeners.value = false
+    hydratedAvatarsByIdentity.value = {}
+    hydratedAvatarsByName.value = {}
+    rosterFetchCode = ''
+    rosterFetchKey = ''
+    rosterInFlight = false
     connection.value = 'idle'
     return disconnected
   }
@@ -363,6 +520,12 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
           void loadRooms(true)
           return
         }
+        if (reason === sdk.DisconnectReason.PARTICIPANT_REMOVED) {
+          error.value = ''
+          ui.addToast('Oda yönetimi tarafından odadan çıkarıldınız.', 'info')
+          void loadRooms(true)
+          return
+        }
         error.value = 'Sesli oda bağlantısı kesildi. Oda koduyla yeniden katılabilirsin.'
         ui.addToast(error.value, 'error')
       })
@@ -457,6 +620,9 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
   watch(() => auth.user?.id, () => {
     clearSession()
     lastRoomsLoadedAt = 0
+    hydratedAvatarsByProfileId.value = {}
+    hydratedUsernamesByProfileId.value = {}
+    attemptedProfileLookups.clear()
     error.value = ''
     outputMuted.value = false
     outputVolume.value = 100
@@ -466,7 +632,7 @@ export const useVoiceRoomsStore = defineStore('voiceRooms', () => {
   return {
     activeRoom, connection, participants, me, host, isMinimized, error, busy, micPending, ownedRooms, loadRooms,
     activeSpeaker, speakersAndHost, listeners, handRaiseRequests, activeModerators, selectedParticipant, selectedParticipantId,
-    listenerFilter, showAllListeners, canManageRoomModerators, canManageRoomSpeakers, canUseMic, myPendingInvitation,
+    showAllListeners, canManageRoomModerators, canManageRoomSpeakers, canUseMic, myPendingInvitation,
     totalParticipantCount: computed(() => participants.value.length),
     totalListenerCount: computed(() => participants.value.length - speakersAndHost.value.length),
     currentUserId: localIdentity, myRole: computed(() => me.value?.role ?? 'listener'),

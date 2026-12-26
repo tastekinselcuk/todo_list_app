@@ -1,12 +1,23 @@
 <template>
   <transition name="teleportLift">
-    <div v-if="!isExpanded" key="compact" data-teleport="compact" class="pomodoro-card bg-card/50 backdrop-blur-xl text-card-foreground p-4 rounded-3xl shadow-[0_6px_24px_rgb(0,0,0,0.025)] border border-border/50 relative max-w-sm mx-auto w-full transition-all duration-300 group/pomodoro flex flex-col items-center">
-      <div class="pomodoro-card-header w-full flex items-center justify-center mb-4">
+    <div v-if="visible && !isExpanded" key="compact" ref="panel" id="pomodoro-panel" data-teleport="compact"
+      class="pomodoro-card text-card-foreground" role="region" aria-label="Pomodoro" :style="panelPosition"
+      @keydown.esc.stop.prevent="emit('close')">
+      <div class="timer-bar">
+        <button type="button" class="timer-handle" :title="t('pomodoro.moveHint')" :aria-label="t('pomodoro.movePanel')"
+          :aria-description="t('pomodoro.moveHint')" aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Home"
+          @pointerdown="beginDrag" @pointermove="dragPanel" @lostpointercapture="drag = undefined" @pointercancel="drag = undefined"
+          @keydown="moveWithKeys" @click="!$event.detail && centerPanel()">
+          <GripVertical :size="17" /><span>Pomodoro</span>
+        </button>
+        <button type="button" ref="panelOptions" class="timer-options-trigger" :aria-label="t('pomodoro.controls')" :title="t('pomodoro.controls')" aria-haspopup="menu" aria-controls="pomodoro-options" :aria-expanded="menuOpen" @click="toggleOptions" @keydown.down.prevent="toggleOptions"><Settings :size="17" :stroke-width="1.7" /></button>
+        <button type="button" class="timer-close" :aria-label="t('pomodoro.hidePanel')" :title="t('pomodoro.hidePanel')" @click="emit('close')"><X :size="17" /></button>
+      </div>
+      <div class="pomodoro-card-header w-full flex items-center justify-center">
         <div role="group" :aria-label="$t('pomodoro.modeSelect')" class="compact-mode-tabs flex min-w-0 gap-0.5 p-1 bg-muted/40 rounded-full items-center justify-center">
           <button v-for="mode in modes" :key="mode.key" type="button" @click="setMode(mode)" :aria-pressed="currentMode.key===mode.key" class="min-w-0 px-2.5 py-1 text-[11px] font-medium whitespace-nowrap rounded-full transition-all duration-300 tabular-nums">{{ mode.name }}</button>
         </div>
       </div>
-      <button type="button" class="timer-options-trigger timer-card-options" :aria-label="$t('pomodoro.controls')" :title="$t('pomodoro.controls')" aria-haspopup="menu" aria-controls="pomodoro-options" :aria-expanded="menuOpen" @click="toggleOptions" @keydown.down.prevent="toggleOptions"><MoreHorizontal :size="18" :stroke-width="1.7" /></button>
       <div class="pomodoro-card-body flex flex-col items-center justify-center py-2 w-full mb-4">
         <button v-if="currentTarget" type="button" class="mb-2 max-w-full truncate px-2 text-xs text-muted-foreground hover:text-foreground" :title="currentTarget.title" @click="emit('focus-task',currentTarget.workspace_id)">{{ currentTarget.title || t('pomoNotes.unavailableTask') }}</button>
         <div class="pomodoro-card-time text-foreground select-none" role="timer" aria-live="off" :aria-label="formattedTime"><span>{{ clockParts[0] }}</span><span class="pomodoro-card-colon">:</span><span>{{ clockParts[1] }}</span></div>
@@ -17,9 +28,9 @@
       </div>
       <p v-if="timer.error&&timer.error!=='REMOTE_ACTIVE'" class="mt-2 text-center text-xs text-muted-foreground" role="status">{{ t(timer.errorMessageKey) }}</p>
     </div>
-    <div v-else key="expanded" data-teleport="expanded" data-pomodoro-navigation :inert="!navbarVisible" :style="{top:attached?`${(headerOffset??workspaceHeaderHeight)-workspaceHeaderHeight}px`:'14px',height:`${workspaceHeaderHeight}px`}" class="pomodoro-dock fixed z-40" :class="[navbarVisible?'translate-y-0 opacity-100':'-translate-y-full opacity-0 pointer-events-none',{'is-workspace-attached':attached}]">
-      <div class="dock-layout">
-        <div class="dock-balance" aria-hidden="true"></div>
+    <div v-else-if="visible" key="expanded" id="pomodoro-panel" @keydown.esc.stop.prevent="emit('close')" data-teleport="expanded" data-pomodoro-navigation :inert="!navbarVisible" :style="{top:attached?`${(headerOffset??workspaceHeaderHeight)-workspaceHeaderHeight}px`:'14px',height:`${workspaceHeaderHeight}px`}" class="pomodoro-dock fixed z-40" :class="[navbarVisible?'translate-y-0 opacity-100':'-translate-y-full opacity-0 pointer-events-none',{'is-workspace-attached':attached}]">
+      <div class="dock-layout" :class="{ 'only-controls': !$slots.profile }">
+        <div v-if="$slots.profile" class="dock-balance" aria-hidden="true"></div>
         <div class="dock-session-controls" data-pomodoro-controls>
           <Timer class="dock-timer-icon" :size="17" :stroke-width="1.6" />
           <div class="dock-clock"><span class="dock-time" role="timer" aria-live="off" :aria-label="formattedTime">{{ formattedTime }}</span><button v-if="currentTarget" type="button" class="dock-target" :title="currentTarget.title" @click="emit('focus-task',currentTarget.workspace_id)">{{ currentTarget.title||t('pomoNotes.unavailableTask') }}</button></div>
@@ -27,17 +38,17 @@
           <div class="dock-action-group">
             <button type="button" class="dock-toggle" :class="{'is-running':isRunning}" :disabled="starting||timer.clearing" :aria-label="remote?$t('pomoNotes.continueHere'):isRunning?$t('pomodoro.pause'):$t('pomodoro.start')" @click="toggleTimer"><Pause v-if="isRunning&&!remote" :size="14" /><Play v-else :size="14" /><span>{{ remote?$t('pomoNotes.continueHere'):isRunning?$t('pomodoro.pause'):$t('pomodoro.start') }}</span></button>
             <button type="button" class="dock-reset" :disabled="!canReset" :title="$t('pomodoro.reset')" :aria-label="$t('pomodoro.reset')" @click="resetTimer"><RotateCcw :size="15" :stroke-width="1.6" /></button>
-            <button type="button" class="timer-options-trigger" :aria-label="$t('pomodoro.controls')" :title="$t('pomodoro.controls')" aria-haspopup="menu" aria-controls="pomodoro-options" :aria-expanded="menuOpen" @click="toggleOptions" @keydown.down.prevent="toggleOptions"><MoreHorizontal :size="18" :stroke-width="1.7" /></button>
+            <button type="button" ref="dockOptions" class="timer-options-trigger" :aria-label="$t('pomodoro.controls')" :title="$t('pomodoro.controls')" aria-haspopup="menu" aria-controls="pomodoro-options" :aria-expanded="menuOpen" @click="toggleOptions" @keydown.down.prevent="toggleOptions"><MoreHorizontal :size="18" :stroke-width="1.7" /></button>
           </div>
       <div class="dock-progress absolute bottom-0 left-3 right-3 h-px bg-transparent overflow-hidden"><div class="h-full transition-all duration-1000 ease-linear" :class="isRunning?'bg-primary':'bg-muted-foreground/30'" :style="{width:`${progressPercentage}%`}"></div></div>
         </div>
-        <div class="dock-profile"><slot name="profile" /></div>
+        <div v-if="$slots.profile" class="dock-profile"><slot name="profile" /></div>
       </div>
     </div>
   </transition>
 
   <div ref="optionsMenu" id="pomodoro-options" popover="auto" role="menu" :aria-label="$t('pomodoro.controls')" class="timer-options-menu" tabindex="-1" :style="menuPosition" @toggle="handleMenuToggle" @keydown="menuKeydown">
-    <div v-if="isExpanded" class="timer-menu-modes" role="group" :aria-label="$t('pomodoro.modeSelect')"><button v-for="mode in modes" :key="mode.key" type="button" role="menuitemradio" :aria-checked="currentMode.key===mode.key" @click="setMode(mode);closeOptions()"><Timer :size="15" /><span>{{ mode.name }}</span><Check v-if="currentMode.key===mode.key" :size="13" /></button><div class="timer-menu-divider" role="separator"></div></div>
+    <div v-if="isExpanded" v-show="compactDock" class="timer-menu-modes" role="group" :aria-label="$t('pomodoro.modeSelect')"><button v-for="mode in modes" :key="mode.key" type="button" role="menuitemradio" :aria-checked="currentMode.key===mode.key" @click="setMode(mode);closeOptions()"><Timer :size="15" /><span>{{ mode.name }}</span><Check v-if="currentMode.key===mode.key" :size="13" /></button><div class="timer-menu-divider" role="separator"></div></div>
     <button type="button" role="menuitem" :aria-label="$t(isExpanded?'pomodoro.collapse':'pomodoro.expandToNavbar')" @click="setExpanded(!isExpanded)"><ArrowDown v-if="isExpanded" :size="15" /><ArrowUp v-else :size="15" /><span>{{ $t(isExpanded?'pomodoro.collapse':'pomodoro.expandToNavbar') }}</span></button>
     <button type="button" role="menuitem" @click="openFocus"><PomodoroViewIcon class="h-3.5 w-3.5" /><span>{{ $t('pomodoro.fullscreen') }}</span></button>
     <button type="button" role="menuitem" @click="openFocusRooms"><Users :size="15" /><span>{{ $t('focusRooms.menuEntry') }}</span></button>
@@ -74,7 +85,7 @@
 import { isDialogBackdropDoubleClick } from '@/lib/utils'
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { ArrowDown, ArrowUp, Check, MoreHorizontal, Music2, Pause, Play, Timer, Users, RotateCcw, Link2, SlidersHorizontal } from 'lucide-vue-next'
+import { ArrowDown, ArrowUp, GripVertical, Settings, X, Check, MoreHorizontal, Music2, Pause, Play, Timer, Users, RotateCcw, Link2, SlidersHorizontal } from 'lucide-vue-next'
 import PomodoroFocus from './PomodoroFocus.vue'
 import PlanFocusSettings from './PlanFocusSettings.vue'
 import PomodoroSettingsPanel from './PomodoroSettingsPanel.vue'
@@ -84,10 +95,10 @@ import { workspaceHeaderHeight } from '@/lib/navigationScroll'
 import { useUIStore } from '@/stores/ui'
 import { useFocusRoomsStore } from '@/stores/focusRooms'
 import { usePomodoroStore, type TimerDurations, type ModeKey } from '@/features/pomodoro/stores/pomodoro'
-interface Props { navbarVisible?: boolean; docked?: boolean; attached?: boolean; headerOffset?: number }
-interface Emits { expand: []; collapse: []; 'focus-task': [workspace: string] }
+interface Props { visible?: boolean; navbarVisible?: boolean; docked?: boolean; attached?: boolean; headerOffset?: number }
+interface Emits { close: []; expand: []; collapse: []; 'focus-task': [workspace: string] }
 interface TimerMode { key: ModeKey; name: string; label: string; duration: number }
-const props = withDefaults(defineProps<Props>(), { navbarVisible: true, docked: false })
+const props = withDefaults(defineProps<Props>(), { visible: true, navbarVisible: true, docked: false })
 const emit = defineEmits<Emits>()
 const { t } = useI18n()
 const timer = usePomodoroStore()
@@ -101,6 +112,65 @@ const modes = computed<TimerMode[]>(() => [
 const currentMode = computed(() => ({ ...modes.value.find(mode=>mode.key===timer.modeKey)!, duration:timer.sessionSeconds }))
 const nextModeLabel=computed(()=>t('pomodoro.nextSession',{mode:t(`pomodoro.${timer.nextMode}`)}))
 const isExpanded = ref(props.docked)
+const panel = ref<HTMLElement>()
+const panelPosition = ref<{ '--panel-x': string; top: string }>()
+let drag: { id: number; x: number; y: number } | undefined
+let resizeObserver: ResizeObserver | undefined
+function placePanel(x: number, y: number) {
+  const card = panel.value
+  if (!card) return
+  const left = Math.max(8, Math.min(x, document.documentElement.clientWidth - card.offsetWidth - 8))
+  const bottom = window.innerHeight - card.offsetHeight - 8
+  const top = Math.max(8, Math.min(bottom, Math.max(64, y)))
+  panelPosition.value = { '--panel-x': left + 'px', top: top + 'px' }
+}
+function fitPanel() {
+  if (panel.value && panelPosition.value) placePanel(panel.value.offsetLeft, panel.value.offsetTop)
+}
+function centerPanel() {
+  if (panel.value) placePanel((document.documentElement.clientWidth - panel.value.offsetWidth) / 2, (window.innerHeight - panel.value.offsetHeight) / 2)
+}
+function beginDrag(event: PointerEvent) {
+  if (!panel.value || event.button !== 0 || !event.isPrimary) return
+  closeOptions()
+  const grip = event.currentTarget as HTMLElement
+  grip.setPointerCapture(event.pointerId)
+  drag = { id: event.pointerId, x: event.clientX - panel.value.offsetLeft, y: event.clientY - panel.value.offsetTop }
+}
+function dragPanel(event: PointerEvent) {
+  if (drag?.id === event.pointerId) placePanel(event.clientX - drag.x, event.clientY - drag.y)
+}
+function moveWithKeys(event: KeyboardEvent) {
+  if (!panel.value) return
+  if (event.key === 'Home') { event.preventDefault(); centerPanel(); return }
+  const step = event.shiftKey ? 48 : 12
+  const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0
+  const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0
+  if (dx || dy) {
+    event.preventDefault()
+    placePanel(panel.value.offsetLeft + dx, panel.value.offsetTop + dy)
+  }
+}
+watch(panel, card => {
+  drag = undefined
+  resizeObserver?.disconnect()
+  if (card) {
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(fitPanel)
+      resizeObserver.observe(card)
+    }
+    fitPanel()
+  }
+}, { flush: 'post' })
+watch(() => props.visible, visible => { if (!visible) closeOptions() })
+const panelOptions = ref<HTMLButtonElement>()
+const dockOptions = ref<HTMLButtonElement>()
+function focusControls() {
+  const target = isExpanded.value ? dockOptions.value : panelOptions.value
+  target?.focus({preventScroll:true})
+}
+defineExpose({ focusControls })
+const compactDock = ref(false)
 const optionsMenu=ref<HTMLElement>(),menuOpen=ref(false),menuPosition=ref({left:'0px',top:'0px'})
 let optionsTrigger:HTMLButtonElement|undefined,trackingOptions=false
 function stopOptionsTracking(){if(!trackingOptions)return;trackingOptions=false;window.removeEventListener('resize',closeOptions);window.removeEventListener('scroll',handleOptionsScroll,true)}
@@ -108,13 +178,16 @@ function closeOptions(){optionsMenu.value?.hidePopover?.();menuOpen.value=false;
 function positionOptions(){
   if(!optionsTrigger||!optionsMenu.value)return
   const rect=optionsTrigger.getBoundingClientRect(),width=240,height=optionsMenu.value.offsetHeight||300
-  menuPosition.value={left:Math.max(8,Math.min(window.innerWidth-width-8,rect.right-width))+'px',top:Math.max(8,Math.min(window.innerHeight-height-8,rect.bottom+8))+'px'}
+  const side = panel.value?.getBoundingClientRect().right
+  const x = side && side + width + 16 <= window.innerWidth ? side + 8 : rect.right-width
+  menuPosition.value={left:Math.max(8,Math.min(window.innerWidth-width-8,x))+'px',top:Math.max(8,Math.min(window.innerHeight-height-8,rect.bottom+8))+'px'}
   Object.assign(optionsMenu.value.style,menuPosition.value)
 }
 function visibleMenuItems(){return Array.from(optionsMenu.value?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)')||[]).filter(item=>item.getClientRects().length)}
 async function toggleOptions(event:MouseEvent|KeyboardEvent){
   if(menuOpen.value){closeOptions();return}
   optionsTrigger=event.currentTarget as HTMLButtonElement
+  compactDock.value = isExpanded.value && !optionsTrigger.closest('.dock-session-controls')?.querySelector('.dock-modes')?.getClientRects().length
   positionOptions();optionsMenu.value?.showPopover?.();positionOptions();menuOpen.value=true;trackingOptions=true;window.addEventListener('resize',closeOptions);window.addEventListener('scroll',handleOptionsScroll,true)
   await nextTick();positionOptions();(visibleMenuItems()[0]||optionsMenu.value)?.focus({preventScroll:true})
 }
@@ -146,7 +219,7 @@ function openTargetSettingsFromDialog(){closeSettingsDialog();openTargetSettings
 function openTargetSettings(){closeOptions();timer.openPlanSettings()}
 watch(()=>props.navbarVisible,visible=>{if(!visible)closeOptions()})
 watch(()=>props.docked,value=>{closeOptions();isExpanded.value=value})
-function setExpanded(value:boolean) { closeOptions();isExpanded.value=value;if(value)emit('expand');else emit('collapse') }
+function setExpanded(value:boolean) { closeOptions();isExpanded.value=value;if(value)emit('expand');else emit('collapse');void nextTick(focusControls) }
 const configureFocusDurations=(value:TimerDurations)=>{if(!starting.value&&!timer.clearing)timer.configure(value)}
 const setMode=async(mode:TimerMode)=>{await timer.setMode(mode.key);notifyFailure()}
 const notifyFailure=()=>{if(timer.error&&timer.error!=='REMOTE_ACTIVE')ui.addToast(t(timer.errorMessageKey),'error')}
@@ -159,20 +232,40 @@ watch(()=>timer.completionSequence,()=>{
     try{new Notification(t('pomodoro.timerComplete'),{body:t('pomodoro.sessionCompleted',{mode:t(`pomodoro.${timer.lastCompletedMode}`)})})}catch{}
   }
 })
-onMounted(()=>timer.init())
-onUnmounted(()=>{closeOptions();timer.shutdown()})
+onMounted(()=>{timer.init();window.addEventListener('resize',fitPanel)})
+onUnmounted(()=>{window.removeEventListener('resize',fitPanel);resizeObserver?.disconnect();closeOptions();timer.shutdown()})
 </script>
 
 <style scoped>
-.pomodoro-card-header{padding-inline:24px}
+.pomodoro-card {
+  position:fixed;
+  z-index:55;
+  width:min(376px,calc(100% - 16px));
+  max-height:calc(100dvh - 16px);
+  overflow:auto;
+  overscroll-behavior:contain;
+  --panel-start:var(--workspace-sidebar-inset, 8px);
+  --panel-end:max(var(--panel-start),calc(100% - var(--workspace-right-inset, 8px) - 376px));
+  left:clamp(var(--panel-start),var(--panel-x, 51%),var(--panel-end));
+  top:clamp(8px,30vh,max(8px,100dvh - 320px));
+  padding:0 15px 15px;
+  background:hsl(var(--card));
+  border:1px solid hsl(var(--border)/.85);
+  border-radius:20px;
+  box-shadow:0 10px 30px hsl(var(--foreground)/.12),0 2px 6px hsl(var(--foreground)/.05);
+}
+.timer-bar { display:flex;align-items:center;gap:3px;margin:0 -15px 16px;padding:5px 9px;border-bottom:1px solid hsl(var(--border)/.6);background:hsl(var(--muted)/.25) }
+.timer-handle { flex:1;display:flex;align-items:center;gap:10px;min-height:34px;padding-inline:6px;cursor:grab;touch-action:none;user-select:none;font-size:13px;font-weight:600 }
+.timer-handle svg { color:hsl(var(--muted-foreground)) }
+.timer-handle:active { cursor:grabbing }
+.pomodoro-card button:focus-visible,.dock-session-controls button:focus-visible { outline:2px solid hsl(var(--primary));outline-offset:-2px }
+@media(max-width:639px){.pomodoro-card{left:var(--panel-x, max(8px,calc(50% - 188px)));top:max(8px,calc(100dvh - 360px))}}
+@media(max-height:420px){.timer-bar{margin-bottom:8px}.pomodoro-card-body{margin-bottom:6px}.pomodoro-card{padding-bottom:10px}}
 .compact-mode-tabs{max-width:100%}
 .pomodoro-card-time{display:inline-flex;align-items:baseline;max-width:100%;border-radius:12px;font-family:'Segoe UI Variable Display','SF Pro Display','Helvetica Neue',sans-serif;font-size:64px;font-weight:300;line-height:1.05;letter-spacing:-.055em;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pomodoro-card-colon{color:inherit;letter-spacing:0;transform:translateY(-.08em)}
-.timer-options-trigger{display:inline-flex;flex-shrink:0;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9px;color:hsl(var(--muted-foreground));opacity:0;pointer-events:none;transform:translateY(-2px);transition:opacity 180ms,transform 180ms,background 160ms,color 160ms}
-.timer-card-options{position:absolute;top:14px;right:10px}
-.pomodoro-card:hover .timer-options-trigger,.pomodoro-card:focus-within .timer-options-trigger,.dock-session-controls .timer-options-trigger,.timer-options-trigger[aria-expanded=true],.timer-options-trigger:focus-visible{opacity:1;pointer-events:auto;transform:none}
-.timer-options-trigger:hover{background:hsl(var(--muted)/.65);color:hsl(var(--foreground))}
-@media(hover:none){.timer-options-trigger{opacity:1;pointer-events:auto;transform:none}}
+.timer-options-trigger,.timer-close{display:inline-flex;flex-shrink:0;align-items:center;justify-content:center;width:32px;height:32px;border-radius:10px;color:hsl(var(--muted-foreground));transition:background 160ms,color 160ms}
+.timer-options-trigger:hover,.timer-options-trigger[aria-expanded=true],.timer-close:hover{background:hsl(var(--muted)/.8);color:hsl(var(--foreground))}
 @media(max-width:400px){.compact-mode-tabs button{padding-inline:5px;font-size:10px}}
 .pomodoro-dock{left:76px;right:12px;pointer-events:none;transition:transform 240ms cubic-bezier(.22,1,.36,1),opacity 180ms ease}
 .dock-layout{display:grid;grid-template-columns:minmax(48px,1fr) auto minmax(48px,1fr);height:100%;align-items:center;gap:10px;padding:0 12px}
@@ -191,6 +284,9 @@ onUnmounted(()=>{closeOptions();timer.shutdown()})
 .dock-toggle{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:30px;padding:6px 13px;border-radius:999px;background:hsl(var(--primary));color:hsl(var(--primary-foreground));font-size:11px;font-weight:500;white-space:nowrap}
 .dock-toggle.is-running{background:hsl(var(--primary)/.09);color:hsl(var(--foreground))}
 .dock-reset{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9px;color:hsl(var(--muted-foreground))}.dock-reset:hover:not(:disabled){background:hsl(var(--muted)/.5);color:hsl(var(--foreground))}
+.dock-layout.only-controls{display:flex;justify-content:center;padding:3px 0;container-type:inline-size}
+@container(max-width:570px){.dock-modes,.dock-timer-icon{display:none}.dock-session-controls{gap:8px;padding-inline:8px}}
+@container(max-width:330px){.dock-toggle>span{display:none}.dock-toggle{padding:6px}.dock-clock{min-width:52px;max-width:90px}.dock-action-group{gap:0;padding-left:3px}}
 .dock-profile{pointer-events:auto;display:flex;justify-content:flex-end;align-items:center;min-width:0}
 .pomodoro-dock.is-workspace-attached{transform:none;transition:opacity 180ms ease}.dock-progress{opacity:.65}
 @media(min-width:640px){.pomodoro-dock{right:24px;left:76px}}
@@ -203,7 +299,6 @@ onUnmounted(()=>{closeOptions();timer.shutdown()})
 .timer-options-menu button>svg{flex-shrink:0}.timer-options-menu button>span{flex:1}
 .timer-options-menu button:hover:not(:disabled),.timer-options-menu button:focus-visible{background:hsl(var(--primary)/.06);color:hsl(var(--foreground));outline:none}
 .timer-menu-divider{height:1px;margin:4px 7px;background:hsl(var(--border)/.45)}
-@media(min-width:800px){.timer-menu-modes{display:none}}
 @starting-style{.timer-options-menu:popover-open{opacity:0;transform:translateY(-4px)}}
 .teleportLift-enter-active, .teleportLift-leave-active { transition: opacity 180ms ease, transform 220ms cubic-bezier(.22,1,.36,1); }
 .teleportLift-enter-from[data-teleport='compact'], .teleportLift-leave-to[data-teleport='compact'] { opacity: 0; transform: translateY(-8px) scale(.98); }

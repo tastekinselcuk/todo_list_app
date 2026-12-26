@@ -33,7 +33,11 @@ export function defineWorkspaceStore<T extends Record<string, unknown>>(id: stri
 const owners = moduleTableOwners
 export function useModuleAccess(module: string) {
   const workspaces = useWorkspacesStore()
-  return { canWrite: computed(() => workspaces.binding?.(module)?.role !== 'viewer') }
+  return { canWrite: computed(() => {
+    const role=workspaces.binding?.(module)?.role
+    if(module==='detailed' && workspaces.sharingAvailable)return role==='owner' || role==='editor'
+    return role!=='viewer'
+  }) }
 }
 
 // Capture the workspace once per store/component, including writes after an awaited dialog.
@@ -84,7 +88,11 @@ export function useWorkspaceClient() {
   function personalRead(table:string,builder:any){return trackReads(table,builder)}
   return {
     trash(module:TrashModule,id:string,version:number){assertWritable(module);return moveToTrash(workspaceId,module,id,version,userId)},
-    canWrite(module: string) { return workspaces.binding(module, workspaceId)?.role !== 'viewer' },
+    canWrite(module: string) {
+      const role=workspaces.binding(module, workspaceId)?.role
+      if(module==='detailed' && workspaces.sharingAvailable)return workspaces.sessionKey===sessionKey && (role==='owner'||role==='editor')
+      return role!=='viewer'
+    },
     collection(module: string) { return workspaces.binding(module, workspaceId)?.collection_id },
     async loadWorkoutLibrary() {
       assertCurrent()
@@ -118,6 +126,16 @@ export function useWorkspaceClient() {
       const result=await supabase.rpc('vault_note_save',{sid:sessionId,nid:id,payload,expected_version:version,expected_session_version:sessionVersion})
       assertCurrent();if(result.error)throw result.error
       versions.set(`secure_notes:${id}`,result.data.version);return result.data
+    },
+    async noteHistory(id:string) {
+      assertWritable('detailed')
+      const cid=capturedBindings.get('todos')?.collection_id
+      if(!cid) throw Error('ACCESS_DENIED')
+      const result=await supabase.from('todo_revisions').select('version,title,description,category_id,note_tags,saved_at')
+        .eq('collection_id',cid).eq('note_id',id).order('version',{ascending:false}).limit(30)
+      assertCurrent()
+      if(result.error) throw result.error
+      return result.data
     },
     async vaultHistoryPayloads(ids:string[]) {
       assertCurrent()
@@ -214,6 +232,10 @@ export function useWorkspaceClient() {
       const owner = owners[table]
       if (!owner) throw new Error(`Unscoped workspace table: ${table}`)
       const binding = capturedBindings.get(table)
+      if (table==='todos' || table==='categories') {
+        if (workspaces.loaded===false || workspaces.scopeReady===false ||
+          (workspaces.sharingAvailable && (!binding || !['owner','editor','viewer'].includes(binding.role)))) throw Error('ACCESS_DENIED')
+      }
       if (binding && workspaces.sharingAvailable) {
         const personalReminders = (value: Record<string, unknown>) => {
           if (table !== 'periodic_tasks' || !('notify_browser' in value)) return value

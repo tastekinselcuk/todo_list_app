@@ -6,7 +6,7 @@ export function sanitizeNoteHtml(html: string) {
     for(const attribute of [...element.attributes]){
       const name=attribute.name
       if(name==='class' && !(element.tagName==='CODE' && /^language-[\w#+-]+$/.test(attribute.value)))element.removeAttribute(name)
-      if(name.startsWith('data-') && !['data-type','data-checked','data-note-image','data-color','data-width'].includes(name))element.removeAttribute(name)
+      if(name.startsWith('data-') && !['data-type','data-checked','data-note-image','data-color','data-width','data-align','data-caption'].includes(name))element.removeAttribute(name)
     }
     const style=(element as HTMLElement).style
     if(style){

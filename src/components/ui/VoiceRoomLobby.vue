@@ -1,14 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { AudioLines, Mic, Radio, Search, Users, X } from 'lucide-vue-next'
+import { Search, X } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { useVoiceRoomsStore } from '@/stores/voiceRooms'
 import { useAuthStore } from '@/stores/auth'
 import { useProfileStore } from '@/stores/profile'
-import type { GroupCategory } from '@/stores/teams'
-import { accountInitials, accountName, openProfilePhotoPreview } from '@/lib/accountProfile'
-import { openPublicProfile } from '@/lib/publicProfile'
-import { getCategoryConfig } from '@/lib/voiceRoomPresentation'
+import { accountInitials, accountName } from '@/lib/accountProfile'
 
 const { t } = useI18n()
 const voiceRooms = useVoiceRoomsStore()
@@ -17,10 +14,8 @@ const profileStore = useProfileStore()
 const roomDialog = ref<HTMLDialogElement | null>(null)
 const titleInput = ref<HTMLInputElement | null>(null)
 const searchInput = defineModel<string>('search', { default: '' })
-const selectedCategory = ref<'all' | GroupCategory>('all')
 const createRoomDialogOpen = ref(false)
-const groupCategories: GroupCategory[] = ['general', 'exam', 'coding', 'language', 'academic', 'business', 'design']
-const newRoomForm = reactive({ title: '', category: 'general' as GroupCategory, description: '' })
+const newRoomForm = reactive({ title: '', description: '' })
 
 let refreshTimer: ReturnType<typeof setInterval> | undefined
 
@@ -125,30 +120,13 @@ const allLiveRooms = computed(() => {
   return rooms
 })
 
-const categoryCounts = computed(() => {
-  const counts: Record<string, number> = { all: allLiveRooms.value.length }
-  for (const room of allLiveRooms.value) {
-    counts[room.category] = (counts[room.category] || 0) + 1
-  }
-  return counts
-})
-
-const totalParticipantsAcrossRooms = computed(() => {
-  return allLiveRooms.value.reduce((sum, room) => sum + (room.participantCount || 0), 0)
-})
-
 const voiceRoomsList = computed(() => {
-  const current = voiceRooms.activeRoom
   const term = searchInput.value.trim().toLocaleLowerCase()
   return allLiveRooms.value
     .filter((room) => {
-      if (selectedCategory.value !== 'all' && room.category !== selectedCategory.value) return false
-      const category = getCategoryConfig(room.category)
-      return !term || [room.title, room.description, room.hostName, category.label, room.code].some((value) => (value || '').toLocaleLowerCase().includes(term))
+      return !term || [room.title, room.description, room.hostName, room.code].some((value) => (value || '').toLocaleLowerCase().includes(term))
     })
     .map((room) => {
-      const category = getCategoryConfig(room.category)
-      const mediaConfirmed = room.code !== current?.code || voiceRooms.connection === 'connected'
       const hostAvatarUrl = resolveRealAvatarUrl(room.hostAvatarUrl, room.hostName, room.hostProfileId)
       const fallbackPreview = [
         {
@@ -165,7 +143,7 @@ const voiceRoomsList = computed(() => {
         })),
       ]
       const rawPreview = room.previewParticipants?.length ? room.previewParticipants : fallbackPreview
-      const visiblePreviewAvatars = rawPreview.slice(0, 3).map((person) => ({
+      const visiblePreviewAvatars = rawPreview.slice(0, 5).map((person) => ({
         name: person.name || 'Katılımcı',
         avatarUrl: resolveRealAvatarUrl(person.avatarUrl, person.name || '', person.profileId),
         role: person.role || 'listener',
@@ -173,34 +151,26 @@ const voiceRoomsList = computed(() => {
       }))
       const participantCount = Math.max(1, room.participantCount)
       const speakerCount = Math.max(1, room.speakerCount)
-      const overflowCount = Math.max(0, participantCount - visiblePreviewAvatars.length)
       return {
         ...room,
         id: room.code,
-        description: room.description || 'Canlı sesli sohbet ve birlikte odaklanma odası.',
-        isLive: participantCount > 0 && mediaConfirmed,
-        categoryLabel: category.label,
-        categoryBadgeClass: category.badgeClass,
-        avatarClass: category.avatarClass,
-        iconComponent: category.icon,
+        description: room.description || '',
         hostAvatarUrl,
         defaultMode: room.mode,
         participantCount,
         speakerCount,
         listenerCount: Math.max(0, participantCount - speakerCount),
         visiblePreviewAvatars,
-        overflowCount,
       }
     })
 })
 
 function resetFilters() {
   searchInput.value = ''
-  selectedCategory.value = 'all'
 }
 
 function openCreateModal() {
-  Object.assign(newRoomForm, { title: '', category: 'general', description: '' })
+  Object.assign(newRoomForm, { title: '', description: '' })
   voiceRooms.error = ''
   createRoomDialogOpen.value = true
 }
@@ -225,27 +195,8 @@ async function joinVoiceRoom(code: string) {
   <!-- Header -->
   <header class="flex flex-wrap items-center justify-between gap-3 border-b border-border/45 pb-4">
     <div class="flex items-center gap-3">
-      <div class="flex h-10 w-10 items-center justify-center rounded-xl border border-primary/15 bg-primary/10 text-primary">
-        <Radio class="h-5 w-5" />
-      </div>
       <div>
-        <div class="flex flex-wrap items-center gap-2">
-          <h1 class="text-lg font-bold tracking-tight text-foreground sm:text-xl">{{ t('community.title') }}</h1>
-          <span
-            v-if="allLiveRooms.length > 0"
-            class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
-          >
-            <span class="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none" />
-            <span class="tabular-nums">{{ allLiveRooms.length }} Canlı Oda</span>
-          </span>
-          <span
-            v-if="totalParticipantsAcrossRooms > 0"
-            class="hidden sm:inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums"
-          >
-            <Users class="h-3 w-3" />
-            {{ totalParticipantsAcrossRooms }} çevrimiçi
-          </span>
-        </div>
+        <h1 class="text-lg font-bold tracking-tight text-foreground sm:text-xl">{{ t('community.title') }}</h1>
       </div>
     </div>
 
@@ -272,111 +223,40 @@ async function joinVoiceRoom(code: string) {
       <button
         type="button"
         data-create-community-group
-        class="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-xs sm:text-sm font-semibold text-primary-foreground shadow-2xs transition-all hover:opacity-90 active:scale-98"
+        class="inline-flex h-10 items-center justify-center rounded-xl bg-primary px-4 text-xs sm:text-sm font-semibold text-primary-foreground shadow-2xs transition-all hover:opacity-90 active:scale-98"
         @click="openCreateModal"
       >
-        <Radio class="h-4 w-4" />
         <span>{{ t('community.startRoom') || 'Oda Başlat' }}</span>
       </button>
     </div>
   </header>
 
-  <!-- Category Filter Strip -->
-  <nav aria-label="Oda kategorileri" class="flex items-center gap-1.5 overflow-x-auto pb-1">
-    <button
-      type="button"
-      class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors"
-      :class="selectedCategory === 'all'
-        ? 'border-primary/40 bg-primary text-primary-foreground shadow-2xs'
-        : 'border-border/60 bg-card/70 text-muted-foreground hover:border-border hover:bg-muted/50 hover:text-foreground'"
-      @click="selectedCategory = 'all'"
-    >
-      <span>Tümü</span>
-      <span
-        v-if="categoryCounts.all > 0"
-        class="rounded-full px-1.5 py-0.2 text-[10px] tabular-nums"
-        :class="selectedCategory === 'all' ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'"
-      >
-        {{ categoryCounts.all }}
-      </span>
-    </button>
-
-    <button
-      v-for="cat in groupCategories"
-      :key="cat"
-      type="button"
-      class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors"
-      :class="selectedCategory === cat
-        ? 'border-primary/40 bg-primary text-primary-foreground shadow-2xs'
-        : 'border-border/60 bg-card/70 text-muted-foreground hover:border-border hover:bg-muted/50 hover:text-foreground'"
-      @click="selectedCategory = cat"
-    >
-      <span>{{ t(`community.categories.${cat}`) }}</span>
-      <span
-        v-if="categoryCounts[cat] > 0"
-        class="rounded-full px-1.5 py-0.2 text-[10px] tabular-nums"
-        :class="selectedCategory === cat ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'"
-      >
-        {{ categoryCounts[cat] }}
-      </span>
-    </button>
-  </nav>
-
   <!-- Responsive Rooms Grid -->
   <section class="space-y-4">
-    <div v-if="voiceRoomsList.length" class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+    <div v-if="voiceRoomsList.length" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
       <article
         v-for="room in voiceRoomsList"
         :key="room.id"
         :data-discover-group-id="room.id"
-        class="group relative flex cursor-pointer flex-col rounded-2xl border bg-card p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-md"
+        class="group relative flex min-h-[148px] cursor-pointer flex-col rounded-[18px] border bg-card p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-sm"
         :class="voiceRooms.activeRoom?.code === room.id ? 'border-primary/50 ring-1 ring-primary/20' : 'border-border/65'"
         @click="joinVoiceRoom(room.id)"
       >
-        <!-- 1. Top Status & Category Badges -->
-        <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-1.5 min-w-0">
-            <span
-              class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
-              :class="room.isLive
-                ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                : 'border-border/60 bg-muted/60 text-muted-foreground'"
-            >
-              <span
-                class="h-1.5 w-1.5 rounded-full"
-                :class="room.isLive ? 'bg-emerald-500 animate-pulse motion-reduce:animate-none' : 'bg-muted-foreground/60'"
-              />
-              <AudioLines v-if="room.isLive" class="h-3 w-3" />
-              <span>{{ room.isLive ? 'Canlı' : 'Hazırlanıyor' }}</span>
-            </span>
-          </div>
-
-          <span
-            class="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-semibold"
-            :class="room.categoryBadgeClass"
-          >
-            <component :is="room.iconComponent" class="h-3 w-3" />
-            <span>{{ room.categoryLabel }}</span>
-          </span>
-        </div>
-
-        <!-- 2. Title & Description -->
-        <div class="mt-3.5 min-w-0">
+        <div class="min-w-0">
           <h3 class="truncate text-[15px] font-semibold tracking-tight text-foreground transition-colors group-hover:text-primary">
             {{ room.title }}
           </h3>
-          <p class="mt-1.5 line-clamp-2 min-h-[2.25rem] text-xs leading-relaxed text-muted-foreground">
+          <p v-if="room.description" class="mt-1 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
             {{ room.description }}
           </p>
         </div>
 
-        <!-- 3. Participant Avatar Stack & Speaker/People Metrics Strip -->
-        <div class="mt-4 flex flex-wrap items-center gap-2.5 text-xs text-muted-foreground">
-          <div class="flex items-center -space-x-2">
+        <div class="mt-auto flex items-end justify-between gap-3 pt-5">
+          <div class="flex min-w-0 items-center -space-x-2">
             <div
               v-for="(person, idx) in room.visiblePreviewAvatars"
               :key="`${room.id}-preview-${idx}-${person.name}`"
-              class="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-[10px] font-semibold text-foreground ring-2 ring-card"
+              class="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-[10px] font-semibold text-foreground ring-2 ring-card"
               :title="person.name"
             >
               <img
@@ -387,75 +267,11 @@ async function joinVoiceRoom(code: string) {
               />
               <span v-else>{{ accountInitials(person.name) }}</span>
             </div>
-
-            <span
-              v-if="room.overflowCount > 0"
-              class="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-muted/90 px-2 text-[11px] font-semibold text-foreground/80 ring-2 ring-card tabular-nums"
-            >
-              +{{ room.overflowCount }}
-            </span>
           </div>
 
-          <span class="h-3.5 w-px shrink-0 bg-border/75" aria-hidden="true" />
-
-          <span class="inline-flex items-center gap-1.5 font-medium text-foreground/85 tabular-nums">
-            <Users class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-            <span>{{ room.participantCount }} kişi</span>
+          <span class="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground tabular-nums">
+            {{ room.speakerCount }} konuşmacı · {{ room.listenerCount }} dinleyici
           </span>
-
-          <span class="h-3.5 w-px shrink-0 bg-border/75" aria-hidden="true" />
-
-          <span class="inline-flex items-center gap-1.5 font-medium text-foreground/85 tabular-nums">
-            <Mic class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-            <span>{{ room.speakerCount }} konuşmacı</span>
-          </span>
-        </div>
-
-        <!-- 4. Footer: Host Identity & Primary Action -->
-        <div class="mt-4 flex items-center justify-between gap-3 border-t border-border/45 pt-3.5" @click.stop>
-          <div class="flex min-w-0 items-center gap-2.5">
-            <div
-              class="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-[11px] font-bold text-primary ring-1 ring-border/70"
-              :class="room.hostAvatarUrl ? 'cursor-zoom-in' : ''"
-              @click.stop="room.hostAvatarUrl && openProfilePhotoPreview({ url: room.hostAvatarUrl, name: room.hostName, subtitle: t('community.hostBadge') || 'Ev Sahibi' })"
-            >
-              <img v-if="room.hostAvatarUrl" :src="room.hostAvatarUrl" :alt="room.hostName" class="h-full w-full object-cover" />
-              <span v-else>{{ accountInitials(room.hostName) }}</span>
-            </div>
-            <div class="min-w-0">
-              <button
-                v-if="room.hostProfileId"
-                type="button"
-                class="block max-w-full truncate text-left text-xs font-semibold text-foreground transition-colors hover:text-primary"
-                @click.stop="openPublicProfile(room.hostProfileId)"
-              >
-                {{ room.hostName }}
-              </button>
-              <span v-else class="block truncate text-xs font-semibold text-foreground">{{ room.hostName }}</span>
-              <span class="block text-[10px] text-muted-foreground">{{ t('community.hostBadge') || 'Ev Sahibi' }}</span>
-            </div>
-          </div>
-
-          <div class="shrink-0">
-            <button
-              v-if="voiceRooms.activeRoom?.code === room.id"
-              type="button"
-              :data-join-group="room.id"
-              class="inline-flex h-8 items-center justify-center rounded-lg border border-emerald-500/25 bg-emerald-500/12 px-3 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-500/20 dark:text-emerald-300"
-              @click.stop="voiceRooms.expandRoom()"
-            >
-              <span>Odayı Aç</span>
-            </button>
-            <button
-              v-else
-              type="button"
-              :data-join-group="room.id"
-              class="inline-flex h-8 items-center justify-center rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
-              @click.stop="joinVoiceRoom(room.id)"
-            >
-              <span>Katıl</span>
-            </button>
-          </div>
         </div>
       </article>
     </div>
@@ -464,24 +280,21 @@ async function joinVoiceRoom(code: string) {
       v-else
       class="space-y-3 rounded-2xl border border-dashed border-border/60 bg-card/40 px-4 py-12 text-center"
     >
-      <div class="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-muted/70 text-muted-foreground">
-        <Radio class="h-5 w-5" />
-      </div>
       <div class="space-y-1">
         <p class="text-sm font-medium text-foreground">
-          {{ searchInput || selectedCategory !== 'all' ? 'Kriterlere uygun canlı oda bulunamadı' : 'Henüz aktif sesli oda yok' }}
+          {{ searchInput ? 'Aramana uygun oda bulunamadı' : 'Henüz aktif sesli oda yok' }}
         </p>
         <p class="text-xs text-muted-foreground">
-          {{ searchInput || selectedCategory !== 'all' ? 'Aramanı veya kategori filtreni temizleyerek diğer odaları görebilirsin.' : 'İlk odayı başlatarak toplulukla canlı sohbete veya ortak yayına başlayabilirsin.' }}
+          {{ searchInput ? 'Aramanı temizleyerek diğer odaları görebilirsin.' : 'İlk odayı başlatarak toplulukla canlı sohbete veya ortak yayına başlayabilirsin.' }}
         </p>
       </div>
       <button
-        v-if="searchInput || selectedCategory !== 'all'"
+        v-if="searchInput"
         type="button"
         class="inline-flex h-9 items-center rounded-xl border border-border/60 bg-card px-4 text-xs font-medium text-foreground hover:border-primary/40 hover:text-primary"
         @click="resetFilters"
       >
-        Filtreleri Temizle
+        Aramayı Temizle
       </button>
     </div>
   </section>
@@ -498,7 +311,6 @@ async function joinVoiceRoom(code: string) {
   >
     <header class="flex items-center justify-between border-b border-border/40 px-5 py-4">
       <div class="flex items-center gap-2">
-        <Radio class="h-4 w-4 text-primary" />
         <h2 id="voice-lobby-dialog-title" class="text-sm font-semibold">{{ t('community.startRoom') || 'Yeni Sesli Oda Başlat' }}</h2>
       </div>
       <button
@@ -524,24 +336,6 @@ async function joinVoiceRoom(code: string) {
           class="h-10 w-full rounded-xl border border-border/60 bg-background/70 px-3.5 text-sm outline-none transition-colors focus:border-primary/50 focus:ring-2 focus:ring-primary/15"
         />
       </label>
-
-      <div class="space-y-1.5 text-xs">
-        <span class="block font-medium text-muted-foreground">Kategori</span>
-        <div class="flex flex-wrap gap-1.5">
-          <button
-            v-for="cat in groupCategories"
-            :key="cat"
-            type="button"
-            class="inline-flex h-7 items-center rounded-full border px-2.5 text-[11px] font-medium transition-colors"
-            :class="newRoomForm.category === cat
-              ? 'border-primary/40 bg-primary text-primary-foreground'
-              : 'border-border/60 bg-muted/30 text-muted-foreground hover:bg-muted/60 hover:text-foreground'"
-            @click="newRoomForm.category = cat"
-          >
-            {{ t(`community.categories.${cat}`) }}
-          </button>
-        </div>
-      </div>
 
       <label class="block space-y-1.5 text-xs">
         <span class="font-medium text-muted-foreground">Kısa Konu / Açıklama <span class="font-normal opacity-75">(isteğe bağlı)</span></span>

@@ -1,5 +1,5 @@
 <template>
-  <div :class="['page-width-transition mx-auto w-full min-w-0 space-y-5 pb-8', settings.isFullScreen ? 'max-w-[98%]' : 'max-w-5xl']">
+  <div class="page-width-transition mx-auto w-full min-w-0 max-w-[98%] space-y-5 pb-8">
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div><h1 class="text-lg font-semibold tracking-tight">{{ t('app.analytics') }}</h1><p class="mt-1 text-xs text-muted-foreground">{{ t('analytics.subtitle') }}</p></div>
       <div class="flex flex-wrap items-center gap-2">
@@ -114,11 +114,10 @@ import { useI18n } from 'vue-i18n'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import AnalyticsChart from '@/features/analytics/components/AnalyticsChart.vue'
 import { useWorkspacesStore } from '@/stores/workspaces'
-import { useSettingsStore } from '@/stores/settings'
 import { useAnalyticsReport } from '@/features/analytics/composables/useAnalyticsReport'
 import { ageBuckets, comparisonAvailable, itemAge, localDay, percentChange, reportRange, totals, type AnalyticsItem, type DatePreset } from '@/features/analytics/lib/reports'
 const emit=defineEmits<{'enter-workspace':[id:string]}>()
-const {t,locale}=useI18n(),workspaces=useWorkspacesStore(),settings=useSettingsStore()
+const {t,locale}=useI18n(),workspaces=useWorkspacesStore()
 const FinanceReport=defineAsyncComponent(()=>import('@/features/finance/components/FinanceReport.vue'))
 const props=defineProps<{initialSection?:'activity'|'finance';financeMonth?:string}>()
 const financePanel = ref<HTMLElement>()

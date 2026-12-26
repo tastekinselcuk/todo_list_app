@@ -100,7 +100,7 @@ test('the next-session arrow follows reset, updates its destination and keeps na
  }finally{f.close()}
 })
 
-test('one hover options menu owns placement, fullscreen, duration and linked settings while dock controls stay centered and music survives placement',async()=>{
+test('the movable timer keeps one options menu for placement, fullscreen, duration and linked settings while dock controls stay centered and music survives placement',async()=>{
  const f=fixture();let app
  try{
   f.app.unmount();pinia.setActivePinia(pinia.createPinia())
@@ -126,6 +126,28 @@ test('one hover options menu owns placement, fullscreen, duration and linked set
   const compact=f.doc.querySelector('[data-teleport="compact"]')
   assert.equal(compact.querySelectorAll('.timer-options-trigger').length,1);assert.equal(compact.querySelector('.timer-dock-button,.timer-fullscreen-button'),null)
   assert.equal(compact.querySelector('.pomodoro-card-time').tagName,'DIV');assert.equal(compact.querySelector('.pomodoro-card-time').textContent,'24:57')
+  const grip=compact.querySelector('.timer-handle')
+  assert.equal(grip.getAttribute('aria-label'),'pomodoro.movePanel')
+  Object.defineProperty(f.doc.documentElement,'clientWidth',{configurable:true,value:800})
+  Object.defineProperties(compact,{
+    offsetWidth:{value:376},offsetHeight:{value:248},
+    offsetLeft:{get(){return parseFloat(compact.style.getPropertyValue('--panel-x'))||300}},
+    offsetTop:{get(){return parseFloat(compact.style.top)||120}}
+  })
+  const move=async key=>{grip.dispatchEvent(new f.dom.window.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));await f.flush()}
+  await move('ArrowLeft')
+  assert.equal(compact.style.getPropertyValue('--panel-x'),'288px')
+  await move('ArrowDown')
+  assert.equal(compact.style.top,'132px')
+  Object.defineProperty(f.doc.documentElement,'clientWidth',{configurable:true,value:392})
+  f.dom.window.dispatchEvent(new f.dom.window.Event('resize'));await f.flush()
+  assert.equal(compact.style.getPropertyValue('--panel-x'),'8px','the grip remains reachable on resize')
+  await move('ArrowLeft')
+  assert.equal(compact.style.getPropertyValue('--panel-x'),'8px')
+  Object.defineProperty(f.doc.documentElement,'clientWidth',{configurable:true,value:800})
+  await move('Home')
+  assert.equal(compact.style.getPropertyValue('--panel-x'),'212px')
+  assert.equal(toggles,0)
   await openMenu();assert.equal(f.doc.activeElement,menu().querySelector('button'))
   for(const button of menu().querySelectorAll('button'))button.getClientRects=()=>[{}]
   menu().dispatchEvent(new f.dom.window.KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));assert.equal(f.doc.activeElement,menu().querySelectorAll('button')[1])

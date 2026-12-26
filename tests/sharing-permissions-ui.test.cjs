@@ -258,6 +258,98 @@ function makeNoteEditor(html,editable=true){
   return new (require('@tiptap/core').Editor)({element:dom.window.document.createElement('div'),extensions:noteExtensions(),content:notes.sanitizeNoteHtml(html),editable})
 }
 
+const sourceTools=load(fs.readFileSync('src/lib/noteSource.ts','utf8'),{'./noteContent':notes},{document:dom.window.document})
+const textNode=(text,marks)=>({type:'text',text,...(marks?{marks}:{})})
+const paragraph=(...content)=>({type:'paragraph',content})
+const block=(type,content,attrs)=>({type,content,attrs})
+const pathRef='10000000-0000-0000-0000-000000000001/20000000-0000-0000-0000-000000000002/30000000-0000-0000-0000-000000000003.webp'
+const examples=[
+  ...[1,2,3].map(level=>['heading '+level,'<h'+level+'>Title</h'+level+'>',[block('heading',[textNode('Title')],{level})]]),
+  ...Object.entries({strong:'bold',em:'italic',s:'strike',u:'underline',code:'code'}).map(([tag,type])=>[type,'<p><'+tag+'>T</'+tag+'></p>',[paragraph(textNode('T',[{type}]))]]),
+  ['colors','<p><span style="color: red; background-color: yellow">X</span><mark data-color="blue" style="background-color: blue">Y</mark></p>',
+    [paragraph(textNode('X',[{type:'textStyle',attrs:{color:'red',backgroundColor:'yellow'}}]),textNode('Y',[{type:'highlight',attrs:{color:'blue'}}]))]],
+  ['nested lists','<ol start="3"><li><p>A</p><ul><li><p>B</p></li></ul></li></ol>',
+    [block('orderedList',[block('listItem',[paragraph(textNode('A')),block('bulletList',[block('listItem',[paragraph(textNode('B'))])])])],{start:3})]],
+  ['tasks','<ul data-type="taskList"><li data-type="taskItem" data-checked="true"><p>A</p><ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>B</p></li></ul></li></ul>',
+    [block('taskList',[block('taskItem',[paragraph(textNode('A')),block('taskList',[block('taskItem',[paragraph(textNode('B'))],{checked:false})])],{checked:true})])]],
+  ['details','<details><summary>Q</summary><div data-type="detailsContent"><p>A</p></div></details>',
+    [block('details',[block('detailsSummary',[textNode('Q')]),block('detailsContent',[paragraph(textNode('A'))])])]],
+  ['table','<table><tr><th colspan="2" colwidth="120,120"><p>X</p></th></tr><tr><td colwidth="120"><p>Y</p></td><td colwidth="120"><p>Z</p></td></tr></table>',
+    [block('table',[block('tableRow',[block('tableHeader',[paragraph(textNode('X'))],{colspan:2,colwidth:[120,120]})]),block('tableRow',['Y','Z'].map(x=>block('tableCell',[paragraph(textNode(x))],{colwidth:[120]})))])]],
+  ['link','<p><a href="https://example.org/" title="Help">X</a></p>',[paragraph(textNode('X',[{type:'link',attrs:{href:'https://example.org/',title:'Help'}}]))]],
+  ['quote and breaks','<blockquote><p>A<br>B</p></blockquote><hr>',[block('blockquote',[paragraph(textNode('A'),{type:'hardBreak'},textNode('B'))]),{type:'horizontalRule'}]],
+  ['code block','<pre><code class="language-js">a &lt; b\n  c</code></pre>',[block('codeBlock',[textNode('a < b\n  c')],{language:'js'})]],
+  ['images','<p><img data-note-image="'+pathRef+'" data-width="50" data-align="right" data-caption="Sample" alt="A"><img src="https://example.org/a" title="B"><img src="data:image/png;base64,AA=="></p>',
+    [paragraph({type:'image',attrs:{storagePath:pathRef,displayWidth:50,alignment:'right',caption:'Sample',alt:'A'}},{type:'image',attrs:{src:'https://example.org/a',title:'B'}},{type:'image',attrs:{src:'data:image/png;base64,AA=='}})]],
+]
+for (const [label,html,content] of examples) test('note source HTML and JSON round-trip through saved description: '+label,()=>{
+  const original=makeNoteEditor(html), target=makeNoteEditor('<p>Before</p>')
+  try{
+    const base=target.state.doc
+    const expected=original.getJSON()
+    assert.deepEqual(sourceTools.inspectSource(target.schema,html,'html').doc.toJSON(),expected)
+    assert.deepEqual(sourceTools.inspectSource(target.schema,JSON.stringify({type:'doc',content}),'json').doc.toJSON(),expected)
+    for (const format of ['html','json']){
+      const source=sourceTools.exportSource(original.state.doc,format)
+      const result=sourceTools.inspectSource(target.schema,source,format)
+      assert.deepEqual(result.report,[])
+      assert.equal(result.changed,false)
+      assert.ok(target.state.doc.eq(base))
+      sourceTools.applySource(target,base,result.doc,'replace')
+      assert.deepEqual(target.getJSON(),expected)
+      const refreshed=makeNoteEditor(notes.sanitizeNoteHtml(target.getHTML()))
+      try{assert.deepEqual(refreshed.getJSON(),expected)}finally{refreshed.destroy()}
+      assert.ok(target.commands.undo())
+      assert.ok(target.state.doc.eq(base))
+    }
+  }finally{original.destroy();target.destroy()}
+})
+
+test('source reports unsupported fields, isolates undo and rejects stale or read-only edits',()=>{
+  const e=makeNoteEditor('<p>old</p>')
+  try{
+    const base=e.state.doc
+    const result=sourceTools.inspectSource(e.schema,'<section><p custom="1" style="position:fixed">new</p></section>','html')
+    assert.deepEqual(result.report,['p[custom]','p[style.position]','<section>'])
+    let transactions=0
+    e.on('transaction',()=>transactions++)
+    sourceTools.applySource(e,base,result.doc,'append')
+    assert.equal(transactions,1)
+    assert.equal(e.getHTML(),'<p>old</p><p>new</p>')
+    assert.throws(()=>sourceTools.applySource(e,base,result.doc,'replace'))
+    e.commands.insertContentAt(e.state.doc.content.size-1,'!')
+    e.commands.undo()
+    assert.equal(e.getHTML(),'<p>old</p><p>new</p>')
+    e.commands.undo()
+    assert.ok(e.state.doc.eq(base))
+    e.setEditable(false)
+    assert.throws(()=>sourceTools.applySource(e,base,result.doc,'append'))
+  }finally{e.destroy()}
+})
+test('native details, inline formatting and checkbox HTML survive schema conversion',()=>{
+  const e=makeNoteEditor('<p>draft</p>')
+  try{
+    const inspect=html=>sourceTools.inspectSource(e.schema,html,'html')
+    const result=inspect('<details><summary>T</summary><p style="font-weight:bold;font-style:italic;color:red;text-decoration:underline">body</p></details>')
+    assert.equal(result.doc.firstChild.lastChild.type.name,'detailsContent')
+    assert.equal(result.doc.firstChild.lastChild.textContent,'body')
+    assert.deepEqual(result.doc.firstChild.lastChild.firstChild.firstChild.marks.map(m=>m.type.name).sort(),['bold','italic','textStyle','underline'])
+    assert.equal(inspect('<ul data-type="taskList"><li data-type="taskItem"><label><input type="checkbox" checked></label><p>Done</p></li></ul>').doc.firstChild.firstChild.attrs.checked,true)
+    const json=JSON.stringify({type:'doc',content:[{type:'paragraph',attrs:{unsupported:1}}]})
+    assert.deepEqual(sourceTools.inspectSource(e.schema,json,'json').report,['paragraph[unsupported]'])
+  }finally{e.destroy()}
+})
+test('source refuses active HTML, unsafe mark and image attributes, malformed trees and DOM specs',()=>{
+  const e=makeNoteEditor('<p>original</p>')
+  try{
+    for (const input of ['<script>alert(1)</script>','<svg onload="x"></svg>','<iframe srcdoc="x"></iframe>','<img onerror="x">','<a href="java&#x73;cript:alert(1)">bad</a>','<p style="background:url(x)">x</p>','<object></object>','<input type="checkbox">','<img src="data:image/svg+xml;base64,AA==">','<img data-note-image="../path">'])
+      assert.throws(()=>sourceTools.inspectSource(e.schema,input,'html'),input)
+    for (const node of [paragraph({type:'image',attrs:{src:'javascript:x'}}),paragraph(textNode('x',[{type:'link',attrs:{href:'javascript:x'}}])),paragraph(textNode('x',[{type:'textStyle',attrs:{color:'red;background:url(x)'}}])),paragraph({type:'image',attrs:{alt:['script',{},'x']}}),{type:'script'},textNode('bad'),paragraph({type:'heading'}),{type:'heading',attrs:{level:6}}])
+      assert.throws(()=>sourceTools.inspectSource(e.schema,JSON.stringify({type:'doc',content:[node]}),'json'))
+    assert.equal(e.getHTML(),'<p>original</p>')
+  }finally{e.destroy()}
+})
+
 test('rich-note HTML keeps tasks, tables, safe colors and private image references while removing executable and overlay markup',()=>{
   const path='10000000-0000-0000-0000-000000000001/20000000-0000-0000-0000-000000000002/30000000-0000-0000-0000-000000000003.webp'
   const clean=notes.sanitizeNoteHtml('<ul data-type="taskList"><li data-type="taskItem" data-checked="true"><label><input type="checkbox"></label><div><p>Done</p></div></li></ul><details><summary>Section</summary><div data-type="detailsContent"><p>Body</p></div></details><table><tr><td colspan="2" colwidth="100,100">Cell</td></tr></table><img data-note-image="'+path+'" src="https://example.test/signed?token=private" data-width="50"><p class="fixed inset-0" style="position:fixed;background-image:url(https://evil.test);color:var(--tt-color-text-blue)">Safe</p><a href="javascript:alert(1)">Bad</a>')
@@ -723,4 +815,79 @@ test('note image storage confines reads to members, writes to editors, and uploa
     await db.query("insert into workspaces(user_id,name) values($1,'Reserve')",[guest]);await db.query('update workspaces set archived_at=now() where id=$1',[gwid]);await as(guest)
     assert.equal((await db.query('select * from storage.objects')).rows.length,0)
   }finally{await db.close();for(const [name,descriptor] of savedDOM)if(descriptor)Object.defineProperty(globalThis,name,descriptor)}
+})
+
+test('slash picker uses existing block commands and Escape cancels without adding text',async()=>{
+ const f=interactiveEditorFixture()
+ try{
+   const key=(key)=>({key,preventDefault(){}})
+   const trigger=()=>f.core.options.editorProps.handleKeyDown(f.core.view,key('/'))
+   f.core.commands.setTextSelection(1)
+   assert.equal(trigger(),true)
+   f.state.commandKey(key('Escape'))
+   assert.equal(f.core.getHTML(),'<p>First</p><p>Second</p>')
+   assert.equal(f.core.options.editorProps.handleTextInput(f.core.view,1,1,'/'),true)
+   f.state.commandQuery='h2';f.state.commandKey(key('Enter'))
+   assert.match(f.core.getHTML(),/^<h2>First<\/h2>/)
+   f.core.commands.setTextSelection(3)
+   assert.equal(trigger(),false)
+ }finally{f.close()}
+})
+test('source mode mounts in the current input and prevents accidental note submission',()=>{
+ const f=interactiveEditorFixture()
+ try{
+   f.state.changeSource(true)
+   assert.equal(f.state.sourceOpen,true)
+   assert.ok(f.events.some(([type,busy])=>type==='busy-change' && busy))
+   assert.doesNotMatch(fs.readFileSync('src/features/todos/components/NoteSourcePanel.vue','utf8'),/<dialog|showModal/)
+   f.state.changeSource(false)
+   assert.equal(f.state.sourceOpen,false)
+ }finally{f.close()}
+})
+
+test('bulk preview protects duplicates, rejects unsafe documents and resumes after an interrupted write',async()=>{
+  installNoteEditorDOM()
+  const writes=[],canWrite=vue.ref(true)
+  const store={
+    todos:[{id:'a',version:2,title:'Existing',description:'<p>Keep</p>',categoryId:'cat',tags:['old']}],
+    categories:[],
+    updateTodo:async(note,key)=>{writes.push({note,key});return true},
+    addTodo:async(note,key)=>{writes.push({note,key});return {success:writes.length>2}}
+  }
+  const {descriptor}=parse(fs.readFileSync('src/features/todos/components/NoteTransfer.vue','utf8'))
+  const component=load(compileScript(descriptor,{id:'bulk-note-test'}).content,{
+    '@/lib/noteContent':notes,'@/lib/noteEditor':{createNoteExtensions:noteExtensions},
+    '@/lib/noteSource':sourceTools,'@/lib/workspaceScope':{useModuleAccess:()=>({canWrite})},
+    '../stores/todo':{useTodoStore:()=>store,TODO_TITLE_MAX_LENGTH:120},
+    'vue-i18n':{useI18n:()=>({t:key=>key})}
+  },{crypto:require('node:crypto').webcrypto,TextEncoder}).default
+  const state=vue.proxyRefs(component.setup({notes:[]},{expose(){}}))
+  state.source=JSON.stringify([
+    {title:'existing',document:'<p>New</p>',tags:['added']},
+    {title:'Bad',document:'<script>throw 1</script>'},
+    {title:'Next',document:{type:'doc',content:[{type:'paragraph'}]}}
+  ])
+  state.preview()
+  const [target,bad,next]=state.rows
+  assert.equal(target.mode,'skip')
+  assert.equal(target.selected,false)
+  assert.equal(bad.valid,false)
+  next.selected=false
+  target.mode='replace';target.selected=true
+  await state.commit()
+  assert.equal(writes.length,0)
+  target.mode='merge';next.selected=true;next.reviewed=true
+  await state.commit()
+  assert.equal(writes.length,2)
+  assert.equal(writes[0].note.description,'<p>Keep</p><p>New</p>')
+  assert.deepEqual(writes[0].note.tags,['old','added'])
+  assert.equal(next.done,false)
+  canWrite.value=false
+  await state.commit()
+  assert.equal(writes.length,2)
+  canWrite.value=true
+  await state.commit()
+  assert.equal(writes.length,3)
+  assert.equal(writes[1].key,writes[2].key)
+  assert.equal(next.done,true)
 })

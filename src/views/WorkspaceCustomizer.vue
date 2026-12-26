@@ -1,5 +1,5 @@
 <template>
-  <div class="settings-page page-width-transition mx-auto w-full min-w-0 max-w-5xl space-y-5 pb-10">
+  <div class="settings-page page-width-transition mx-auto w-full min-w-0 max-w-[98%] space-y-5 pb-10">
     <header class="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-3.5">
       <h1 class="text-lg font-semibold tracking-tight">{{ t('app.settings') }}</h1>
       <span class="text-xs text-muted-foreground">{{ t('settingsPage.autoSave') }}</span>

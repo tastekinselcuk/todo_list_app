@@ -1,9 +1,9 @@
 <template>
-  <section class="workspace-content space-y-4" style="--workspace-default-max:76rem">
-    <div class="workspace-toolbar space-y-3">
+  <section class="workspace-content space-y-4">
+    <div class="workspace-toolbar task-toolbar space-y-3">
       <div class="task-view-navigation flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2.5">
-        <div class="flex items-center gap-0.5 rounded-xl bg-muted/35 p-0.5" role="group" :aria-label="t('tasks.view')"><button v-for="item in views" :key="item.id" type="button" class="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30" :class="view===item.id?'bg-background text-foreground shadow-sm ring-1 ring-border/50':'text-muted-foreground hover:bg-background/40 hover:text-foreground'" :aria-pressed="view===item.id" :disabled="busy" @click="view=item.id"><component :is="item.icon" class="h-3.5 w-3.5" />{{ item.label }}</button></div>
-        <div class="flex min-w-0 items-center gap-1.5"><ProjectSelect :model-value="store.project" :projects="store.projects" :teams="store.teams" filter class="w-44" :disabled="busy||store.loading" :save-project="saveProject" :delete-project="store.deleteProject" @update:model-value="store.selectProject" /><button type="button" class="finance-icon" :disabled="store.loading||store.calendarLoading||busy" :aria-label="t('tasks.refresh')" @click="refresh"><RefreshCw class="h-3.5 w-3.5" :class="(store.loading||store.calendarLoading)&&'animate-spin'" /></button></div>
+        <div class="flex items-center gap-0.5 rounded-xl bg-muted/35 p-0.5" role="group" :aria-label="t('tasks.view')"><button v-for="item in views" :key="item.id" type="button" class="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30" :class="view===item.id?'bg-background text-foreground shadow-sm ring-1 ring-border/50':'text-muted-foreground hover:bg-background/40 hover:text-foreground'" :aria-label="item.label" :title="item.label" :aria-pressed="view===item.id" :disabled="busy" @click="view=item.id"><component :is="item.icon" class="h-3.5 w-3.5" /><span>{{ item.label }}</span></button></div>
+        <div class="project-tools flex min-w-0 items-center gap-1.5"><ProjectSelect :model-value="store.project" :projects="store.projects" :teams="store.teams" filter class="w-44" :disabled="busy||store.loading" :save-project="saveProject" :delete-project="store.deleteProject" @update:model-value="store.selectProject" /><button type="button" class="finance-icon" :disabled="store.loading||store.calendarLoading||busy" :aria-label="t('tasks.refresh')" @click="refresh"><RefreshCw class="h-3.5 w-3.5" :class="(store.loading||store.calendarLoading)&&'animate-spin'" /></button></div>
       </div>
       <form v-if="view!=='calendar'" class="flex items-center gap-2" @submit.prevent="createTask">
         <input v-model="draftTitle" maxlength="180" required class="finance-input !h-10 flex-1" :placeholder="t('tasks.placeholder')" :aria-label="t('tasks.title')" :disabled="busy||!store.ready||activeProjectArchived" />
@@ -182,3 +182,17 @@ async function refresh(){store.invalidateCalendar?.();await store.load();if(view
 useModuleLoad(()=>store.project&&!store.saving?store.selectProject(''):store.load(),refresh)
 useSearchReveal('tasks',async(hit,isCurrent)=>{const task=await store.findTask(hit.record_id);if(!task||!isCurrent())throw Error('Unavailable');view.value='list';assignmentFilter.value='all';showCompleted.value=task.status==='done'||showCompleted.value;if(store.project&&store.project!==task.project_id)await store.selectProject('');if(!isCurrent())return;if(!store.tasks.some(row=>row.id===task.id))store.tasks.unshift(task)})
 </script>
+
+<style scoped>
+.task-toolbar { container-type: inline-size; }
+@container (max-width: 490px) {
+  .task-view-navigation [role=group] button { min-width:34px; padding-inline:8px; }
+  .task-view-navigation [role=group] button:not([aria-pressed=true]) span { display:none; }
+  .project-tools { flex:1; justify-content:flex-end; }
+}
+@container (max-width: 350px) {
+  .task-view-navigation [role=group] button span { display:none; }
+  .task-view-navigation { gap:4px; }
+  .project-tools :deep(.project-trigger) { gap:4px; padding-inline:6px; }
+}
+</style>

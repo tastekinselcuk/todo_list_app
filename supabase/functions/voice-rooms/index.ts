@@ -112,6 +112,39 @@ Deno.serve(async (request) => {
       }
     }
 
+    if (action === 'roster' && result && typeof result === 'object' && Array.isArray((result as { participants?: unknown[] }).participants)) {
+      const participantsList = (result as {
+        participants: Array<{ profileId?: string; username?: string; avatarUrl?: string }>
+      }).participants
+      const profileIds = new Set<string>()
+      for (const participant of participantsList) {
+        if (participant.profileId) profileIds.add(participant.profileId)
+      }
+      if (profileIds.size > 0) {
+        const { data: profilesData } = await admin
+          .from('profiles')
+          .select('id, avatar_url, username')
+          .in('id', [...profileIds])
+        if (Array.isArray(profilesData)) {
+          const profileById = new Map<string, { avatarUrl: string; username: string }>()
+          for (const row of profilesData) {
+            if (!row?.id) continue
+            const av = typeof row.avatar_url === 'string' ? row.avatar_url.trim() : ''
+            const uname = typeof row.username === 'string' ? row.username.trim() : ''
+            profileById.set(String(row.id), {
+              avatarUrl: av && av.length <= 65536 ? av : '',
+              username: uname,
+            })
+          }
+          for (const participant of participantsList) {
+            const dbProfile = participant.profileId ? profileById.get(participant.profileId) : undefined
+            if (dbProfile?.avatarUrl) participant.avatarUrl = dbProfile.avatarUrl
+            if (dbProfile?.username && !participant.username) participant.username = dbProfile.username
+          }
+        }
+      }
+    }
+
     return json(result)
   } catch (error) {
     if (error instanceof VoiceRoomError) return json({ error: error.code }, error.status)

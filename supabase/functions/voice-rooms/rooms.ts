@@ -3,7 +3,7 @@ import { AccessToken, RoomServiceClient, TrackSource } from 'npm:livekit-server-
 const roomPrefix = 'pomodolist-voice-'
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const anyUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-export const actions = ['list', 'create', 'join', 'leave', 'end', 'hand', 'approve', 'accept', 'decline', 'reject', 'demote', 'step-down', 'mute', 'assign-moderator', 'revoke-moderator'] as const
+export const actions = ['list', 'create', 'join', 'roster', 'leave', 'end', 'hand', 'approve', 'accept', 'decline', 'reject', 'demote', 'step-down', 'mute', 'kick', 'assign-moderator', 'revoke-moderator'] as const
 type Action = typeof actions[number]
 const categories = ['general', 'exam', 'coding', 'language', 'academic', 'business', 'design'] as const
 type RoomModerator = {
@@ -232,6 +232,18 @@ export function voiceRoomService(url: string, apiKey: string, apiSecret: string)
     }
 
     const actor = await media.getParticipant(roomName, identity)
+    if (action === 'roster') {
+      const participants = await media.listParticipants(roomName)
+      return {
+        participants: participants.map((participant) => ({
+          identity: participant.identity,
+          profileId: participant.attributes?.voiceProfileId || '',
+          username: participant.attributes?.voiceUsername || '',
+          name: participant.name || 'Katılımcı',
+          avatarUrl: participant.attributes?.voiceAvatar || '',
+        })),
+      }
+    }
     if (action === 'end') {
       if (!isHost) throw new VoiceRoomError('FORBIDDEN', 403)
       await media.deleteRoom(roomName)
@@ -370,6 +382,15 @@ export function voiceRoomService(url: string, apiKey: string, apiSecret: string)
         await media.updateParticipant(roomName, participant.identity, {
           permission: mediaPermission(false), attributes: { voiceModerator: '', voiceModeratorOrder: '', voiceInvite: '', voiceHand: '' },
         })
+        break
+      case 'kick':
+        if (details.moderators.some((candidate) => candidate.identity === participant.identity)) {
+          await media.updateRoomMetadata(roomName, JSON.stringify({
+            ...details,
+            moderators: details.moderators.filter((candidate) => candidate.identity !== participant.identity),
+          }))
+        }
+        await media.removeParticipant(roomName, participant.identity)
         break
     }
     return { ok: true }
