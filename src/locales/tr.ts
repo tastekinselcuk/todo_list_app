@@ -335,6 +335,7 @@ export default {
       "emptyPositions": "Henüz yatırım eklenmedi.",
       "deleteTitle": "Kaydı sil",
       "deleteBody": "“{title}” kaydı kalıcı olarak silinecek. Devam edilsin mi?",
+      "descriptionTooLong": "Açıklama en fazla 40 karakter olabilir.",
       "invalidInput": "Geçerli bir tarih ve pozitif tutar gir. Tutar en çok 2; yatırım miktarı ve fiyatı 8 ondalık basamak içerebilir.",
       "refreshFailed": "Değişiklik kaydedildi, ancak güncel liste ve özet yüklenemedi. Tekrar eklemek yerine listeyi yenile.",
       "failed": "İşlem tamamlanamadı. Bağlantını kontrol edip tekrar dene.",
