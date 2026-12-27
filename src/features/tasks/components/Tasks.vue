@@ -1,9 +1,9 @@
 <template>
   <section class="workspace-content space-y-4">
-    <div class="workspace-toolbar task-toolbar space-y-3">
+    <div class="workspace-toolbar task-toolbar space-y-2.5">
       <div class="task-view-navigation flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2.5">
-        <div class="flex items-center gap-0.5 rounded-xl bg-muted/35 p-0.5" role="group" :aria-label="t('tasks.view')"><button v-for="item in views" :key="item.id" type="button" class="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30" :class="view===item.id?'bg-background text-foreground shadow-sm ring-1 ring-border/50':'text-muted-foreground hover:bg-background/40 hover:text-foreground'" :aria-label="item.label" :title="item.label" :aria-pressed="view===item.id" :disabled="busy" @click="view=item.id"><component :is="item.icon" class="h-3.5 w-3.5" /><span>{{ item.label }}</span></button></div>
-        <div class="project-tools flex min-w-0 items-center gap-1.5"><ProjectSelect :model-value="store.project" :projects="store.projects" :teams="store.teams" filter class="w-44" :disabled="busy||store.loading" :save-project="saveProject" :delete-project="store.deleteProject" @update:model-value="store.selectProject" /><button type="button" class="finance-icon" :disabled="store.loading||store.calendarLoading||busy" :aria-label="t('tasks.refresh')" @click="refresh"><RefreshCw class="h-3.5 w-3.5" :class="(store.loading||store.calendarLoading)&&'animate-spin'" /></button></div>
+        <div v-if="!viewsInTopBar" class="flex items-center gap-0.5 rounded-xl bg-muted/35 p-0.5" role="group" :aria-label="t('tasks.view')"><button v-for="item in views" :key="item.id" type="button" class="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30" :class="view===item.id?'bg-background text-foreground shadow-sm ring-1 ring-border/50':'text-muted-foreground hover:bg-background/40 hover:text-foreground'" :aria-label="item.label" :title="item.label" :aria-pressed="view===item.id" :disabled="busy" @click="view=item.id"><component :is="item.icon" class="h-3.5 w-3.5" /><span>{{ item.label }}</span></button></div>
+        <div class="project-tools ml-auto flex min-w-0 items-center gap-1.5"><ProjectSelect :model-value="store.project" :projects="store.projects" :teams="store.teams" filter class="w-44" :disabled="busy||store.loading" :save-project="saveProject" :delete-project="store.deleteProject" @update:model-value="store.selectProject" /><button type="button" class="finance-icon" :disabled="store.loading||store.calendarLoading||busy" :aria-label="t('tasks.refresh')" @click="refresh"><RefreshCw class="h-3.5 w-3.5" :class="(store.loading||store.calendarLoading)&&'animate-spin'" /></button></div>
       </div>
       <form v-if="view!=='calendar'" class="flex items-center gap-2" @submit.prevent="createTask">
         <input v-model="draftTitle" maxlength="180" required class="finance-input !h-10 flex-1" :placeholder="t('tasks.placeholder')" :aria-label="t('tasks.title')" :disabled="busy||!store.ready||activeProjectArchived" />
@@ -21,6 +21,7 @@
           <span v-if="collab.display_name&&collab.username" class="font-sans text-[10px] text-muted-foreground">· {{ collab.display_name }}</span>
         </button>
       </div>
+      <slot name="sharedStatus" />
     </div>
 
     <div v-if="store.error&&!editor" role="alert" class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{{ t(`tasks.${store.error}`) }}</span><button type="button" class="text-primary underline-offset-2 hover:underline disabled:opacity-40" :disabled="busy||store.loading" @click="refresh">{{ t('tasks.retry') }}</button></div>
@@ -67,7 +68,7 @@ import { AtSign, CalendarDays, Check, Columns3, List, Loader2, RefreshCw, X } fr
 import ProjectSelect from './ProjectSelect.vue'
 import { useModuleLoad } from '@/lib/workspaceScope'
 import { useSearchReveal } from '@/lib/searchNavigation'
-import { workspaceNavigationKey, workspaceActiveViewKey } from '@/lib/workspaceNavigation'
+import { workspaceNavigationKey, workspaceActiveViewKey, workspacePromotedViewsKey } from '@/lib/workspaceNavigation'
 import { useWorkspacesStore } from '@/stores/workspaces'
 import { moveToTrash, type TrashModule } from '@/lib/workspaceTrash'
 import { browserTimezone, collaboratorInitials, extractInlineMention, taskStatuses, unassignedProject, workError, type WorkCollaborator, type WorkDetailsDraft, type TaskStatus, type WorkBlock, type WorkProject, type WorkTask } from '../lib/tasks'
@@ -86,6 +87,7 @@ onBeforeUnmount(()=>{editorRevision++;moduleActive.value=false;resolveCompletion
 const navigation=inject(workspaceNavigationKey,ref(null))
 watch(navigation,intent=>{if(intent?.module==='tasks'&&['list','board','calendar'].includes(intent.view))view.value=intent.view},{immediate:true})
 const reportView=inject(workspaceActiveViewKey,undefined)
+const viewsInTopBar=inject(workspacePromotedViewsKey,ref(false))
 watch(view,value=>reportView?.('tasks',value),{immediate:true})
 const views=computed(()=>[{id:'list',label:t('tasks.list'),icon:List},{id:'board',label:t('tasks.board'),icon:Columns3},{id:'calendar',label:t('tasks.calendar'),icon:CalendarDays}])
 const completion=ref<{title:string;count:number;resolve:(confirmed:boolean)=>void}|null>(null)

@@ -1,6 +1,6 @@
 <template>
   <div class="workspace-content mx-auto space-y-4">
-    <div v-if="!loadFailed && !loading" class="workspace-toolbar space-y-4">
+    <div v-if="!loadFailed && !loading" class="workspace-toolbar space-y-2.5">
       <div v-if="canWrite">
         <TodoQuickAdd />
       </div>
@@ -9,7 +9,9 @@
         v-model:selectedCategories="selectedCategories" v-model:showCompleted="showCompleted"
         v-model:isGrouped="isGrouped" v-model:archived="archived" v-model:transfer="transfer"
         v-model:tag="tag"
-      />
+      >
+        <slot name="sharedStatus" />
+      </TodoFilters>
     </div>
 
     <div v-if="loadFailed" role="alert" class="rounded-2xl border border-border/50 px-5 py-8 text-center text-xs text-muted-foreground">

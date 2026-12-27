@@ -1,68 +1,221 @@
 <template>
-  <article class="exercise-row workspace-card min-w-0 p-3" :class="exercise.isCompleted ? 'bg-primary/[0.04]' : 'bg-card/40 hover:bg-card/70'">
-    <div class="exercise-row-layout">
-      <div class="exercise-row-leading"><slot name="leading" />
-      <button v-if="canWrite && showCompletion" type="button" class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors disabled:opacity-40" :class="exercise.isCompleted ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/30 hover:border-primary'" :aria-label="$t('workout.toggleExercise', { name: exercise.name })" :aria-pressed="exercise.isCompleted" :disabled="disabled" @click="$emit('toggle', exercise.id)"><Check v-if="exercise.isCompleted" class="h-3 w-3" /></button>
+  <article
+    class="exercise-card workspace-card flex h-full min-w-0 flex-col rounded-[14px] p-2.5"
+    :class="exercise.isCompleted ? 'is-completed border-emerald-600/25 bg-emerald-500/[0.06] dark:border-emerald-400/25 dark:bg-emerald-500/[0.09]' : 'bg-card/85 hover:bg-card'"
+  >
+    <div class="exercise-card-top">
+      <div class="exercise-card-leading">
+        <slot name="leading" />
+        <template v-if="exercise.isCompleted">
+          <button
+            v-if="canWrite && showCompletion"
+            type="button"
+            class="exercise-done-pill"
+            :disabled="disabled"
+            :aria-label="$t('workout.toggleExercise', { name: exercise.name })"
+            :aria-pressed="true"
+            @click="$emit('toggle', exercise.id)"
+          >
+            <Check class="h-3 w-3" :stroke-width="2.5" />
+            <span>{{ $t('workout.completedBadge') }}</span>
+          </button>
+          <span v-else class="exercise-done-pill">
+            <Check class="h-3 w-3" :stroke-width="2.5" />
+            <span>{{ $t('workout.completedBadge') }}</span>
+          </span>
+        </template>
+        <span v-else-if="stepNumber" class="truncate text-[11px] font-medium text-muted-foreground">
+          {{ $t('workout.stepLabel', { number: stepNumber }) }}
+        </span>
+        <button
+          v-else-if="canWrite && showCompletion"
+          type="button"
+          class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-muted-foreground/30 transition-colors hover:border-primary disabled:opacity-40"
+          :aria-label="$t('workout.toggleExercise', { name: exercise.name })"
+          :aria-pressed="false"
+          :disabled="disabled"
+          @click="$emit('toggle', exercise.id)"
+        />
       </div>
-      <button type="button" class="exercise-preview group" :aria-label="$t('workout.enlargePreview', { name: exercise.name })" :title="$t('workout.enlargePreview', { name: exercise.name })" aria-haspopup="dialog" @click="$emit('preview', exercise)">
-        <span class="absolute inset-0"><ExerciseImage :exercise="exercise" class="h-full w-full" /></span>
-        <span class="preview-zoom" aria-hidden="true"><Expand class="h-3 w-3" /></span>
-      </button>
-      <div class="exercise-row-copy min-w-0 flex-1 py-1">
-        <h3 class="break-words text-sm font-medium leading-5" :class="exercise.isCompleted ? 'text-muted-foreground' : 'text-foreground'">{{ exercise.name }}</h3>
-        <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-          <span class="exercise-prescription font-medium tabular-nums">{{ exercise.sets }} × {{ exercise.reps }}</span>
-          <span v-if="exercise.weightKg != null" class="tabular-nums">{{ exercise.weightKg }} kg</span>
-          <span v-if="exercise.restSeconds != null" class="inline-flex items-center gap-1 tabular-nums"><Timer class="h-3 w-3" />{{ $t('workout.seconds', { count: exercise.restSeconds }) }}</span>
-        </p>
-        <dl v-if="exercise.tempo || exercise.alternative || exercise.notes" class="exercise-notes mt-1.5">
-          <div v-if="exercise.tempo"><dt>{{ $t('workout.tempo') }}</dt><dd class="tabular-nums">{{ exercise.tempo }}</dd></div>
-          <div v-if="exercise.alternative"><dt>{{ $t('workout.alternative') }}</dt><dd>{{ exercise.alternative }}</dd></div>
-          <div v-if="exercise.notes" class="w-full"><dt>{{ $t('workout.notes') }}</dt><dd class="whitespace-pre-wrap">{{ exercise.notes }}</dd></div>
-        </dl>
+      <div class="exercise-card-actions">
+        <button
+          v-if="canWrite"
+          type="button"
+          class="row-action"
+          :disabled="disabled"
+          :aria-label="$t('workout.editExercise')"
+          :title="$t('workout.editExercise')"
+          @click="$emit('edit', exercise)"
+        >
+          <Pencil class="h-3.5 w-3.5" />
+        </button>
+        <button
+          v-if="canWrite"
+          type="button"
+          class="row-action hover:!bg-destructive/5 hover:!text-destructive"
+          :disabled="disabled"
+          :aria-label="$t('common.delete')"
+          :title="$t('common.delete')"
+          @click="$emit('delete', exercise.id)"
+        >
+          <Trash2 class="h-3.5 w-3.5" />
+        </button>
       </div>
-      <div class="exercise-row-actions flex shrink-0 items-center gap-0.5">
-        <button v-if="canWrite" type="button" class="row-action" :disabled="disabled" :aria-label="$t('workout.editExercise')" :title="$t('workout.editExercise')" @click="$emit('edit', exercise)"><Pencil class="h-3.5 w-3.5" /></button>
-        <button v-if="canWrite" type="button" class="row-action hover:!bg-destructive/5 hover:!text-destructive" :disabled="disabled" :aria-label="$t('common.delete')" :title="$t('common.delete')" @click="$emit('delete', exercise.id)"><Trash2 class="h-3.5 w-3.5" /></button>
-      </div>
+    </div>
+
+    <button
+      type="button"
+      class="exercise-preview group"
+      :aria-label="$t('workout.enlargePreview', { name: exercise.name })"
+      :title="$t('workout.enlargePreview', { name: exercise.name })"
+      aria-haspopup="dialog"
+      @click="$emit('preview', exercise)"
+    >
+      <span class="absolute inset-0">
+        <ExerciseImage :exercise="exercise" class="h-full w-full rounded-[10px]" />
+      </span>
+      <span class="preview-zoom" aria-hidden="true"><Expand class="h-3.5 w-3.5" /></span>
+    </button>
+
+    <div class="exercise-card-body">
+      <h3 class="mt-2 truncate text-[13px] font-semibold leading-snug text-foreground" :title="exercise.name">
+        {{ exercise.name }}
+      </h3>
+      <p class="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] text-muted-foreground">
+        <span class="font-semibold tabular-nums text-foreground">{{ exercise.sets }} × {{ exercise.reps }}</span>
+        <span v-if="exercise.weightKg != null" class="tabular-nums">{{ exercise.weightKg }} kg</span>
+        <span v-if="exercise.restSeconds != null" class="inline-flex items-center gap-1 tabular-nums">
+          <Timer class="h-3 w-3 opacity-75" />
+          {{ $t('workout.seconds', { count: exercise.restSeconds }) }}
+        </span>
+        <span v-if="exercise.tempo" class="tabular-nums">{{ $t('workout.tempo') }} {{ exercise.tempo }}</span>
+      </p>
+      <p
+        v-if="exercise.notes"
+        class="mt-1 line-clamp-2 whitespace-pre-wrap break-words text-[11px] leading-snug text-muted-foreground"
+        :title="exercise.notes"
+      >
+        {{ exercise.notes }}
+      </p>
+      <p
+        v-if="exercise.alternative"
+        class="mt-0.5 truncate text-[10.5px] leading-snug text-muted-foreground/90"
+        :title="exercise.alternative"
+      >
+        <span class="font-medium text-foreground/75">{{ $t('workout.alternative') }}:</span> {{ exercise.alternative }}
+      </p>
     </div>
   </article>
 </template>
+
 <script setup lang="ts">
 import { Check, Expand, Pencil, Timer, Trash2 } from 'lucide-vue-next'
 import { useModuleAccess } from '@/lib/workspaceScope'
 import type { Exercise } from '../stores/workout'
 import ExerciseImage from './ExerciseImage.vue'
-withDefaults(defineProps<{ exercise: Exercise; disabled?: boolean; showCompletion?: boolean }>(), { showCompletion: true })
+
+withDefaults(defineProps<{ exercise: Exercise; disabled?: boolean; showCompletion?: boolean; stepNumber?: number }>(), { showCompletion: true })
 defineEmits<{ edit: [exercise: Exercise]; delete: [id: string]; toggle: [id: string]; preview: [exercise: Exercise] }>()
 const { canWrite } = useModuleAccess('workout')
 </script>
+
 <style scoped>
-.exercise-row { container-type: inline-size; }
-.exercise-row-layout { position: relative; display: flex; align-items: center; gap: 16px; }
-.exercise-row-leading { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; }
-.exercise-row-leading:empty { display: none; }
-.exercise-preview { position: relative; display: block; flex-shrink: 0; width: clamp(160px, 23cqi, 224px); aspect-ratio: 3 / 2; border-radius: .75rem; cursor: zoom-in; }
-.exercise-prescription { font-size: 14px; color: hsl(var(--foreground) / .85); }
-.exercise-row-actions { align-self: flex-start; }
-.exercise-row-actions:empty { display: none; }
-.preview-zoom { position: absolute; right: .125rem; bottom: .125rem; display: inline-flex; align-items: center; justify-content: center; width: 1.125rem; height: 1.125rem; border-radius: .375rem; background: hsl(var(--card) / .95); color: hsl(var(--foreground)); opacity: 0; transition: opacity 150ms; }
-.exercise-preview:hover .preview-zoom, .exercise-preview:focus-visible .preview-zoom { opacity: 1; }
-.exercise-notes { display: flex; flex-wrap: wrap; gap: .25rem .75rem; font-size: .6875rem; line-height: 1.6; overflow-wrap: anywhere; }
-.exercise-notes > div { display: flex; min-width: 0; gap: .375rem; }
-.exercise-notes dt { flex-shrink: 0; color: hsl(var(--muted-foreground)); }
-.exercise-notes dd { color: hsl(var(--foreground) / .85); }
-@container (max-width: 480px) {
-  .exercise-row-layout { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
-  .exercise-preview { grid-column: 1 / -1; grid-row: 1; width: 100%; }
-  .exercise-row-leading { position: absolute; z-index: 1; top: 8px; left: 8px; padding: 3px 5px; border: 1px solid hsl(var(--border) / .5); border-radius: 8px; background: hsl(var(--card) / .95); }
-  .exercise-row-copy { grid-column: 1; }
-  .exercise-row-actions { grid-column: 2; }
-  .preview-zoom { opacity: 1; }
+.exercise-card {
+  --exercise-image-fit: cover;
+  overflow: hidden;
 }
-.row-action { display: inline-flex; align-items: center; justify-content: center; height: 1.75rem; width: 1.75rem; border-radius: .5rem; color: hsl(var(--muted-foreground)); transition: background-color 150ms, color 150ms; }
-.row-action:hover { background: hsl(var(--muted) / .6); color: hsl(var(--foreground)); }
+.exercise-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 22px;
+  margin-bottom: 6px;
+}
+.exercise-card-leading {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 5px;
+}
+.exercise-card-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+}
+.exercise-card-actions:empty { display: none; }
+.exercise-done-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding-inline: 8px;
+  border-radius: 999px;
+  background: hsl(152 40% 38% / .14);
+  color: hsl(152 42% 28%);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+:global(.dark) .exercise-done-pill {
+  background: hsl(152 45% 48% / .2);
+  color: hsl(152 55% 74%);
+}
+.exercise-preview {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: clamp(118px, 18dvh, 168px);
+  overflow: hidden;
+  border-radius: 10px;
+  cursor: zoom-in;
+}
+.preview-zoom {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: hsl(var(--card) / .9);
+  color: hsl(var(--foreground));
+  opacity: 0;
+  box-shadow: 0 2px 8px rgb(0 0 0 / .16);
+  transition: opacity 150ms ease;
+}
+.exercise-preview:hover .preview-zoom,
+.exercise-preview:focus-visible .preview-zoom { opacity: 1; }
+.exercise-card-body {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  padding-inline: 2px;
+  padding-bottom: 1px;
+  overflow-wrap: anywhere;
+}
+.row-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  width: 24px;
+  border-radius: 7px;
+  color: hsl(var(--muted-foreground));
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.row-action:hover {
+  background: hsl(var(--muted) / .7);
+  color: hsl(var(--foreground));
+}
 .row-action:disabled { opacity: .4; }
-button:focus-visible { outline: 2px solid hsl(var(--primary) / .4); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .preview-zoom { transition: none; } }
+button:focus-visible { outline: 2px solid hsl(var(--primary) / .45); outline-offset: 2px; }
+@media (hover: none) { .preview-zoom { opacity: .9; } }
+@media (prefers-reduced-motion: reduce) { .preview-zoom, .row-action { transition: none; } }
 </style>

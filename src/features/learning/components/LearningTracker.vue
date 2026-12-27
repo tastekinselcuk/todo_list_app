@@ -139,7 +139,7 @@ async function removeMistake(m:Mistake,restore=false){
 
 <template>
  <div class="learning-workspace space-y-3 min-w-0">
-  <div class="workspace-toolbar space-y-3">
+  <div class="workspace-toolbar space-y-2.5">
    <form v-if="view==='topics'&&canWrite" class="workspace-capture" @submit.prevent="saveSubject"><input v-model="newTitle" type="text" class="study-input flex-1 min-w-0" :maxlength="studyNameLimit" :disabled="disabled||working" :placeholder="t('study.newSubjectPlaceholder')" :aria-label="t('study.newSubject')" @keydown.enter="handleSubjectEnter" /><button type="button" class="study-btn study-template-action" :disabled="disabled||working" :aria-label="t('study.template')" :title="t('study.template')" @click="openPanel('template')"><Upload :size="14" /><span class="hidden sm:inline">{{ t('study.template') }}</span></button><button type="submit" class="workspace-add-button" :disabled="disabled||working||!validStudyName(newTitle,studyNameLimit)">{{ t('study.add') }}</button></form>
    <div class="flex flex-wrap items-center gap-2">
     <div v-if="view==='topics'" role="group" :aria-label="t('study.listMode')" class="study-list-modes"><button type="button" :aria-pressed="listMode==='subjects'" @click="listMode='subjects'"><BookOpen :size="14" />{{ t('study.subjectsLabel') }}</button><button type="button" :aria-pressed="listMode==='topics'" @click="listMode='topics'"><List :size="14" />{{ t('study.views.topics') }}</button></div>
@@ -148,6 +148,7 @@ async function removeMistake(m:Mistake,restore=false){
     <CustomSelect popover v-if="view==='mistakes'" v-model="mistakeFilter" :options="mistakeFilters" :disabled="store.mistakesLoading" size="sm" :aria-label="t('study.filter')" class="w-[124px]" />
 
     <button v-if="view==='mistakes'" type="button" class="study-btn ml-auto" :disabled="disabled||!store.subjects.some(s=>s.topics.some(topic=>!topic.archived))" @click="openMistake()"><Plus :size="14" />{{ t('study.addMistake') }}</button>
+    <slot name="sharedStatus" />
    </div>
   </div>
   <div v-if="store.error && !panel" role="alert" class="rounded-xl border border-border px-4 py-3 flex items-start justify-between gap-3 text-xs"><span>{{ t('study.errors.'+store.error) }}</span><button class="text-primary shrink-0" :disabled="store.isLoading" @click="store.fetchSubjects()">{{ t('study.retry') }}</button></div>

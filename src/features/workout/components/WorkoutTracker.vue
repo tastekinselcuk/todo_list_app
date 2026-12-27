@@ -1,14 +1,15 @@
 <template>
   <div class="workout-view w-full min-w-0 space-y-4">
     <template v-if="!activeRoutine">
-      <div class="workspace-toolbar space-y-4">
-        <form v-if="canWrite" class="flex flex-wrap items-center gap-2.5" @submit.prevent="createProgram">
-          <input v-model="newRoutineTitle" type="text" maxlength="120" required :disabled="store.isSaving || store.isLoading" :aria-label="t('workout.programName')" :placeholder="t('workout.routinePlaceholder')" class="workout-input h-10 min-w-40 flex-1" />
-          <CustomSelect v-model="newRoutineDay" :options="dayOptions" :disabled="store.isSaving || store.isLoading" :aria-label="t('workout.programDay')" class="w-36 shrink-0" />
+      <div class="workspace-toolbar space-y-2.5">
+        <form v-if="canWrite" class="workspace-entry-grid" style="--entry-option-width: 9rem" @submit.prevent="createProgram">
+          <input v-model="newRoutineTitle" type="text" maxlength="120" required :disabled="store.isSaving || store.isLoading" :aria-label="t('workout.programName')" :placeholder="t('workout.routinePlaceholder')" class="workout-input h-10 min-w-0 w-full" />
+          <CustomSelect v-model="newRoutineDay" :options="dayOptions" :disabled="store.isSaving || store.isLoading" :aria-label="t('workout.programDay')" class="min-w-0 w-full" />
           <button type="submit" :disabled="store.isSaving || store.isLoading || !newRoutineTitle.trim()" class="workspace-add-button">{{ t('common.add') }}</button>
         </form>
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border/40 pb-3">
           <div class="flex items-center gap-2"><h2 class="text-xs font-semibold">{{ t('workout.programs') }}</h2><span class="rounded-md bg-muted/50 px-1.5 py-0.5 text-[10px] tabular-nums text-muted-foreground">{{ store.routines.length }}</span></div>
+          <slot name="sharedStatus" />
         </div>
       </div>
 
@@ -25,12 +26,13 @@
     </template>
 
     <template v-else>
-      <div class="workspace-toolbar space-y-4">
+      <div class="workspace-toolbar space-y-2.5">
         <header :data-search-record="activeRoutine.id" class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex min-w-0 items-center gap-2.5">
             <button type="button" class="icon-button shrink-0" :aria-label="t('workout.back')" :title="t('workout.back')" @click="activeId = ''"><ArrowLeft class="h-4 w-4" /></button>
             <div class="min-w-0"><h2 class="break-words text-sm font-semibold">{{ activeRoutine.title }}</h2><p class="mt-0.5 text-[11px] text-muted-foreground">{{ dayLabel(activeRoutine.day_of_week) }} · {{ t('workout.exercisesCount', { count: activeRoutine.exercises.length }) }}</p></div>
           </div>
+          <slot name="sharedStatus" />
           <div v-if="canWrite" class="flex shrink-0 items-center gap-1">
             <button type="button" class="icon-button" :disabled="store.isSaving" :aria-label="t('workout.editProgram')" :title="t('workout.editProgram')" @click="editProgram(activeRoutine)"><Pencil class="h-3.5 w-3.5" /></button>
             <button type="button" class="icon-button" :disabled="store.isSaving" :aria-label="t('workout.duplicateProgram')" :title="t('workout.duplicateProgram')" @click="duplicateProgram(activeRoutine.id)"><Copy class="h-3.5 w-3.5" /></button>
@@ -39,8 +41,8 @@
           </div>
         </header>
         <div v-if="activeRoutine.exercises.length" class="space-y-2">
-          <div class="flex items-center justify-between gap-2 text-[11px] text-muted-foreground"><span class="tabular-nums">{{ t('workout.completedCount', { completed, total: activeRoutine.exercises.length }) }}</span><button v-if="canWrite && completed" type="button" :disabled="store.isSaving" class="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors hover:bg-muted/50 hover:text-foreground" @click="resetProgram"><RotateCcw class="h-3 w-3" />{{ t('workout.resetRoutine') }}</button></div>
-          <div class="h-0.5 overflow-hidden rounded-full bg-border/40"><div class="h-full rounded-full bg-primary/70 transition-[width] duration-300 motion-reduce:transition-none" :style="{ width: progress + '%' }" /></div>
+          <div class="flex items-center justify-between gap-2 text-[11px] text-muted-foreground"><span class="inline-flex items-center gap-2 tabular-nums"><span class="font-medium text-foreground/85">{{ t('workout.completedCount', { completed, total: activeRoutine.exercises.length }) }}</span><span class="text-muted-foreground/80">{{ t('workout.progressPercent', { percent: progress }) }}</span></span><button v-if="canWrite && completed" type="button" :disabled="store.isSaving" class="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors hover:bg-muted/50 hover:text-foreground" @click="resetProgram"><RotateCcw class="h-3 w-3" />{{ t('workout.resetRoutine') }}</button></div>
+          <div class="h-1 overflow-hidden rounded-full bg-border/50"><div class="h-full rounded-full bg-primary/80 transition-[width] duration-300 motion-reduce:transition-none" :style="{ width: progress + '%' }" /></div>
         </div>
       </div>
 

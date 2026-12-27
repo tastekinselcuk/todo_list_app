@@ -19,7 +19,7 @@
 
   <div v-else :data-app-screen="currentView" class="bg-gradient-to-br from-background to-muted relative selection:bg-primary/30" :class="currentView === 'chat' ? 'h-dvh max-h-dvh overflow-hidden' : 'min-h-screen'">
     
-    <WorkspaceRail :model-value="currentWorkspaceModule" :active-page="currentView" :enabled="enabledModules" :workspace-name="workspaces.active?.name" :chat-unread-count="chatStore.totalUnreadCount" @update:model-value="goToWorkspace" @search="openWorkspaceAction('search')" @trash="openWorkspaceAction('trash')" @community="navigate('community')" @chat="navigate('chat')" @analytics="navigate('analytics')" @settings="navigate('settings')" @manage="openWorkspaceSettings" />
+    <WorkspaceRail :model-value="currentWorkspaceModule" :active-view="currentWorkspaceView || targetWorkspaceView" :active-page="currentView" :enabled="enabledModules" :workspace-name="workspaces.active?.name" :chat-unread-count="chatStore.totalUnreadCount" @update:model-value="goToWorkspace" @search="openWorkspaceAction('search')" @trash="openWorkspaceAction('trash')" @community="navigate('community')" @chat="navigate('chat')" @analytics="navigate('analytics')" @settings="navigate('settings')" @manage="openWorkspaceSettings" />
 
     <Teleport :to="actionsHost" :disabled="!actionsHost">
       <UserProfileMenu :class="{ 'app-profile': !actionsHost }" :active-view="currentView" :visible="!!actionsHost || isNavbarVisible" :embedded="!!actionsHost" :docked="isTimerDocked" @profile="openProfile()" @settings="navigate('settings')" @edit="openProfile()" @logout="handleLogout('local')" @reveal="revealNavigation">
@@ -36,7 +36,6 @@
       @expand="placeTimer(true)" @collapse="placeTimer(false)" @close="hideTimerPanel" @focus-task="openFocusTask" />
 
     <div class="app-content workspace-layout px-4 sm:px-6"
-      :data-workspace-wide="currentView === 'workspace' && settingsStore.isFullScreen ? '' : undefined"
       :data-page-layout="currentView !== 'workspace' ? '' : undefined"
       :data-chat-full="currentView === 'chat' && !isTimerDocked ? '' : undefined"
       :data-docked="isTimerDocked ? '' : undefined"
@@ -56,7 +55,7 @@
           <WorkspaceCustomizer :focus-account="accountFocusRequest" :focus-workspaces="workspaceFocusRequest" :initial-section="settingsSection" @section-change="handleSettingsSectionChange" @open-profile="openProfile()" @logout="handleLogout" />
         </div>
 
-        <div v-else-if="currentView === 'workspace'" class="workspace-width-transition mx-auto w-full min-w-0">
+        <div v-else-if="currentView === 'workspace'" class="mx-auto w-full min-w-0">
           <WorkspaceTabs ref="workspaceTabs" :key="workspaces.sessionKey" :initialTab="targetWorkspaceTab" :initial-view="targetWorkspaceView" :navigation-request="workspaceNavigationRequest" :header-inset="isTimerDocked && isNavbarVisible ? workspaceHeaderHeight : 0" @pinned="workspacePinned = $event" @header-offset="headerOffset = $event" @active-module="rememberWorkspaceModule" @active-view="rememberWorkspaceView" @trash-change="handleTrashChange" @manage-workspaces="openWorkspaceSettings" @open-finance-analysis="openFinanceAnalysis" />
         </div>
 
@@ -412,13 +411,13 @@ watch(currentView, async () => {
   window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
 })
 
-const goToWorkspace = (moduleId: string) => {
+const goToWorkspace = (moduleId: string, view?: string) => {
   if (!enabledModules.value.includes(moduleId)) return
   pendingWorkspaceAction.value = null
   if(currentWorkspaceModule.value!==moduleId)currentWorkspaceView.value=undefined
   currentWorkspaceModule.value = moduleId
   targetWorkspaceTab.value = moduleId
-  targetWorkspaceView.value = ({ tasks: 'calendar', finance: 'transaction', learning: 'topics' } as Record<string, string>)[moduleId]
+  targetWorkspaceView.value = view || ({ tasks: 'calendar', finance: 'transaction', learning: 'topics' } as Record<string, string>)[moduleId]
   workspaceNavigationRequest.value++
   currentView.value = 'workspace'
 }
@@ -645,7 +644,7 @@ const handleLogout = async (scope: 'local' | 'global' = 'local') => {
 .profile-host.app-profile { position:fixed; transition: right 230ms cubic-bezier(.22,1,.36,1); }
 .app-content { min-width:0; padding-top:var(--app-top-space,4.25rem); transition: padding-top 260ms cubic-bezier(.22,1,.36,1), padding-left 240ms cubic-bezier(.22,1,.36,1), padding-right 240ms cubic-bezier(.22,1,.36,1); }
 @media (max-width:1023px) { .app-content { padding-top:max(4.25rem,var(--app-top-space,4.25rem)); } }
-.workspace-width-transition, .page-width-transition { transition: max-width 300ms cubic-bezier(.22,1,.36,1); }
+.page-width-transition { transition: max-width 300ms cubic-bezier(.22,1,.36,1); }
 .app-clock { display:inline-flex; align-items:center; justify-content:center; flex:none; height:38px; min-width:38px; gap:9px; padding-inline:10px; border:1px solid hsl(var(--border)/.7); border-radius:999px; background:hsl(var(--background)/.45); color:hsl(var(--foreground)); font-size:14px; font-weight:600; font-variant-numeric:tabular-nums; }
 .app-clock:has(span) { padding-inline:14px; }
 .app-clock svg { color:hsl(var(--muted-foreground)); }
@@ -666,12 +665,12 @@ const handleLogout = async (scope: 'local' | 'global' = 'local') => {
   body:has([data-workspace-rail][data-pinned-open]) {
     --workspace-sidebar-inset:calc(var(--workspace-rail-open-width) + 22px);
     --workspace-content-shift:0px;
-    --workspace-wide-max:100%;
+    --standalone-page-max:100%;
   }
   body:has([data-workspace-assistant]) {
     --workspace-right-inset:calc(var(--workspace-ai-user-width, var(--workspace-ai-open-width)) + 22px);
     --workspace-content-shift:0px;
-    --workspace-wide-max:100%;
+    --standalone-page-max:100%;
   }
   body:has([data-workspace-rail][data-pinned-open]):has([data-workspace-assistant]) {
     --workspace-ai-open-width:clamp(296px, 23vw, 368px);
@@ -679,8 +678,7 @@ const handleLogout = async (scope: 'local' | 'global' = 'local') => {
   body:has([data-workspace-assistant]) .profile-host.app-profile,
   body:has([data-workspace-assistant]) .pomodoro-dock { right:var(--workspace-right-inset); }
   .app-content.workspace-layout { padding-left:var(--workspace-sidebar-inset,90px); padding-right:var(--workspace-right-inset,24px); }
-  .workspace-layout[data-workspace-wide] .page-width-transition,
-  .workspace-layout[data-page-layout] .page-width-transition { max-width:var(--workspace-wide-max,98%); }
+  .workspace-layout[data-page-layout] .page-width-transition { max-width:var(--standalone-page-max,98%); }
   body:has([data-app-screen="chat"]):has([data-workspace-rail]) { --workspace-sidebar-inset:82px; --workspace-right-inset:10px; --workspace-content-shift:0px; }
   body:has([data-app-screen="chat"] .workspace-layout):has([data-workspace-rail][data-pinned-open]) { --workspace-sidebar-inset:calc(var(--workspace-rail-open-width) + 22px); --workspace-right-inset:10px; --workspace-content-shift:0px; }
   body:has([data-app-screen="chat"]):has([data-workspace-assistant]) { --workspace-right-inset:calc(var(--workspace-ai-user-width, var(--workspace-ai-open-width)) + 30px); }
@@ -693,7 +691,7 @@ const handleLogout = async (scope: 'local' | 'global' = 'local') => {
 .fade-slide-enter-from { opacity: 0; transform: translateY(8px); }
 .fade-slide-leave-to { opacity: 0; transform: translateY(-5px); }
 @media (prefers-reduced-motion: reduce) {
-  .app-content, .workspace-width-transition, .page-width-transition, .fade-slide-enter-active, .fade-slide-leave-active { transition: none; }
+  .app-content, .page-width-transition, .fade-slide-enter-active, .fade-slide-leave-active { transition: none; }
   .fade-slide-enter-from, .fade-slide-leave-to { transform: none; }
 }
 </style>

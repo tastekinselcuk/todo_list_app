@@ -11,10 +11,10 @@
     <!-- Full-Viewport Desktop Split Messenger Shell (WhatsApp / Telegram / Teams Standard) -->
     <section
       v-else
-      class="grid h-full min-h-0 w-full flex-1 grid-cols-1 overflow-hidden rounded-[22px] border border-border/65 bg-card/85 shadow-[0_12px_40px_rgb(0,0,0,0.055)] backdrop-blur-xl lg:grid-cols-[350px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)]"
+      class="grid h-full min-h-0 w-full flex-1 grid-cols-1 gap-2 overflow-hidden lg:gap-3 lg:grid-cols-[350px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)]"
     >
       <!-- LEFT MASTER PANE: TITLE, SEARCH, SEGMENTED TABS & CONVERSATIONS -->
-      <aside class="flex min-h-0 flex-col border-b border-border/50 bg-card/90 lg:border-b-0 lg:border-r">
+      <aside class="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border/60 bg-card/80">
         <!-- Integrated Header inside Left Pane (no wasted vertical page title above) -->
         <div class="shrink-0 space-y-3 border-b border-border/45 px-4 pb-3 pt-4">
           <div class="flex items-center justify-between gap-2">
@@ -728,7 +728,8 @@
       </aside>
 
       <!-- RIGHT DETAIL PANE: HEADER + CHAT CANVAS + SLIM COMPOSER BAR (OR COMMUNITY HUB) -->
-      <main class="flex min-h-0 flex-col">
+      <main class="min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border/60 bg-card/60"
+        :class="activeMainTab === 'chats' && !selectedConv ? 'hidden lg:flex' : 'flex'">
         <!-- CHAT DETAIL CANVAS -->
         <template v-if="activeMainTab === 'chats'">
           <div

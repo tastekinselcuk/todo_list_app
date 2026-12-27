@@ -60,7 +60,7 @@ function harness(authOverride) {
   let nextId = 1
   let clock = 1_800_000_000_000
   const enabled = vue.ref(['plans', 'detailed', 'pomodoro'])
-  const settings = vue.reactive({ isFullScreen: false, isPomodoroDocked:false, pomodoroDurations:{focus:25,shortBreak:5,longBreak:15}, async flushPreferences(){}, isModuleActive: id => enabled.value.includes(id) })
+  const settings = vue.reactive({ isPomodoroDocked:false, pomodoroDurations:{focus:25,shortBreak:5,longBreak:15}, async flushPreferences(){}, isModuleActive: id => enabled.value.includes(id) })
   const workspaces = vue.reactive({ loaded: true, activeId: 'one', sessionKey: 'owner:one', binding() {}, reset() {}, async load() { return true } })
   const theme = vue.reactive({ theme: 'light', initializeTheme() {}, toggleTheme() { this.theme = this.theme === 'light' ? 'dark' : 'light' } })
   const document = { title: 'Todo', activeElement: null, fonts: { ready: Promise.resolve() }, querySelector: () => null,
@@ -99,6 +99,7 @@ function harness(authOverride) {
     '@/lib/navigationScroll': scroll, '@/lib/workspaceReminders': { startWorkspaceReminders: () => () => {} },
     '@/lib/accountProfile': account,
     '@/lib/workspaceSections': workspaceSections, '@/lib/workspaceNavigation': workspaceNavigation,
+    '@/stores/workspaceTabs': { useWorkspaceTabsStore: () => ({ isModulePromoted: () => false }) },
     '@/lib/publicProfile': { PUBLIC_PROFILE_EVENT: 'app-open-public-profile', openPublicProfile() {} },
     '@/lib/appRouter': appRouter,
     '@/features/analytics/lib/focusService': { focusJournal: () => undefined },
@@ -133,8 +134,11 @@ function harness(authOverride) {
     addEventListener() {}, removeEventListener() {},
     getRootNode() { return document },
     focus() {}, select() {}, showModal() { this.open = true }, close() { this.open = false }, querySelector() { return null } })
+  const root = host('root')
+  const body = host('body')
   const renderer = vue.createRenderer({
     createElement: host, createText: text => ({ ...host('text'), text }), createComment: text => ({ ...host('comment'), text }),
+    querySelector: selector => selector === 'body' ? body : null,
     insert(node, parent, anchor) {
       if (node.parent) node.parent.children.splice(node.parent.children.indexOf(node), 1)
       const index = anchor ? parent.children.indexOf(anchor) : -1
@@ -146,7 +150,6 @@ function harness(authOverride) {
     patchProp(node, key, previous, next) { node.props[key] = next; if (key === 'style') Object.assign(node.style, next) },
     parentNode: node => node?.parent, nextSibling: node => node?.parent?.children[node.parent.children.indexOf(node) + 1],
   })
-  const root = host('root')
   function nodes(node = root) { return [node, ...node.children.flatMap(child => nodes(child))] }
   const find = predicate => nodes().find(predicate)
   const text = node => String(node?.text || '') + (node?.children || []).map(text).join('')
@@ -498,23 +501,19 @@ test('unified analytics preserves report filters and opens chart details with on
  }finally{app.unmount()}
 })
 
-test('full-page surfaces keep a stable width while only workspace modules use the width toggle',async()=>{
-  const h=harness(),settings=h.dependencies['@/stores/settings'].useSettingsStore()
+test('workspace and standalone pages use stable widths without a size switch',async()=>{
+  const h=harness()
   const app=h.renderer.createApp(h.component('src/App.vue'));app.config.globalProperties.$t=key=>key
   const layout=()=>h.find(node=>node.props.class?.includes('app-content'))
   try{
     app.mount(h.root);await settle()
     assert.equal(layout().props['data-page-layout'],undefined)
-    settings.isFullScreen=true;await settle();assert.equal(layout().props['data-workspace-wide'],'')
+    assert.equal(layout().props['data-workspace-wide'],undefined)
+    assert.doesNotMatch(fs.readFileSync('src/views/WorkspaceTabs.vue','utf8'),/workspace-width-button|isFullScreen/)
     for(const view of ['app.analytics','app.settings']){
       h.click(h.find(node=>node.props['aria-label']===view));await settle()
       assert.equal(layout().props['data-page-layout'],'')
       assert.equal(layout().props['data-workspace-wide'],undefined)
-      settings.isFullScreen=false;await settle()
-      assert.equal(layout().props['data-page-layout'],'','pinned sidebars also reserve room in narrow mode')
-      assert.equal(layout().props['data-workspace-wide'],undefined)
-      settings.isFullScreen=true;await settle()
-      assert.equal(layout().props['data-workspace-wide'],undefined,'workspace width preference must not resize standalone pages')
     }
     const appSource=fs.readFileSync('src/App.vue','utf8')
     assert.match(appSource,/\.workspace-layout\[data-page-layout\]\s+\.page-width-transition/)
@@ -923,4 +922,51 @@ test('an Outlook connection return opens the calendar without replacing applicat
  h.dependencies['@/views/WorkspaceTabs.vue']={default:{props:['initialTab','initialView'],setup(props){mounts.push({tab:props.initialTab,view:props.initialView});return()=>vue.h('div','Calendar')}}}
  const app=h.renderer.createApp(h.component('src/App.vue'));app.config.globalProperties.$t=key=>key
  try{app.mount(h.root);await settle();assert.equal(mounts[0].tab,'tasks');assert.equal(mounts[0].view,'calendar');assert.deepEqual(replaced,['https://app.test/']);assert.deepEqual(messages[0],['connectedCalendars.return.connected','success'])}finally{app.unmount()}
+})
+
+test('the module places sharing details once, keeps the viewer warning and leaves private forms clear',async()=>{
+  const h=harness(), spaces=h.dependencies['@/stores/workspaces'].useWorkspacesStore()
+  const binding=vue.ref({shared:true,role:'viewer',members:2})
+  spaces.binding=()=>binding.value
+  h.dependencies['@/lib/workspaceScope']={moduleLoadKey:Symbol()}
+  const Pane=h.component('src/components/ui/WorkspaceModulePane.vue')
+  const moduleComponent={setup:(_, {slots})=>()=>vue.h('section',null,['Entry',slots.sharedStatus?.()])}
+  const app=h.renderer.createApp({setup:()=>()=>vue.h(Pane,{tabId:'plans',moduleComponent})})
+  try {
+    app.mount(h.root);await settle()
+    assert.equal(h.text(h.root),'Entrysharing.sharedStatussharing.readOnlyStatus')
+    binding.value.role='owner';await settle()
+    assert.match(h.text(h.root),/^Entrysharing\.sharedStatus/)
+    assert.doesNotMatch(h.text(h.root),/readOnlyStatus/)
+    binding.value=null;await settle()
+    assert.doesNotMatch(h.text(h.root),/sharing\./)
+  }finally{app.unmount()}
+})
+
+test('sticky workspace toolbar projects viewport canvas without fixed attachment or darkening tint and AI assistant floats cleanly',()=>{
+  const css=fs.readFileSync('src/index.css','utf8')
+  const toolbarBefore=css.match(/\.workspace-shell\s+\.workspace-toolbar::before\s*\{[^}]*\}/)?.[0]||''
+  assert.ok(toolbarBefore,'expected .workspace-toolbar::before rule')
+  assert.doesNotMatch(toolbarBefore,/--workspace-canvas\)\s+fixed|background-attachment\s*:\s*fixed|color-mix\(/)
+  assert.match(toolbarBefore,/background-image:\s*var\(--workspace-canvas\)/)
+  assert.match(toolbarBefore,/--toolbar-bg-w/)
+  assert.match(toolbarBefore,/--toolbar-bg-x/)
+  assert.match(toolbarBefore,/--toolbar-bg-y/)
+  assert.match(toolbarBefore,/inset:\s*-6px 0 -10px;/)
+  assert.match(toolbarBefore,/opacity:\s*0/)
+  assert.match(css,/\.workspace-shell\[data-scrolled\]:not\(\[data-long-toolbar\]\)\s+\.workspace-toolbar::before\s*\{[^}]*opacity:\s*1/)
+  const scrollSrc=fs.readFileSync('src/lib/workspaceScroll.ts','utf8')
+  assert.match(scrollSrc,/toggleAttribute\('data-scrolled', nextScrolled\)/)
+  assert.match(scrollSrc,/toggleAttribute\('data-scrolled', false\)/)
+  assert.match(scrollSrc,/--toolbar-bg-w/)
+  const formCss=fs.readFileSync('src/features/PeriodicTasks/components/PeriodicTaskForm.vue','utf8')
+  assert.doesNotMatch(formCss,/\.routine-input\s*\{[^}]*backdrop-blur-sm/)
+  const tabsSrc=fs.readFileSync('src/views/WorkspaceTabs.vue','utf8')
+  assert.match(tabsSrc,/<Teleport to="body">[\s\S]*data-open-ai-assistant/)
+  assert.match(tabsSrc,/bottomInset:\s*10/)
+  assert.doesNotMatch(tabsSrc,/padding-bottom:\s*40px/)
+  const assistantSrc=fs.readFileSync('src/features/ai/components/WorkspaceAssistant.vue','utf8')
+  assert.match(assistantSrc,/\.workspace-ai-sidebar\s*\{[^}]*inset:\s*10px 10px 10px auto;/)
+  const appSrc=fs.readFileSync('src/App.vue','utf8')
+  assert.match(appSrc,/body:has\(\[data-workspace-assistant\]\)/)
 })

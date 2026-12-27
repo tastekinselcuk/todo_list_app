@@ -75,6 +75,7 @@
       </div>
     </div>
     <button v-if="hasActiveFilters" type="button" @click="clearAllFilters" :aria-label="t('todo.clearFilters')" :title="t('todo.clearFilters')" class="filter-button filter-idle w-8 !justify-center !px-0"><X class="h-3.5 w-3.5" /></button>
+    <slot />
   </div>
 </template>
 

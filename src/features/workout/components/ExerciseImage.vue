@@ -62,7 +62,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.pose-frame { position: absolute; inset: 0; width: 100%; height: 100%; padding: var(--exercise-image-padding, 0); object-fit: contain; object-position: center; opacity: 0; }
+.pose-frame { position: absolute; inset: 0; width: 100%; height: 100%; padding: var(--exercise-image-padding, 0); object-fit: var(--exercise-image-fit, contain); object-position: center; opacity: 0; }
 .pose-ready.pose-still { opacity: 1; }
 /* Both loaded frames stay mounted. A 2.4 s loop holds each pose for 1.2 s;
    changing a frame never starts another image request or changes the card's size. */

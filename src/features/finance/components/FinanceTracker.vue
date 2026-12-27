@@ -1,8 +1,8 @@
 <template>
-  <div class="workspace-content space-y-4" style="--workspace-default-max: 84rem">
+  <div class="workspace-content space-y-4">
     <div class="workspace-toolbar">
       <div class="flex flex-wrap items-end justify-between gap-2.5 border-b border-border/50 pb-3.5">
-        <div class="min-w-0 flex-1">
+        <div class="finance-entry min-w-0">
           <FinanceEntryForm
             v-if="store.summary && store.status!=='setup'"
             :key="draftId+tab"
@@ -16,7 +16,7 @@
           />
         </div>
 
-        <div class="flex shrink-0 flex-wrap items-end gap-1.5">
+        <div class="ml-auto flex shrink-0 flex-wrap items-end gap-1.5">
           <div v-if="tab==='transaction'" class="space-y-1">
             <span class="finance-label font-medium">{{ t('finance.period') }}</span>
             <div class="inline-flex h-9 items-center rounded-xl border border-border/50 bg-background/55 px-0.5">
@@ -41,6 +41,7 @@
             <RefreshCw class="h-4 w-4" :class="(store.loading || store.pricing) && 'animate-spin motion-reduce:animate-none'" />
           </button>
         </div>
+        <slot name="sharedStatus" />
       </div>
     </div>
 
@@ -413,6 +414,8 @@ useModuleLoad(async()=>{if(await store.load())void store.refreshPrices()})
 </script>
 
 <style scoped>
+.finance-entry { flex: 1 1 min(100%, 50rem); container-type: inline-size; }
+.finance-entry:empty { display: none; }
 .finance-edit-dialog{width:calc(100vw - 32px);max-width:680px;max-height:calc(100dvh - 32px);margin:auto;padding:0;overflow-y:auto;border:1px solid hsl(var(--border));border-radius:18px;background:hsl(var(--card));color:hsl(var(--foreground));box-shadow:0 24px 80px rgb(0 0 0 / .2)}
 .finance-edit-dialog::backdrop{background:rgb(0 0 0 / .4);backdrop-filter:blur(2px)}
 </style>

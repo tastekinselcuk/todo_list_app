@@ -42,10 +42,9 @@
         </button>
       </div>
 
-      <!-- Unified Group Workspace Card -->
-      <section class="overflow-hidden rounded-2xl border border-border/60 bg-card/70 shadow-sm backdrop-blur-md">
+      <section class="min-w-0">
         <!-- Compact & Premium Hero Header -->
-        <div class="border-b border-border/40 p-4.5 sm:p-6">
+        <div class="pb-3">
           <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div class="flex min-w-0 items-center gap-4">
               <GroupAvatar :name="detail.name" :tone="detail.avatar_tone" :url="detail.avatar_url" size="lg" class="shadow-sm shrink-0" />
@@ -148,7 +147,7 @@
         </div>
 
         <!-- Group Internal Tabs Navigation -->
-        <nav class="flex items-center gap-1 border-b border-border/40 px-4 pt-1 sm:px-6" role="tablist">
+        <nav class="flex items-center gap-1 overflow-x-auto border-b border-border/60" role="tablist">
           <button
             v-for="tab in visibleGroupTabs"
             :key="tab.id"
@@ -176,7 +175,7 @@
         </nav>
 
         <!-- TAB CONTENT -->
-        <div class="p-4 sm:p-6">
+        <div class="pt-4">
           <!-- TAB 1: LIVE STUDY DESK & LEADERBOARD (2-COLUMN PREMIUM WORKSPACE) -->
           <div v-if="activeTab === 'leaderboard'" class="grid grid-cols-1 gap-6 lg:grid-cols-12">
             <!-- LEFT MAIN COLUMN: Live Desk & Leaderboard -->

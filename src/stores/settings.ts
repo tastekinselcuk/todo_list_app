@@ -8,7 +8,6 @@ import { supabase } from '@/lib/supabase'
 import { readStorage, writeStorage, readStoredJSON, writeStoredJSON, supportedLanguage } from '@/lib/storage'
 
 export interface UserPreferences {
-  workspaceWide: boolean
   pomodoroPlacement: 'card' | 'navbar'
   language: 'en' | 'tr'
   theme: 'light' | 'dark'
@@ -16,8 +15,8 @@ export interface UserPreferences {
   pomodoroDurations: { focus: number; shortBreak: number; longBreak: number }
 }
 type PreferencePatch = Partial<UserPreferences>
-const keys = ['workspaceWide', 'pomodoroPlacement', 'language', 'theme', 'themePalette', 'pomodoroDurations'] as const
-const systemDefaults = (): UserPreferences => ({ workspaceWide: false, pomodoroPlacement: 'card', language: 'en',
+const keys = ['pomodoroPlacement', 'language', 'theme', 'themePalette', 'pomodoroDurations'] as const
+const systemDefaults = (): UserPreferences => ({ pomodoroPlacement: 'card', language: 'en',
   theme: typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
   themePalette: 'classic',
   pomodoroDurations: { focus: 25, shortBreak: 5, longBreak: 15 } })
@@ -27,7 +26,7 @@ export function normalizePreferences(input: unknown, defaults = systemDefaults()
   const validDurations = durations && Number.isInteger(durations.focus) && durations.focus >= 10 && durations.focus <= 90
     && Number.isInteger(durations.shortBreak) && durations.shortBreak >= 3 && durations.shortBreak <= 30
     && Number.isInteger(durations.longBreak) && durations.longBreak >= 5 && durations.longBreak <= 45
-  return { workspaceWide: typeof value.workspaceWide === 'boolean' ? value.workspaceWide : defaults.workspaceWide,
+  return {
     pomodoroPlacement: value.pomodoroPlacement === 'card' || value.pomodoroPlacement === 'navbar' ? value.pomodoroPlacement : defaults.pomodoroPlacement,
     language: value.language === 'en' || value.language === 'tr' ? value.language : defaults.language,
     theme: value.theme === 'light' || value.theme === 'dark' ? value.theme : defaults.theme,
@@ -37,7 +36,7 @@ export function normalizePreferences(input: unknown, defaults = systemDefaults()
 
 export const useSettingsStore = defineStore('settings', () => {
   const workspaces = useWorkspacesStore()
-  const legacy = (): UserPreferences => normalizePreferences({ workspaceWide: readStorage('ui_fullScreen') === 'true',
+  const legacy = (): UserPreferences => normalizePreferences({
     language: supportedLanguage(), theme: readStorage('app-theme') as UserPreferences['theme'] })
   const preferences = ref<UserPreferences>(legacy())
   const preferenceSyncStatus = ref<'local' | 'loading' | 'saved' | 'pending' | 'setup'>('local')
@@ -53,7 +52,6 @@ export const useSettingsStore = defineStore('settings', () => {
     // Compatibility keys preserve the last device language/theme before login.
     writeStorage('ui_language', values.language)
     writeStorage('app-theme', values.theme)
-    writeStorage('ui_fullScreen', String(values.workspaceWide))
     i18n.global.locale.value = values.language
   }
   function scheduleSave() {
@@ -149,7 +147,6 @@ export const useSettingsStore = defineStore('settings', () => {
     if (saveTimer) clearTimeout(saveTimer)
     if (typeof window !== 'undefined') { window.removeEventListener('online', onOnline);window.removeEventListener('pagehide', onPageHide) }
   })
-  const isFullScreen = computed({ get: () => preferences.value.workspaceWide, set: value => patchPreferences({ workspaceWide: value }) })
   const isPomodoroDocked = computed({ get: () => preferences.value.pomodoroPlacement === 'navbar', set: value => patchPreferences({ pomodoroPlacement: value ? 'navbar' : 'card' }) })
   const language = computed({ get: () => preferences.value.language, set: value => patchPreferences({ language: value }) })
   const theme = computed({ get: () => preferences.value.theme, set: value => patchPreferences({ theme: value }) })
@@ -167,7 +164,7 @@ export const useSettingsStore = defineStore('settings', () => {
     return workspaces.setModules(modules)
   }
   const isModuleActive = (id: string) => activeModules.value.includes(id)
-  return { activeModules, isSettingsLoaded, isFullScreen, isPomodoroDocked, language, theme, themePalette, pomodoroDurations,
+  return { activeModules, isSettingsLoaded, isPomodoroDocked, language, theme, themePalette, pomodoroDurations,
     preferences: computed(() => readonly(preferences.value)), preferenceSyncStatus, patchPreferences, loadPreferences, flushPreferences,
     loadSettings, toggleModule, isModuleActive }
 })

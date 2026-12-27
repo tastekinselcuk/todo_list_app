@@ -651,7 +651,7 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
               CHAT_QUICK_REACTIONS: ['👍', '❤️', '😂', '😮', '😢', '🙏'],
               useChatStore: () => chatStoreStub,
             },
-            '@/stores/settings': { useSettingsStore: () => ({ isFullScreen: false }) },
+            '@/stores/settings': { useSettingsStore: () => ({}) },
             '@/stores/profile': {
               useProfileStore: () => ({
                 async blockUser() { return { success: true, code: '' } },

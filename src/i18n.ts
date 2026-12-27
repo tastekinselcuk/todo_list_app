@@ -15,8 +15,18 @@ export const i18n = createI18n({
 })
 
 if (import.meta.hot) {
-  import.meta.hot.accept(['./locales/en', './locales/tr'], ([nextEn, nextTr]) => {
-    if (nextEn?.default) i18n.global.setLocaleMessage('en', nextEn.default)
-    if (nextTr?.default) i18n.global.setLocaleMessage('tr', nextTr.default)
+  const applyLocale = (lang: 'en' | 'tr', messages: typeof en) => {
+    i18n.global.setLocaleMessage(lang, messages)
+    const current = i18n.global.locale.value
+    if (current === lang) {
+      i18n.global.locale.value = lang === 'en' ? 'tr' : 'en'
+      i18n.global.locale.value = lang
+    }
+  }
+  import.meta.hot.accept('./locales/en', mod => {
+    if (mod?.default) applyLocale('en', mod.default)
+  })
+  import.meta.hot.accept('./locales/tr', mod => {
+    if (mod?.default) applyLocale('tr', mod.default)
   })
 }

@@ -1,9 +1,13 @@
 <template>
  <div ref="libraryRoot" class="activity-library workspace-content mx-auto space-y-3">
-  <div class="workspace-toolbar space-y-3">
+  <div class="workspace-toolbar space-y-2.5">
    <template v-if="!opened">
     <form v-if="canWrite" class="flex items-center gap-2" @submit.prevent="createCollection"><input v-model="newName" class="activity-input flex-1" maxlength="80" :placeholder="t('activityLibrary.collectionPlaceholder')" :aria-label="t('activityLibrary.collectionName')" :disabled="working||store.setupRequired" /><button type="submit" class="workspace-add-button" :disabled="working||store.isLoading||store.setupRequired||!newName.trim()">{{ t('common.add') }}</button></form>
-    <div class="activity-breadcrumb"><span>{{ t(showArchived?'activityLibrary.archivedCollections':'activityLibrary.collections') }}</span><button v-if="hasArchives||showArchived" type="button" class="activity-subtle" @click="showArchived=!showArchived"><Archive :size="13" />{{ t(showArchived?'activityLibrary.showActive':'activityLibrary.showArchived') }}</button></div>
+    <div v-if="hasArchives||showArchived||$slots.sharedStatus" class="activity-collection-tools">
+     <span v-if="showArchived">{{ t('activityLibrary.archivedCollections') }}</span>
+     <button v-if="hasArchives||showArchived" type="button" class="activity-subtle" @click="showArchived=!showArchived"><Archive :size="13" />{{ t(showArchived?'activityLibrary.showActive':'activityLibrary.showArchived') }}</button>
+     <slot name="sharedStatus" />
+    </div>
    </template>
    <template v-else>
     <div class="activity-breadcrumb"><button type="button" class="activity-back" :aria-label="t('activityLibrary.back')" @click="opened=''"><ArrowLeft :size="16" /></button><button class="activity-subtle" @click="opened=''">{{ t('activityLibrary.collections') }}</button><ChevronRight :size="12" class="opacity-40" /><span class="activity-collection-title"><span v-if="currentCollection" class="activity-color-dot" :style="{backgroundColor:currentCollection.color}" />{{ collectionName }}</span><button v-if="canWrite&&currentCollection" type="button" class="activity-icon ml-auto" :aria-label="t('activityLibrary.editCollection')" @click="editCollection(currentCollection)"><MoreHorizontal :size="17" /></button></div>
@@ -29,20 +33,39 @@
       </div>
      </div>
     </div>
-    <div class="activity-list-filters"><CustomSelect v-model="typeFilter" :options="filterTypes" size="sm" variant="ghost" popover :aria-label="t('activityLibrary.filterType')" class="w-[130px]" /><CustomSelect v-model="statusFilter" :options="statusOptions" size="sm" variant="ghost" popover :aria-label="t('activityLibrary.filterStatus')" class="w-[130px]" /><button v-if="canWrite&&!store.setupRequired" type="button" class="activity-subtle ml-1" @click="toggleCategoryForm"><Plus :size="12" />{{ t('activityLibrary.newCategory') }}</button><span class="activity-hint ml-auto">{{ t('activityLibrary.itemCount',{count:currentItems.length}) }}</span></div>
-    <div v-if="showCategoryForm&&canWrite&&!store.setupRequired" class="activity-category-creator">
+    <div v-if="!currentCollection?.archived_at&&!store.setupRequired" class="activity-categories-bar">
+     <span class="activity-hint shrink-0">{{ t('activityLibrary.categoriesLabel') }}:</span>
+     <button v-for="fixed in activityTypes" :key="fixed" type="button" class="activity-cat-chip is-fixed" :aria-pressed="typeFilter===fixed" @click="toggleCategoryFilter(fixed)">
+      <component :is="typeIcons[fixed]" :size="12" />{{ t('activities.types.'+fixed) }}
+     </button>
+     <span v-for="cat in store.categories" :key="cat.id" class="activity-cat-chip" :class="{selected:typeFilter===customCategoryKey(cat.id)}">
+      <button type="button" class="flex min-w-0 items-center gap-1.5 h-full" :aria-pressed="typeFilter===customCategoryKey(cat.id)" @click="toggleCategoryFilter(customCategoryKey(cat.id))">
+       <span class="activity-color-dot" :style="{backgroundColor:cat.color}" />
+       <span class="truncate">{{ cat.name }}</span>
+      </button>
+      <button v-if="canWrite" type="button" class="activity-cat-remove" :disabled="working" :aria-label="t('common.delete')+': '+cat.name" @click="deleteCategory(cat)"><X :size="11" /></button>
+     </span>
+     <button v-if="canWrite" type="button" class="activity-cat-add" :aria-expanded="showCategoryForm" @click="toggleCategoryForm"><Plus :size="11" />{{ t('activityLibrary.newCategory') }}</button>
+    </div>
+    <div v-if="showCategoryForm&&!currentCollection?.archived_at&&canWrite&&!store.setupRequired" class="activity-category-creator">
      <div class="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_140px_140px] gap-2">
       <input v-model="categoryName" class="activity-input !h-9 text-xs" maxlength="40" :placeholder="t('activityLibrary.categoryNamePlaceholder')" :aria-label="t('activityLibrary.categoryNamePlaceholder')" @keydown.enter.prevent="createCategory" />
       <input v-model="categoryWantLabel" class="activity-input !h-9 text-xs" maxlength="30" :placeholder="t('activityLibrary.categoryWantPlaceholder')" :aria-label="t('activityLibrary.wantStatusLabel')" />
       <input v-model="categoryDoneLabel" class="activity-input !h-9 text-xs" maxlength="30" :placeholder="t('activityLibrary.categoryDonePlaceholder')" :aria-label="t('activityLibrary.doneStatusLabel')" />
      </div>
      <div class="flex flex-wrap items-center justify-between gap-2">
-      <ColorPalette v-model="categoryColor" :options="collectionColors" allow-custom horizontal />
+      <ColorPalette class="flex-[1_1_320px] max-w-md" v-model="categoryColor" :options="collectionColors" allow-custom horizontal />
       <div class="flex items-center gap-1.5 ml-auto">
        <button type="button" class="activity-button !min-h-[32px]" :disabled="working" @click="showCategoryForm=false">{{ t('common.cancel') }}</button>
        <button type="button" class="activity-button is-primary !min-h-[32px]" :disabled="working||!categoryName.trim()" @click="createCategory">{{ t('common.save') }}</button>
       </div>
      </div>
+    </div>
+    <div class="activity-list-filters">
+     <CustomSelect v-model="typeFilter" :options="filterTypes" size="sm" variant="ghost" popover :aria-label="t('activityLibrary.filterType')" class="w-[130px]" />
+     <CustomSelect v-model="statusFilter" :options="statusOptions" size="sm" variant="ghost" popover :aria-label="t('activityLibrary.filterStatus')" class="w-[130px]" />
+     <span class="activity-hint ml-auto">{{ t('activityLibrary.itemCount',{count:currentItems.length}) }}</span>
+     <slot name="sharedStatus" />
     </div>
    </template>
   </div>
@@ -51,39 +74,29 @@
   <div v-if="store.isLoading&&!store.items.length&&!store.collections.length" class="activity-empty" role="status"><Loader2 :size="20" class="animate-spin mx-auto mb-2" />{{ t('activityLibrary.loading') }}</div>
   <Transition v-else name="activity-view" mode="out-in">
    <div v-if="!opened" key="collections" class="space-y-3">
-    <div v-if="!showArchived&&!store.setupRequired" class="activity-categories-section">
-     <div class="activity-categories-bar">
-      <span class="activity-hint shrink-0">{{ t('activityLibrary.categoriesLabel') }}:</span>
-      <span v-for="fixed in activityTypes" :key="fixed" class="activity-cat-chip is-fixed"><component :is="typeIcons[fixed]" :size="11" />{{ t('activities.types.'+fixed) }}</span>
-      <span v-for="cat in store.categories" :key="cat.id" class="activity-cat-chip">
-       <span class="activity-color-dot" :style="{backgroundColor:cat.color}" />
-       <span>{{ cat.name }}</span>
-       <button v-if="canWrite" type="button" class="activity-cat-remove" :disabled="working" :aria-label="t('common.delete')+': '+cat.name" @click="deleteCategory(cat)"><X :size="11" /></button>
-      </span>
-      <button v-if="canWrite" type="button" class="activity-cat-add" @click="toggleCategoryForm"><Plus :size="11" />{{ t('activityLibrary.newCategory') }}</button>
-     </div>
-     <div v-if="showCategoryForm&&canWrite" class="activity-category-creator mt-2">
-      <div class="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_140px_140px] gap-2">
-       <input v-model="categoryName" class="activity-input !h-9 text-xs" maxlength="40" :placeholder="t('activityLibrary.categoryNamePlaceholder')" :aria-label="t('activityLibrary.categoryNamePlaceholder')" @keydown.enter.prevent="createCategory" />
-       <input v-model="categoryWantLabel" class="activity-input !h-9 text-xs" maxlength="30" :placeholder="t('activityLibrary.categoryWantPlaceholder')" :aria-label="t('activityLibrary.wantStatusLabel')" />
-       <input v-model="categoryDoneLabel" class="activity-input !h-9 text-xs" maxlength="30" :placeholder="t('activityLibrary.categoryDonePlaceholder')" :aria-label="t('activityLibrary.doneStatusLabel')" />
-      </div>
-      <div class="flex flex-wrap items-center justify-between gap-2">
-       <ColorPalette v-model="categoryColor" :options="collectionColors" allow-custom horizontal />
-       <div class="flex items-center gap-1.5 ml-auto">
-        <button type="button" class="activity-button !min-h-[32px]" :disabled="working" @click="showCategoryForm=false">{{ t('common.cancel') }}</button>
-        <button type="button" class="activity-button is-primary !min-h-[32px]" :disabled="working||!categoryName.trim()" @click="createCategory">{{ t('common.save') }}</button>
-       </div>
-      </div>
-     </div>
-    </div>
     <p v-if="!store.collections.length&&!store.items.length" class="activity-hint mb-3 px-1">{{ t('activityLibrary.startHint') }}</p>
-    <div class="workspace-card-grid activity-collection-grid">
-     <article v-for="group in shownCollections" :key="group.id" class="activity-collection-card workspace-card">
+    <div class="activity-collection-grid">
+     <article v-for="group in shownCollections" :key="group.id" class="activity-collection-card">
       <button type="button" class="activity-collection-open" :aria-label="t('activityLibrary.openCollection',{name:group.name})" @click="opened=group.id">
-       <div class="flex items-center gap-2.5 pr-5"><Folder :size="18" :stroke-width="1.5" :style="{color:group.color}" /><h3>{{ group.name }}</h3></div>
-       <div class="activity-collection-preview"><span v-for="item in group.items.slice(0,4)" :key="item.id" class="activity-mini-cover"><img v-if="miniCoverImage(item)" :src="miniCoverImage(item)!" alt="" loading="lazy" referrerpolicy="no-referrer" @error="($event.target as HTMLImageElement).style.opacity='0'" /><component v-else :is="typeIcons[item.type]" :size="17" :stroke-width="1.3" /></span><span v-if="!group.items.length" class="activity-hint">{{ t('activityLibrary.emptyCollection') }}</span><span v-if="group.items.length>4" class="activity-hint ml-1">+{{ group.items.length-4 }}</span></div>
-       <div class="activity-collection-summary"><span>{{ t('activityLibrary.itemCount',{count:group.items.length}) }}</span><span v-if="group.done">{{ t('activityLibrary.completedCount',{count:group.done}) }}</span><ChevronRight :size="14" class="ml-auto opacity-50" /></div>
+       <div class="activity-collection-preview">
+        <div v-if="!group.items.length" class="activity-deck-empty">
+         <Folder :size="22" :stroke-width="1.5" :style="{color:group.color}" />
+         <span class="activity-hint">{{ t('activityLibrary.emptyCollection') }}</span>
+        </div>
+        <div v-else class="activity-deck" aria-hidden="true">
+         <span v-for="cover in group.covers" :key="cover.id" class="activity-mini-cover">
+          <component :is="typeIcons[cover.type]" :size="26" :stroke-width="1.4" />
+          <img v-if="cover.src" :src="cover.src" alt="" loading="lazy" referrerpolicy="no-referrer" @error="($event.target as HTMLImageElement).hidden=true" @load="($event.target as HTMLImageElement).hidden=false" />
+         </span>
+        </div>
+       </div>
+       <div class="activity-collection-meta">
+        <h3 :class="{'pr-8':canWrite&&group.id!==generalCollection}">{{ group.name }}</h3>
+        <div class="activity-collection-summary">
+         <span>{{ t('activityLibrary.itemCount',{count:group.items.length}) }}</span>
+         <template v-if="group.done"><span aria-hidden="true">·</span><span>{{ t('activityLibrary.completedCount',{count:group.done}) }}</span></template>
+        </div>
+       </div>
       </button>
       <button v-if="canWrite&&group.id!==generalCollection" type="button" class="activity-icon activity-collection-menu" :aria-label="t('activityLibrary.editCollection')+': '+group.name" @click="editCollection(group.source!)"><MoreHorizontal :size="16" /></button>
      </article>
@@ -134,7 +147,7 @@ const addInputPlaceholder=computed(()=>isCustomSelection.value?t('activityLibrar
 const shownCollections=computed(()=>{
  const groups:{id:string;name:string;color:string;source:ActivityCollection|null;items:ActivityItem[];done:number}[]=store.collections.filter(c=>Boolean(c.archived_at)===showArchived.value).map(c=>{const items=store.inCollection(c.id);return {id:c.id,name:c.name,color:c.color,source:c,items,done:items.filter(i=>i.status==='done').length}})
  if(!showArchived.value){const items=store.inCollection(generalCollection);if(items.length||!groups.length)groups.unshift({id:generalCollection,name:t('activityLibrary.general'),color:'currentColor',source:null,items,done:items.filter(i=>i.status==='done').length})}
- return groups
+ return groups.map(group=>({...group,covers:collectionCovers(group.items)}))
 })
 const filteredItems=computed(()=>{
  const catId=parseCustomCategoryKey(typeFilter.value)
@@ -294,6 +307,21 @@ async function addResult(result:SearchResult){const key=resultKey(result),id=add
  if(saved){addRequests.delete(key);searchQuery.value='';clearSearch()}
  return saved
 }
+function toggleCategoryFilter(key:string){
+ typeFilter.value=typeFilter.value===key?'all':key
+}
+function collectionCovers(items:ActivityItem[]){
+ const limit = 3
+ const photos = [], placeholders = []
+ for (const item of items) {
+  const {id,type} = item
+  const src = miniCoverImage(item)
+  if (src) photos.push({id,type,src})
+  else if (placeholders.length < limit) placeholders.push({id,type,src:null})
+  if (photos.length === limit) break
+ }
+ return [...photos,...placeholders].slice(0,limit)
+}
 function miniCoverImage(item:ActivityItem){
  const cachedKey=item.external_source==='google_places'?item.external_id:item.type==='place'&&item.external_source?`${item.external_source}:${item.external_id||item.id}`:null
  return activityImage(item.image_url)||(cachedKey?activityImage(getCachedPlacePhoto(cachedKey)?.uri):null)
@@ -373,5 +401,43 @@ async function removeItem(id:string){if(!canWrite.value)return;if(!await store.d
 useSearchReveal('activities',async(hit,isCurrent)=>{await store.loadItems(hit.record_id);if(!isCurrent())return;const groups=store.memberships.filter(m=>m.item_id===hit.record_id).map(m=>m.group_id);opened.value=groups.find(id=>store.collections.some(c=>c.id===id&&!c.archived_at))||groups[0]||generalCollection;statusFilter.value='all';typeFilter.value='all';clearSearch()})
 </script>
 <style scoped>
-.activity-breadcrumb{display:flex;align-items:center;gap:8px;min-height:28px;color:hsl(var(--muted-foreground));font-size:11px}.activity-breadcrumb>.activity-subtle:last-child{margin-left:auto}.activity-subtle{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:hsl(var(--muted-foreground))}.activity-subtle:hover{color:hsl(var(--foreground))}.activity-back{display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;flex-shrink:0}.activity-back:hover{background:hsl(var(--muted)/.5)}.activity-collection-title{display:flex;align-items:center;gap:7px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500;color:hsl(var(--foreground))}.activity-collection-grid{--workspace-card-min:14rem;gap:12px}.activity-items-grid{--workspace-card-min:18rem;gap:12px}.activity-collection-card{position:relative;border-radius:16px;background:hsl(var(--card));overflow:hidden}.activity-collection-open{display:flex;flex-direction:column;gap:17px;padding:17px;width:100%;min-height:156px;text-align:left}.activity-collection-open:hover{background:hsl(var(--muted)/.18)}.activity-collection-open:focus-visible{outline:2px solid hsl(var(--primary)/.5);outline-offset:-3px;border-radius:inherit}.activity-collection-card h3{font-size:13px;line-height:1.5;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.activity-collection-preview{display:flex;align-items:center;gap:6px;min-height:42px}.activity-mini-cover{display:flex;align-items:center;justify-content:center;width:32px;height:42px;border-radius:5px;overflow:hidden;background:linear-gradient(145deg,hsl(var(--primary)/.07),hsl(var(--muted)/.65));color:hsl(var(--muted-foreground)/.6)}.activity-mini-cover img{width:100%;height:100%;object-fit:cover}.activity-collection-summary{display:flex;align-items:center;gap:10px;font-size:10px;color:hsl(var(--muted-foreground));margin-top:auto}.activity-collection-menu{position:absolute;top:11px;right:9px}.activity-list-filters{display:flex;align-items:center;flex-wrap:wrap;gap:4px;border-bottom:1px solid hsl(var(--border)/.6);padding-bottom:8px}.activity-add{display:grid;grid-template-columns:120px minmax(0,1fr) auto auto;gap:7px;align-items:center}.activity-add.is-custom{grid-template-columns:120px minmax(0,1fr) auto}.activity-custom-composer{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;padding:8px 10px;border:1px solid hsl(var(--border)/.65);border-radius:12px;background:hsl(var(--muted)/.15)}.activity-categories-bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:2px 2px 4px}.activity-cat-chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:1px solid hsl(var(--border)/.7);border-radius:999px;background:hsl(var(--card));font-size:11px;color:hsl(var(--foreground))}.activity-cat-chip.is-fixed{background:hsl(var(--muted)/.35);border-color:transparent;color:hsl(var(--muted-foreground))}.activity-cat-remove{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;color:hsl(var(--muted-foreground));transition:background 150ms,color 150ms}.activity-cat-remove:hover{background:hsl(var(--destructive)/.14);color:hsl(var(--destructive))}.activity-cat-add{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 10px;border:1px dashed hsl(var(--border));border-radius:999px;font-size:11px;color:hsl(var(--muted-foreground));transition:border-color 150ms,color 150ms,background 150ms}.activity-cat-add:hover{border-color:hsl(var(--primary)/.5);color:hsl(var(--primary));background:hsl(var(--primary)/.05)}.activity-category-creator{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid hsl(var(--border)/.7);border-radius:14px;background:hsl(var(--card))}.activity-add-type{min-width:0}.activity-notice{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border:1px solid hsl(var(--border)/.6);border-radius:12px;font-size:12px;color:hsl(var(--muted-foreground))}.activity-empty{text-align:center;padding:30px 14px;color:hsl(var(--muted-foreground));font-size:12px}.activity-results{border:1px solid hsl(var(--border)/.65);border-radius:14px;padding:10px 12px;background:hsl(var(--muted)/.12)}.activity-results-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:6px}.activity-result{display:flex;align-items:center;gap:9px;padding:8px;border:1px solid transparent;border-radius:10px;text-align:left}.activity-result:hover:not(:disabled){border-color:hsl(var(--border));background:hsl(var(--card))}.activity-result:disabled{cursor:default}.activity-result-image{display:flex;align-items:center;justify-content:center;width:30px;height:42px;border-radius:4px;overflow:hidden;flex-shrink:0;background:hsl(var(--muted));color:hsl(var(--muted-foreground))}.activity-result-image img{width:100%;height:100%;object-fit:cover}.activity-view-enter-active{transition:opacity 180ms ease,transform 200ms cubic-bezier(.22,1,.36,1)}.activity-view-leave-active{transition:opacity 100ms ease}.activity-view-enter-from{opacity:0;transform:translateY(5px)}.activity-view-leave-to{opacity:0}@media(max-width:767px){.activity-custom-composer{grid-template-columns:1fr}}@media(max-width:479px){.activity-add{grid-template-columns:96px minmax(0,1fr) 38px 38px;gap:5px}.activity-add.is-custom{grid-template-columns:96px minmax(0,1fr) auto}.activity-add .activity-button{padding:8px}.activity-list-filters>.activity-hint{font-size:10px}}@media(prefers-reduced-motion:reduce){.activity-view-enter-active,.activity-view-leave-active{transition:none}.activity-view-enter-from{transform:none}}
+.activity-breadcrumb{display:flex;align-items:center;gap:8px;min-height:28px;color:hsl(var(--muted-foreground));font-size:11px}.activity-breadcrumb>.activity-subtle:last-child{margin-left:auto}.activity-subtle{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:hsl(var(--muted-foreground))}.activity-subtle:hover{color:hsl(var(--foreground))}.activity-back{display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;flex-shrink:0}.activity-back:hover{background:hsl(var(--muted)/.5)}.activity-collection-title{display:flex;align-items:center;gap:7px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500;color:hsl(var(--foreground))}.activity-collection-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,304px),352px));gap:36px clamp(32px,3.6vw,56px);padding:12px 10px 8px}.activity-items-grid{--workspace-card-min:18rem;gap:12px}.activity-collection-card{container-type:inline-size;position:relative;border-radius:16px;background:transparent;border:none;box-shadow:none;overflow:visible}.activity-collection-open{display:flex;flex-direction:column;gap:16px;padding:0 0 2px;width:100%;min-height:0;text-align:left;background:transparent;border-radius:16px}.activity-collection-open:focus-visible{outline:2px solid hsl(var(--primary)/.55);outline-offset:6px;border-radius:16px}.activity-collection-meta{display:flex;flex-direction:column;gap:3px;width:100%;min-width:0;padding:0 20px}.activity-collection-card h3{font-size:15px;line-height:1.4;font-weight:600;color:hsl(var(--foreground));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.activity-collection-summary{display:flex;width:100%;align-items:center;gap:6px;font-size:12px;line-height:1.4;color:hsl(var(--muted-foreground));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.activity-collection-menu{position:absolute;bottom:18px;right:16px;width:28px;height:28px;color:hsl(var(--muted-foreground))}.activity-list-filters{display:flex;align-items:center;flex-wrap:wrap;gap:4px;border-bottom:1px solid hsl(var(--border)/.6);padding-bottom:8px}.activity-add{display:grid;grid-template-columns:120px minmax(0,1fr) auto auto;gap:7px;align-items:center}.activity-add.is-custom{grid-template-columns:120px minmax(0,1fr) auto}.activity-custom-composer{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;padding:8px 10px;border:1px solid hsl(var(--border)/.65);border-radius:12px;background:hsl(var(--muted)/.15)}.activity-categories-bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:2px 2px 4px}.activity-cat-chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:1px solid hsl(var(--border)/.7);border-radius:999px;background:hsl(var(--card));font-size:11px;color:hsl(var(--foreground))}.activity-cat-chip.is-fixed{background:hsl(var(--muted)/.35);border-color:transparent;color:hsl(var(--muted-foreground))}.activity-cat-remove{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;color:hsl(var(--muted-foreground));transition:background 150ms,color 150ms}.activity-cat-remove:hover{background:hsl(var(--destructive)/.14);color:hsl(var(--destructive))}.activity-cat-add{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 10px;border:1px dashed hsl(var(--border));border-radius:999px;font-size:11px;color:hsl(var(--muted-foreground));transition:border-color 150ms,color 150ms,background 150ms}.activity-cat-add:hover{border-color:hsl(var(--primary)/.5);color:hsl(var(--primary));background:hsl(var(--primary)/.05)}.activity-category-creator{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid hsl(var(--border)/.7);border-radius:14px;background:hsl(var(--card))}.activity-add-type{min-width:0}.activity-notice{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border:1px solid hsl(var(--border)/.6);border-radius:12px;font-size:12px;color:hsl(var(--muted-foreground))}.activity-empty{text-align:center;padding:30px 14px;color:hsl(var(--muted-foreground));font-size:12px}.activity-results{border:1px solid hsl(var(--border)/.65);border-radius:14px;padding:10px 12px;background:hsl(var(--muted)/.12)}.activity-results-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:6px}.activity-result{display:flex;align-items:center;gap:9px;padding:8px;border:1px solid transparent;border-radius:10px;text-align:left}.activity-result:hover:not(:disabled){border-color:hsl(var(--border));background:hsl(var(--card))}.activity-result:disabled{cursor:default}.activity-result-image{display:flex;align-items:center;justify-content:center;width:30px;height:42px;border-radius:4px;overflow:hidden;flex-shrink:0;background:hsl(var(--muted));color:hsl(var(--muted-foreground))}.activity-result-image img{width:100%;height:100%;object-fit:cover}.activity-view-enter-active{transition:opacity 180ms ease,transform 200ms cubic-bezier(.22,1,.36,1)}.activity-view-leave-active{transition:opacity 100ms ease}.activity-view-enter-from{opacity:0;transform:translateY(5px)}.activity-view-leave-to{opacity:0}@media(max-width:767px){.activity-custom-composer{grid-template-columns:1fr}}@media(max-width:639px){.activity-collection-grid{grid-template-columns:minmax(0,1fr);gap:24px;padding:10px 6px 8px}}@media(max-width:479px){.activity-add{grid-template-columns:96px minmax(0,1fr) 38px auto;gap:5px}.activity-add.is-custom{grid-template-columns:96px minmax(0,1fr) auto}.activity-add .activity-button{padding:8px}.activity-list-filters>.activity-hint{font-size:10px}}@media(prefers-reduced-motion:reduce){.activity-view-enter-active,.activity-view-leave-active,.activity-mini-cover{transition:none}.activity-view-enter-from{transform:none}.activity-collection-card:hover .activity-mini-cover:first-child:not(:only-child){transform:rotate(-8deg)}.activity-collection-card:hover .activity-mini-cover:last-child:not(:only-child){transform:rotate(8deg)}.activity-collection-card:hover .activity-mini-cover:nth-child(2):not(:last-child){transform:translateY(-6px)}.activity-collection-card:hover .activity-mini-cover:only-child{transform:none}}
+
+@container (max-width: 360px) {
+  .activity-add { grid-template-columns:minmax(0,1fr) auto auto; }
+  .activity-add.is-custom { grid-template-columns:minmax(0,1fr) auto; }
+  .activity-add-type { grid-column:1 / -1; }
+}
+.activity-list-filters:has(.workspace-shared-status) > .activity-hint { margin-inline-start:8px; }
+.activity-collection-tools { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:11px; color:hsl(var(--muted-foreground)); }
+.activity-library .workspace-toolbar > .activity-collection-tools { margin-top:4px; }
+.activity-cat-chip { max-width:100%; }
+.activity-cat-chip.selected, .activity-cat-chip[aria-pressed="true"] { background:hsl(var(--primary)/.1); color:hsl(var(--primary)); border-color:hsl(var(--primary)/.35); }
+.activity-collection-preview {
+  display:flex; align-items:center; justify-content:center;
+  width:100%; min-height:clamp(158px, 50cqw, 180px); padding:14px 16px 10px;
+}
+.activity-deck-empty {
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px;
+  width:100%; height:clamp(144px, 48cqw, 162px); border-radius:16px;
+  border:1px dashed hsl(var(--border)/.75); background:hsl(var(--muted)/.18);
+}
+.activity-deck { display:flex; align-items:center; isolation:isolate; }
+.activity-mini-cover {
+  position:relative; display:grid; place-items:center; overflow:hidden;
+  width:clamp(92px, 32cqw, 116px); aspect-ratio: 5 / 6; border-radius:14px;
+  border:2px solid hsl(var(--background)); background:hsl(var(--muted));
+  color:hsl(var(--muted-foreground)); box-shadow:0 4px 12px rgb(0 0 0 / .16);
+  transition:transform 220ms cubic-bezier(.22, 1, .36, 1), box-shadow 220ms ease;
+}
+.activity-mini-cover img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.activity-mini-cover + .activity-mini-cover { margin-inline-start:max(-7cqw, -24px); }
+.activity-mini-cover:first-child:not(:only-child) { z-index:1; transform:rotate(-8deg); }
+.activity-mini-cover:last-child:not(:only-child) { z-index:1; transform:rotate(8deg); }
+.activity-mini-cover:nth-child(2):not(:last-child) { z-index:2; transform:translateY(-6px); box-shadow:0 8px 18px rgb(0 0 0 / .22); }
+.activity-mini-cover:only-child { z-index:2; }
+.activity-collection-card:hover .activity-mini-cover:first-child:not(:only-child) { transform:rotate(-10deg) translate(-2px, -1px); }
+.activity-collection-card:hover .activity-mini-cover:last-child:not(:only-child) { transform:rotate(10deg) translate(2px, -1px); }
+.activity-collection-card:hover .activity-mini-cover:nth-child(2):not(:last-child) { transform:translateY(-10px) scale(1.02); }
+.activity-collection-card:hover .activity-mini-cover:only-child { transform:translateY(-4px) scale(1.02); }
 </style>

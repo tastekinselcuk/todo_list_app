@@ -320,18 +320,18 @@ function preferenceFixture(options={}) {
 }
 async function settlePreferences(){await new Promise(resolve=>setImmediate(resolve));await vue.nextTick()}
 
-test('account preferences restore wide mode, dock, theme, language and timer durations immediately after F5 and sign-in',async()=>{
+test('account preferences restore dock, theme, language and timer durations immediately after F5 and sign-in',async()=>{
  const first=preferenceFixture();let reloaded
  try{
   await settlePreferences()
-  first.store.patchPreferences({workspaceWide:true,pomodoroPlacement:'navbar',theme:'dark',language:'tr',pomodoroDurations:{focus:40,shortBreak:8,longBreak:20}})
+  first.store.patchPreferences({pomodoroPlacement:'navbar',theme:'dark',language:'tr',pomodoroDurations:{focus:40,shortBreak:8,longBreak:20}})
   const snapshot=JSON.parse(first.memory.get('user-preferences:v1:owner'))
-  assert.equal(snapshot.preferences.workspaceWide,true);assert.equal(snapshot.preferences.pomodoroPlacement,'navbar')
+  assert.equal(snapshot.preferences.workspaceWide,undefined);assert.equal(snapshot.preferences.pomodoroPlacement,'navbar')
   await first.store.flushPreferences();assert.equal(first.store.preferenceSyncStatus,'saved')
   first.workspace.userId='';first.workspace.userId='owner';await settlePreferences()
-  assert.equal(first.store.isFullScreen,true);assert.equal(first.store.isPomodoroDocked,true)
+  assert.equal(first.store.language,'tr');assert.equal(first.store.isPomodoroDocked,true)
   reloaded=preferenceFixture({memory:first.memory,cloud:first.cloud})
-  assert.equal(reloaded.store.isFullScreen,true);assert.equal(reloaded.store.isPomodoroDocked,true)
+  assert.equal(reloaded.store.language,'tr');assert.equal(reloaded.store.isPomodoroDocked,true)
   await settlePreferences();assert.equal(reloaded.store.theme,'dark');assert.equal(reloaded.store.language,'tr')
   assert.equal(reloaded.store.pomodoroDurations.focus,40)
  }finally{reloaded?.close();first.close()}
@@ -340,53 +340,53 @@ test('account preferences restore wide mode, dock, theme, language and timer dur
 test('a fresh device loads cloud preferences without overwriting them with its defaults',async()=>{
  const cloud=new Map([['owner',{workspaceWide:true,pomodoroPlacement:'navbar',theme:'dark',language:'tr'}]])
  const f=preferenceFixture({cloud});try{
-  await settlePreferences();assert.equal(f.store.isFullScreen,true);assert.equal(f.store.isPomodoroDocked,true)
+  await settlePreferences();assert.equal(f.store.isFullScreen,undefined);assert.equal(f.store.isPomodoroDocked,true)
   await f.store.flushPreferences();assert.equal(f.calls.length,0,'reading existing settings must not upload device defaults')
  }finally{f.close()}
 })
 
 test('offline preference edits survive F5, stay scoped to their account, and retry with a partial patch',async()=>{
- const f=preferenceFixture({cloud:new Map([['owner',{workspaceWide:false,pomodoroPlacement:'card'}]])});let reloaded
+ const f=preferenceFixture({cloud:new Map([['owner',{theme:'light',pomodoroPlacement:'card'}]])});let reloaded
  try{
-  await settlePreferences();f.offline(true);f.store.isFullScreen=true;f.store.isPomodoroDocked=true
+  await settlePreferences();f.offline(true);f.store.theme='dark';f.store.isPomodoroDocked=true
   await f.store.flushPreferences();assert.equal(f.store.preferenceSyncStatus,'pending')
-  f.workspace.userId='other';assert.equal(f.store.isFullScreen,false);assert.equal(f.store.isPomodoroDocked,false)
+  f.workspace.userId='other';assert.equal(f.store.theme,'light');assert.equal(f.store.isPomodoroDocked,false)
   reloaded=preferenceFixture({memory:f.memory,cloud:f.cloud})
-  assert.equal(reloaded.store.isFullScreen,true);assert.equal(reloaded.store.isPomodoroDocked,true)
+  assert.equal(reloaded.store.theme,'dark');assert.equal(reloaded.store.isPomodoroDocked,true)
   await settlePreferences();await reloaded.store.flushPreferences()
-  assert.equal(reloaded.store.preferenceSyncStatus,'saved');assert.equal(reloaded.cloud.get('owner').workspaceWide,true)
-  assert.deepEqual(reloaded.calls.at(-1).args.patch,{workspaceWide:true,pomodoroPlacement:'navbar'})
+  assert.equal(reloaded.store.preferenceSyncStatus,'saved');assert.equal(reloaded.cloud.get('owner').theme,'dark')
+  assert.deepEqual(reloaded.calls.at(-1).args.patch,{theme:'dark',pomodoroPlacement:'navbar'})
  }finally{reloaded?.close();f.close()}
 })
 
 test('a late cloud read cannot undo edits already acknowledged by a save',async()=>{
- const f=preferenceFixture({cloud:new Map([['owner',{workspaceWide:false}]])})
+ const f=preferenceFixture({cloud:new Map([['owner',{theme:'light'}]])})
  try{
   await settlePreferences();const release=f.holdRead(),loading=f.store.loadPreferences()
-  f.store.isFullScreen=true;await f.store.flushPreferences();release();await loading
-  assert.equal(f.store.isFullScreen,true);assert.equal(f.cloud.get('owner').workspaceWide,true)
+  f.store.theme='dark';await f.store.flushPreferences();release();await loading
+  assert.equal(f.store.theme,'dark');assert.equal(f.cloud.get('owner').theme,'dark')
  }finally{f.close()}
 })
 
 test('preference writes preserve another device field and stale writes cannot update a new account',async()=>{
- const f=preferenceFixture({cloud:new Map([['owner',{workspaceWide:false,pomodoroPlacement:'card'}]])})
+ const f=preferenceFixture({cloud:new Map([['owner',{theme:'light',pomodoroPlacement:'card'}]])})
  try{
-  await settlePreferences();f.cloud.get('owner').pomodoroPlacement='navbar';f.store.isFullScreen=true
+  await settlePreferences();f.cloud.get('owner').pomodoroPlacement='navbar';f.store.theme='dark'
   await f.store.flushPreferences();assert.equal(f.cloud.get('owner').pomodoroPlacement,'navbar')
-  const release=f.holdWrite();f.store.isFullScreen=false;const saving=f.store.flushPreferences()
+  const release=f.holdWrite();f.store.theme='light';const saving=f.store.flushPreferences()
   f.workspace.userId='other';await settlePreferences();release();await saving
-  assert.equal(f.cloud.get('other'),undefined);assert.equal(f.store.isFullScreen,false)
+  assert.equal(f.cloud.get('other'),undefined);assert.equal(f.store.theme,'light')
   assert.equal(f.calls.at(-1).args.expected_user_id,'owner')
  }finally{f.close()}
 })
 
 test('editing while a preference save is in flight keeps the newer value pending until saved',async()=>{
- const f=preferenceFixture({cloud:new Map([['owner',{workspaceWide:false}]])})
+ const f=preferenceFixture({cloud:new Map([['owner',{theme:'light'}]])})
  try{
-  await settlePreferences();const release=f.holdWrite();f.store.isFullScreen=true
-  const saving=f.store.flushPreferences();f.store.isFullScreen=false;release();await saving
-  assert.equal(f.store.isFullScreen,false);assert.equal(f.store.preferenceSyncStatus,'pending')
-  await f.store.flushPreferences();assert.equal(f.cloud.get('owner').workspaceWide,false)
+  await settlePreferences();const release=f.holdWrite();f.store.theme='dark'
+  const saving=f.store.flushPreferences();f.store.theme='light';release();await saving
+  assert.equal(f.store.theme,'light');assert.equal(f.store.preferenceSyncStatus,'pending')
+  await f.store.flushPreferences();assert.equal(f.cloud.get('owner').theme,'light')
   assert.equal(f.store.preferenceSyncStatus,'saved')
  }finally{f.close()}
 })

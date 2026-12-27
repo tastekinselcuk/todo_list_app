@@ -1,6 +1,6 @@
 <template>
-  <div style="--workspace-default-max:48rem" class="workspace-content mx-auto space-y-4">
-    <div class="workspace-toolbar space-y-4">
+  <div class="workspace-content mx-auto space-y-4">
+    <div class="workspace-toolbar space-y-2.5">
       <PeriodicTaskForm v-if="canWrite" ref="formRef" :key="editingTask?.id || 'new'" :edit-task="editingTask" :loading="taskStore.isLoading || submitting" @submit="handleSubmit" @cancel="closeForm" />
       <div class="relative flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2.5">
         <div class="flex items-center gap-1" role="group" :aria-label="t('periodicTasks.view')">
@@ -10,6 +10,7 @@
           <button v-if="browserPermission!=='granted' && browserPermission!=='unsupported'" type="button" class="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[11px] text-muted-foreground transition-colors hover:bg-background/40 hover:text-foreground" :title="t(browserPermission==='denied'?'periodicTasks.notificationsDenied':'periodicTasks.enableNotificationsDesc')" @click="enableBrowserNotifications"><Bell class="h-3.5 w-3.5" />{{ t('periodicTasks.enableNotifications') }}</button>
           <span v-if="taskStore.todaysTasks.length" class="text-[11px] tabular-nums text-muted-foreground">{{ t('periodicTasks.completedToday',{done:taskStore.todaysCompletedCount,total:taskStore.todaysTasks.length}) }}</span>
         </div>
+        <slot name="sharedStatus" />
         <span v-if="taskStore.todaysTasks.length" class="pointer-events-none absolute bottom-[-1px] left-0 h-px bg-primary/70 transition-[width] duration-300 motion-reduce:transition-none" :style="{width:taskStore.progressPercent+'%'}" />
       </div>
     </div>

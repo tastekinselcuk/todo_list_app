@@ -1,12 +1,13 @@
 <template>
   <div class="relative z-10 w-full">
-    <VaultNotice><div style="--workspace-default-max:72rem" class="workspace-content mx-auto space-y-4">
+    <VaultNotice><div class="workspace-content mx-auto space-y-4">
       <template v-if="!isAuthenticated">
         <form v-if="isOwner" class="workspace-toolbar vault-create-form" @submit.prevent="handleInlineAddSession">
           <input v-model="inlineSessionName" type="text" maxlength="100" :placeholder="$t('secure.sessionNamePlaceholder')" :aria-label="$t('secure.sessionNamePlaceholder')" class="vault-field" :disabled="isLoading" />
           <button type="submit" class="workspace-add-button" :disabled="!inlineSessionName.trim() || isLoading"><Loader2 v-if="isLoading" class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />{{ $t('common.add') }}</button>
           <button v-if="isOwner" type="button" class="vault-control" @click="manager?.open('import')"><Upload class="h-3.5 w-3.5"/>{{ $t('vault.import') }}</button>
         </form>
+        <slot name="sharedStatus" />
         <div v-if="passwordSessions.length" class="vault-grid">
           <button v-for="session in passwordSessions" :key="session.id" type="button" class="workspace-card vault-session" @click="promptSessionUnlock(session)">
             <span class="vault-session-lock"><Lock class="h-4 w-4" /></span>
@@ -17,7 +18,7 @@
         <p v-else class="py-9 text-center text-xs text-muted-foreground">{{ $t('secure.noVaultsShort') }}</p>
       </template>
       <template v-else>
-        <div class="workspace-toolbar space-y-4">
+        <div class="workspace-toolbar space-y-2.5">
           <form v-if="canWrite" class="vault-entry-form" @submit.prevent="openAddNoteDialog">
             <input v-model="noteDraftTitle" type="text" maxlength="160" class="vault-field" :placeholder="$t('secure.noteTitlePlaceholder')" :aria-label="$t('secure.title')" :disabled="isLoading" />
             <CustomSelect v-model="noteDraftType" :options="noteTypeOptions" :aria-label="$t('secure.type')" size="md" class="w-full min-w-0" :disabled="isLoading" />
@@ -27,6 +28,7 @@
             <CustomSelect :model-value="currentSession?.id || ''" @update:model-value="switchVault" :options="vaultOptions" :aria-label="$t('secure.chooseVault')" size="sm" class="vault-selector w-40 max-w-full" :disabled="isLoading" popover />
             <button type="button" class="vault-control" :class="{'is-active':showDeleted}" :aria-pressed="showDeleted" :disabled="isLoading" @click="showDeleted=!showDeleted"><Trash2 class="h-3.5 w-3.5"/>{{ $t('vault.deleted') }}</button>
             <span class="px-1 text-[11px] tabular-nums text-muted-foreground">{{ $t('secure.recordCount',{count:visibleNotes.length}) }}</span>
+            <slot name="sharedStatus" />
             <div class="ml-auto flex items-center gap-1">
               <button v-if="canWrite" type="button" class="vault-icon vault-action" :disabled="isLoading" :aria-label="$t('secure.editSession')" :title="$t('secure.editSession')" @click="editSession(currentSession!)"><Edit class="h-3.5 w-3.5" /></button>
               <button v-if="isOwner" type="button" class="vault-icon vault-action" :disabled="isLoading" :aria-label="$t('vault.manage')" :title="$t('vault.manage')" @click="openManagement"><ShieldCheck class="h-3.5 w-3.5" /></button>

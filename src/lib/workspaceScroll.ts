@@ -7,7 +7,7 @@ export function createWorkspaceScroll(stage: HTMLElement, frame: HTMLElement, na
   const bottomInset = Math.max(0, options.bottomInset || 0)
   let headerInset = Math.max(minTopInset, options.headerInset || 0), targetInset = headerInset
   let insetAnimation: { from: number; started: number } | undefined
-  let pinned: boolean | undefined, resetAnchor = false
+  let pinned: boolean | undefined, scrolled = false, resetAnchor = false
   let reportedInset: number | undefined
   let observedToolbar: HTMLElement | null = null
   const observer = new ResizeObserver(refresh)
@@ -16,6 +16,22 @@ export function createWorkspaceScroll(stage: HTMLElement, frame: HTMLElement, na
   const stageTop = () => stage.getBoundingClientRect().top + window.scrollY
   const clamp = (value: number) => Math.max(0, Math.min(maxScroll, value))
 
+  function updateToolbarBackdrop(toolbar: HTMLElement | null) {
+    if (!toolbar || typeof frame.style?.setProperty !== 'function'
+      || typeof toolbar.getBoundingClientRect !== 'function'
+      || typeof viewport.getBoundingClientRect !== 'function') return
+    const canvasW = (typeof document !== 'undefined' && document.documentElement?.clientWidth) || window.innerWidth
+    const canvasH = window.innerHeight
+    if (canvasW > 0 && canvasH > 0) {
+      const tRect = toolbar.getBoundingClientRect()
+      const vRect = viewport.getBoundingClientRect()
+      frame.style.setProperty('--toolbar-bg-w', `${canvasW}px`)
+      frame.style.setProperty('--toolbar-bg-h', `${canvasH}px`)
+      frame.style.setProperty('--toolbar-bg-x', `${-Math.round(tRect.left)}px`)
+      frame.style.setProperty('--toolbar-bg-y', `${-Math.round(vRect.top - 6)}px`)
+    }
+  }
+
   function sync() {
     if (disposed) return
     const offset = window.scrollY - stageTop() + headerInset
@@ -23,6 +39,12 @@ export function createWorkspaceScroll(stage: HTMLElement, frame: HTMLElement, na
     if (nextPinned !== pinned) { pinned = nextPinned; options.onPinned?.(nextPinned) }
     expectedScroll = clamp(offset)
     if (Math.abs(viewport.scrollTop - expectedScroll) > .5) viewport.scrollTop = expectedScroll
+    const nextScrolled = expectedScroll > .5
+    if (nextScrolled !== scrolled) {
+      scrolled = nextScrolled
+      if (nextScrolled) updateToolbarBackdrop(observedToolbar)
+      frame.toggleAttribute('data-scrolled', nextScrolled)
+    }
   }
 
   function measure() {
@@ -50,6 +72,7 @@ export function createWorkspaceScroll(stage: HTMLElement, frame: HTMLElement, na
       if (toolbar) observer.observe(toolbar)
     }
     frame.toggleAttribute('data-long-toolbar', !!toolbar && toolbar.offsetHeight > Math.max(120, viewHeight - 120))
+    updateToolbarBackdrop(toolbar)
     sync()
   }
 
@@ -86,6 +109,8 @@ export function createWorkspaceScroll(stage: HTMLElement, frame: HTMLElement, na
     }
     expectedScroll = 0
     viewport.scrollTop = 0
+    scrolled = false
+    frame.toggleAttribute('data-scrolled', false)
     refresh()
   }
 
@@ -139,6 +164,7 @@ export function createWorkspaceScroll(stage: HTMLElement, frame: HTMLElement, na
       window.removeEventListener('resize', refresh)
       viewport.removeEventListener('scroll', reflectViewportScroll)
       document.removeEventListener('transitionend', ancestorTransition, true)
+      frame.toggleAttribute('data-scrolled', false)
       options.onPinned?.(false)
     },
   }

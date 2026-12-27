@@ -37,6 +37,27 @@ export function chooseWorkspaceSectionModule(section: WorkspaceSection, remember
 }
 
 export interface WorkspaceModuleOption {value:string;module:ModuleId;view?:string;label:string;icon:string}
+
+/**
+ * Modules whose internal page views may be promoted directly into the top tab bar
+ * when they are the sole enabled tab inside their workspace section.
+ */
+export const soloModuleViews: Partial<Record<ModuleId, readonly { view: string; label: string; icon: string }[]>> = {
+  tasks: [
+    { view: 'list', label: 'tasks.list', icon: 'List' },
+    { view: 'board', label: 'tasks.board', icon: 'Columns3' },
+    { view: 'calendar', label: 'tasks.calendar', icon: 'CalendarDays' },
+  ],
+}
+
+export function promotedSectionTabs(tabs: readonly WorkspaceModuleOption[]): WorkspaceModuleOption[] | null {
+  if (tabs.length !== 1 || tabs[0]!.view) return null
+  const module = tabs[0]!.module
+  const views = soloModuleViews[module]
+  if (!views?.length) return null
+  return views.map(item => ({ value: `${module}:${item.view}`, module, ...item }))
+}
+
 /** The content picker contains only the active section's enabled modules and their existing views. */
 export function getWorkspaceModuleOptions(enabled:readonly string[],activeModule:string):WorkspaceModuleOption[] {
   const section=getWorkspaceSections(enabled).find(item=>item.id===workspaceSectionFor(activeModule))

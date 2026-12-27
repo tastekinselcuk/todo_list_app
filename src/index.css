@@ -100,10 +100,10 @@
 .workspace-content {
   width: 100%;
   min-width: 0;
-  max-width: var(--workspace-content-max, var(--workspace-default-max, 64rem));
+  max-width: var(--workspace-default-max, 64rem);
 }
 
-/* Collection density follows its container, including the workspace width toggle. */
+/* Collection density follows its container. */
 .workspace-card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--workspace-card-min, 18rem)), 1fr));
@@ -114,16 +114,27 @@
 /* A temporary search destination marker; card colors and dimensions stay intact. */
 .search-revealed { outline: 2px solid hsl(var(--primary) / .4);outline-offset: 3px;scroll-margin-top: 6rem; }
 
-/* The document owns the scrollbar; this frame stays flush with the viewport. */
+/* The page and pinned tools share the theme gradient. Only individual cards
+   paint a surface. The clipped viewport is driven by document scrolling. */
+[data-app-screen="workspace"] {
+  --workspace-canvas: linear-gradient(to bottom right, hsl(var(--background)), hsl(var(--muted)));
+  --workspace-input-bg: color-mix(in srgb, hsl(var(--card)) 95%, hsl(var(--muted)));
+  --workspace-input-edge: color-mix(in srgb, hsl(var(--border)) 83%, hsl(var(--foreground)));
+  --workspace-surface: hsl(var(--card) / .86);
+  --workspace-gap: clamp(10px, 1vw, 16px);
+  background: var(--workspace-canvas) fixed;
+}
+.dark [data-app-screen="workspace"] {
+  --workspace-input-bg: color-mix(in srgb, hsl(var(--card)) 95%, hsl(var(--foreground)));
+}
 .workspace-shell {
   position: sticky;
   top: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--workspace-gap);
   overflow: hidden;
   isolation: isolate;
-  background-color: hsl(var(--card));
 }
 .workspace-navigation { flex: 0 0 auto; z-index: 40; }
 .workspace-viewport {
@@ -132,7 +143,38 @@
   overflow: hidden;
   overflow-anchor: none;
 }
-.workspace-module-content { display: flow-root; }
+.workspace-module-content { display: flow-root; padding-bottom: 16px; }
+
+/* Keep compound inputs on a single surface and leave menus and dialogs alone. */
+.workspace-shell .workspace-toolbar :is(
+  .capture-field, .workspace-capture input, .workspace-entry-grid input,
+  .finance-input, .vault-field, .activity-input, .routine-input
+) {
+  background-color: var(--workspace-input-bg);
+}
+.workspace-shell .workspace-toolbar :is(
+  .capture-field, .workspace-capture input, .workspace-entry-grid input,
+  .finance-input, .vault-field, .activity-input, .routine-input
+):not(:focus-within, [aria-invalid="true"]) {
+  border-color: var(--workspace-input-edge);
+}
+
+.workspace-shared-status {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px 6px;
+  margin-inline-start: auto;
+  color: hsl(var(--muted-foreground));
+  text-align: end;
+  font-size: 11px;
+  line-height: 16px;
+}
+.workspace-shell :is(.workspace-toolbar + .workspace-shared-status, .workspace-toolbar > .workspace-shared-status) {
+  margin-top: 4px;
+}
+.workspace-shell .workspace-toolbar + .workspace-shared-status + * { margin-top: 10px; }
 .workspace-shell .workspace-toolbar {
   position: sticky;
   top: 0;
@@ -142,12 +184,24 @@
 .workspace-shell .workspace-toolbar::before {
   content: '';
   position: absolute;
-  inset: -5px 0;
+  inset: -6px 0 -10px;
   z-index: -1;
   pointer-events: none;
-  background: hsl(var(--card));
+  background-image: var(--workspace-canvas);
+  background-repeat: no-repeat;
+  background-size: var(--toolbar-bg-w, 100vw) var(--toolbar-bg-h, 100vh);
+  background-position: var(--toolbar-bg-x, 0px) var(--toolbar-bg-y, 0px);
+  opacity: 0;
 }
+.workspace-shell[data-scrolled]:not([data-long-toolbar]) .workspace-toolbar::before {
+  opacity: 1;
+}
+.workspace-shell[data-long-toolbar] .workspace-toolbar::before { content: none; }
 .workspace-shell[data-long-toolbar] .workspace-toolbar { position: relative; top: auto; }
+@container (max-width: 800px) {
+  .workspace-shell[data-module="finance"] .workspace-toolbar { position: relative; }
+  .workspace-shell[data-module="finance"] .workspace-toolbar::before { content: none; }
+}
 .workspace-shell [data-search-record] { scroll-margin-block: 8px; }
 
 /* Creation and editing share one viewport-fitted note surface. */
@@ -159,6 +213,18 @@
 @media(prefers-reduced-motion:reduce){.context-panel{animation:none}}
 @media(max-width:639px){.note-edit-dialog{width:calc(100vw - 16px);height:calc(100dvh - 16px);max-height:calc(100dvh - 16px);border-radius:14px}.note-edit-form{padding:12px;gap:10px}}
 @media(prefers-reduced-motion:no-preference){.note-edit-dialog[open]{animation:note-editor-enter 180ms ease-out}@keyframes note-editor-enter{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}}
+
+/* Keep the selector and submit action together when the title needs a full line. */
+.workspace-entry-grid {
+  display: grid;
+  align-items: center;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) var(--entry-option-width, 11rem) auto;
+}
+@container (max-width: 480px) {
+  .workspace-entry-grid { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .workspace-entry-grid > :first-child { grid-column: 1 / -1; }
+}
 
 /* Shared lightweight capture controls across workspace modules. */
 .workspace-capture{display:flex;align-items:center;gap:10px;min-width:0}.workspace-add-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex-shrink:0;height:40px;min-width:62px;padding:0 20px;border:0;border-radius:12px;background:hsl(var(--primary));color:hsl(var(--primary-foreground));font-size:12px;font-weight:600;line-height:18px;box-shadow:0 1px 2px #0000000d;transition:background 160ms,opacity 160ms}.workspace-add-button:hover:not(:disabled){background:hsl(var(--primary)/.9)}.workspace-add-button:disabled{opacity:.45;cursor:default}.workspace-add-button:focus-visible{outline:2px solid hsl(var(--primary)/.4);outline-offset:3px}@media(prefers-reduced-motion:reduce){.workspace-add-button{transition:none}}

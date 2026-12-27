@@ -1,10 +1,11 @@
 <template>
   <div class="space-y-5 relative z-10 w-full flex flex-col items-center min-h-[400px]">
     
+    <slot v-if="currentView !== 'decks'" name="sharedStatus" />
     <div v-if="currentView === 'decks'" class="workspace-content space-y-6">
-      <div v-if="canWrite" class="workspace-toolbar flex flex-col sm:flex-row gap-2.5 w-full relative z-[60]">
-        <div class="relative flex-1 group">
-          <Layers class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground/50" />
+      <div v-if="canWrite" class="workspace-toolbar workspace-capture w-full relative z-[60]">
+        <div class="relative min-w-0 flex-1 group">
+          <Layers class="absolute z-10 pointer-events-none left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground/50" />
           <input
             v-model="newDeckTitle"
             @keyup.enter="handleAddDeck"
@@ -14,7 +15,7 @@
           />
         </div>
         
-        <div class="flex items-center gap-2">
+        <div class="flex shrink-0 items-center gap-2">
           <div class="relative w-10 h-10 rounded-xl border border-border/50 bg-background/50 backdrop-blur-sm shadow-sm overflow-hidden cursor-pointer hover:border-primary/40 transition-colors">
             <input v-model="newDeckColor" type="color" class="absolute -top-2 -left-2 w-14 h-14 cursor-pointer" />
           </div>
@@ -26,6 +27,7 @@
           </button>
         </div>
       </div>
+      <slot name="sharedStatus" />
 
       <div v-if="store.decks.length > 0" class="workspace-card-grid w-full">
         <div

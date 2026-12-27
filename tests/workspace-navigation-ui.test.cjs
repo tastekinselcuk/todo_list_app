@@ -17,18 +17,20 @@ function fixture({mobile=false,cache=new Map(),storageFailed=false}={}){
  const deps={vue:{...vue,Transition:(props,{slots})=>vue.h(vue.BaseTransition,{...props,onLeave(_element,done){queueMicrotask(done)}},slots)},'vue-i18n':{useI18n:()=>({t:key=>key})},'@/stores/workspaces':{useWorkspacesStore:()=>workspaces},'@/lib/workspaceScope':{useWorkspaceDraft:(key,value)=>{if(!drafts.has(key))drafts.set(key,vue.ref(value));return drafts.get(key)}}}
  const drag={}
  deps['vuedraggable']={default:{inheritAttrs:false,props:['modelValue','itemKey','tag'],emits:['start','end','update:modelValue'],setup(props,{attrs,slots,emit}){
-  drag.start=()=>emit('start');drag.end=()=>emit('end');drag.update=ids=>emit('update:modelValue',ids.map(id=>props.modelValue.find(item=>item.value===id)||{value:id}))
+  drag.start=(oldIndex=0)=>emit('start',{oldIndex});drag.end=originalEvent=>emit('end',{originalEvent});drag.update=ids=>emit('update:modelValue',ids.map(id=>props.modelValue.find(item=>item.value===id)||{value:id}))
   return()=>vue.h('div',attrs,props.modelValue.map(element=>slots.item({element})))
  }}}
  deps['@/lib/storage']={readStoredJSON(key,fallback,valid){try{const value=JSON.parse(cache.get(key));return valid(value)?value:fallback}catch{return fallback}},writeStoredJSON(key,value){if(storageFailed)return false;cache.set(key,JSON.stringify(value));return true}}
  const evaluate=source=>{const exports={};vm.compileFunction(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,['exports','require','document','window','HTMLElement','Node','navigator'])(exports,name=>deps[name]||require(name),doc,dom.window,dom.window.HTMLElement,dom.window.Node,dom.window.navigator);return exports}
  deps['./moduleCatalog']=evaluate(fs.readFileSync('src/lib/moduleCatalog.ts','utf8'));deps['@/lib/moduleCatalog']=deps['./moduleCatalog'];deps['@/lib/workspaceTabOrder']=evaluate(fs.readFileSync('src/lib/workspaceTabOrder.ts','utf8'));deps['@/lib/workspaceSections']=evaluate(fs.readFileSync('src/lib/workspaceSections.ts','utf8'))
+ deps.pinia={defineStore:(_id,setup)=>{let store;return ()=>store??=vue.reactive(setup())}}
+ deps['@/stores/workspaceTabs']=evaluate(fs.readFileSync('src/stores/workspaceTabs.ts','utf8'))
  const compile=name=>evaluate(compileScript(parse(fs.readFileSync(`src/components/ui/${name}.vue`,'utf8')).descriptor,{id:name,inlineTemplate:true}).content).default
  deps['./CustomSelect.vue']={default:compile('CustomSelect')};deps['./WorkspacePicker.vue']={default:compile('WorkspacePicker')}
  const Rail=compile('WorkspaceRail'),Picker=compile('WorkspaceModulePicker'),enabled=vue.ref(deps['./moduleCatalog'].moduleCatalog.map(item=>item.id))
- const choose=module=>{props.page='workspace';events.push(['module',module]);props.module=module;props.view=''}
+ const choose=(module,view)=>{props.page='workspace';events.push(['module',module]);props.module=module;props.view=view||''}
  const app=renderer.createApp({setup:()=>()=>vue.h('header',[
-  vue.h(Rail,{modelValue:props.module,activePage:props.page,enabled:enabled.value,workspaceName:workspaces.active?.name,'onUpdate:modelValue':choose,onSearch:()=>events.push(['search']),onTrash:()=>events.push(['trash']),onManage:()=>events.push(['manage']),onAnalytics:()=>{props.page='analytics';events.push(['analytics'])},onSettings:()=>{props.page='settings';events.push(['settings'])}}),
+  vue.h(Rail,{modelValue:props.module,activeView:props.view,activePage:props.page,enabled:enabled.value,workspaceName:workspaces.active?.name,'onUpdate:modelValue':choose,onSearch:()=>events.push(['search']),onTrash:()=>events.push(['trash']),onManage:()=>events.push(['manage']),onAnalytics:()=>{props.page='analytics';events.push(['analytics'])},onSettings:()=>{props.page='settings';events.push(['settings'])}}),
   vue.h(Picker,{modelValue:props.module,enabled:enabled.value,activeView:props.view,'onUpdate:modelValue':choose,onNavigate:(module,view)=>{props.module=module;props.view=view;events.push(['view',module,view])}}),
  ])})
  app.mount(doc.querySelector('main'))
@@ -191,7 +193,7 @@ test('every main section can reorder sibling tabs by dragging without changing s
    f.drag.start();f.drag.update([...original].reverse());f.drag.end();await f.flush()
    assert.deepEqual(ids(),[...original].reverse());assert.equal(f.props.module,selected);assert.equal(f.props.view,view)
    f.doc.querySelector('.workspace-module-tabs [role=tab]').click();await f.flush();assert.equal(f.props.module,selected,'a release click must not select the dragged tab')
-   assert.deepEqual(JSON.parse(cache.get(`workspace:owner:personal:section-tab-order:${section}:v1`)),[...original].reverse())
+   assert.deepEqual(JSON.parse(cache.get('workspace:owner:personal:tab-layout:v2'))[section],[...original].reverse())
   }
  }finally{f.close()}
  const reopened=fixture({cache});try{
@@ -226,5 +228,116 @@ test('invalid or stale drag updates never change order and blocked storage does 
   f.workspaces.activeId='team';await f.flush();f.drag.update(['code','plans','detailed','secure']);f.drag.end();await f.flush();assert.deepEqual(ids(),['plans','detailed','secure','code'])
   f.drag.start();f.drag.update(['code','plans','detailed','secure']);f.drag.end();await f.flush();assert.deepEqual(ids(),['code','plans','detailed','secure'])
   f.props.module='detailed';await f.flush();assert.deepEqual(ids(),['code','plans','detailed','secure'],'a normal tab switch keeps the current order even when storage is unavailable')
+ }finally{f.close()}
+})
+
+test('cross-section drag-and-drop previews target strip, inserts at gaps, drops on rail, cancels on Escape and persists across reopen',async()=>{
+ const cache=new Map(),f=fixture({cache})
+ const originalFromPoint=f.doc.elementFromPoint
+ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+ const tabIds=()=>Array.from(f.doc.querySelectorAll('.workspace-module-tabs:not(.tab-destination) [role=tab]')).map(tab=>tab.dataset.tabValue)
+ try{
+  f.props.module='tasks';f.props.view='calendar';await f.flush()
+  assert.deepEqual(tabIds(),['tasks','periodic'])
+
+  // 1. Escape cancels drag without modifying layout
+  f.drag.start(1)
+  const notesRail=f.doc.querySelector('.workspace-rail [data-section="notes"]')
+  f.doc.elementFromPoint=()=>notesRail
+  f.doc.dispatchEvent(new f.dom.window.MouseEvent('pointermove',{clientX:30,clientY:120,bubbles:true}))
+  await wait(320);await f.flush()
+  assert.ok(f.doc.querySelector('.tab-destination'),'hovering another section opens its drop preview strip')
+  f.doc.dispatchEvent(new f.dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))
+  await f.flush()
+  assert.equal(f.doc.querySelector('.tab-destination'),null)
+  assert.deepEqual(tabIds(),['tasks','periodic'])
+
+  // 2. Dragging periodic over notes rail and dropping at insertion gap (index 1, after plans)
+  f.drag.start(1)
+  f.doc.elementFromPoint=()=>notesRail
+  f.doc.dispatchEvent(new f.dom.window.MouseEvent('pointermove',{clientX:30,clientY:120,bubbles:true}))
+  await wait(320);await f.flush()
+  const strip=f.doc.querySelector('.tab-destination')
+  assert.ok(strip)
+  strip.getBoundingClientRect=()=>({left:100,right:500,top:10,bottom:44})
+  const previewTabs=Array.from(strip.querySelectorAll('[data-tab-value]'))
+  previewTabs.forEach((el,i)=>{el.getBoundingClientRect=()=>({left:100+i*100,right:200+i*100,top:10,bottom:44})})
+  f.doc.elementFromPoint=()=>strip
+  f.doc.dispatchEvent(new f.dom.window.MouseEvent('pointermove',{clientX:210,clientY:25,bubbles:true}))
+  await f.flush()
+  assert.ok(previewTabs[1].classList.contains('insert-before'),'pointer highlights exact gap inside preview strip')
+  f.drag.end({type:'pointerup',clientX:210,clientY:25})
+  await wait(25);await f.flush()
+  assert.equal(f.props.module,'periodic')
+  assert.deepEqual(tabIds(),['plans','periodic','detailed','secure','code'])
+
+  // 3. Verify persistence across reopen
+  const persisted=JSON.parse(cache.get('workspace:owner:personal:tab-layout:v2'))
+  assert.deepEqual(persisted.notes,['plans','periodic','detailed','secure','code'])
+  assert.deepEqual(persisted.planning,['tasks'])
+
+  // 4. Alt+ArrowUp moves periodic back? Check Alt+ArrowDown moves from notes -> planning
+  const periodicTab=f.doc.querySelector('[data-tab-value="periodic"]')
+  periodicTab.focus()
+  periodicTab.dispatchEvent(new f.dom.window.KeyboardEvent('keydown',{key:'ArrowDown',altKey:true,bubbles:true,cancelable:true}))
+  await f.flush()
+  assert.deepEqual(tabIds(),['tasks','periodic'])
+
+  // 5. Dropping directly on rail appends to target section
+  f.drag.start(1)
+  const financeRail=f.doc.querySelector('.workspace-rail [data-section="finance"]')
+  f.doc.elementFromPoint=()=>financeRail
+  f.drag.end({type:'pointerup',clientX:30,clientY:300})
+  await f.flush()
+  assert.deepEqual(tabIds(),['finance:transaction','finance:position','periodic'])
+ }finally{
+  f.doc.elementFromPoint=originalFromPoint
+  f.close()
+ }
+ const reopened=fixture({cache})
+ try{
+  reopened.props.module='finance';reopened.props.view='transaction';await reopened.flush()
+  assert.deepEqual(Array.from(reopened.doc.querySelectorAll('.workspace-module-tabs [role=tab]')).map(tab=>tab.dataset.tabValue),['finance:transaction','finance:position','periodic'])
+ }finally{reopened.close()}
+})
+
+test('when tasks is the sole tab in its section, list/board/calendar promote into the top bar and collapse back when grouped',async()=>{
+ const cache=new Map(),f=fixture({cache})
+ const tabIds=()=>Array.from(f.doc.querySelectorAll('.workspace-module-tabs [role=tab]')).map(tab=>tab.dataset.tabValue)
+ const activeTab=()=>f.doc.querySelector('.workspace-module-tabs [aria-selected="true"]')
+ try{
+  f.props.module='tasks';f.props.view='calendar';await f.flush()
+  assert.deepEqual(tabIds(),['tasks','periodic'])
+
+  // Move periodic out of planning -> tasks is now alone in planning
+  const periodicTab=f.doc.querySelector('[data-tab-value="periodic"]')
+  periodicTab.focus()
+  periodicTab.dispatchEvent(new f.dom.window.KeyboardEvent('keydown',{key:'ArrowUp',altKey:true,bubbles:true,cancelable:true}))
+  await f.flush()
+
+  // Switch back to planning (tasks) -> top bar promotes list, board, calendar
+  f.props.module='tasks';f.props.view='calendar';await f.flush()
+  assert.deepEqual(tabIds(),['tasks:list','tasks:board','tasks:calendar'])
+  assert.equal(activeTab().dataset.tabValue,'tasks:calendar')
+
+  // Click promoted tabs -> emits view navigation
+  f.doc.querySelector('[data-tab-value="tasks:list"]').click();await f.flush()
+  assert.deepEqual(f.events.at(-1),['view','tasks','list'])
+  assert.equal(activeTab().dataset.tabValue,'tasks:list')
+
+  // Keyboard ArrowRight cycles across promoted views
+  activeTab().focus()
+  activeTab().dispatchEvent(new f.dom.window.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}))
+  await f.flush()
+  assert.deepEqual(f.events.at(-1),['view','tasks','board'])
+  assert.equal(activeTab().dataset.tabValue,'tasks:board')
+
+  // Moving a promoted sub-tab via Alt+ArrowUp moves the whole tasks module into notes and collapses it
+  activeTab().focus()
+  activeTab().dispatchEvent(new f.dom.window.KeyboardEvent('keydown',{key:'ArrowUp',altKey:true,bubbles:true,cancelable:true}))
+  await f.flush()
+  assert.ok(tabIds().includes('tasks'),'tasks collapses back to a single module tab inside notes')
+  assert.equal(tabIds().includes('tasks:list'),false)
+  assert.equal(tabIds().includes('tasks:board'),false)
  }finally{f.close()}
 })

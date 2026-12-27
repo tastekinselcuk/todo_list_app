@@ -2,26 +2,14 @@
   <div ref="workspaceStage" class="workspace-stage relative">
     <div
       ref="workspaceShell"
-      class="workspace-shell text-card-foreground rounded-[22px] border border-border/60"
+      class="workspace-shell text-foreground"
       :data-module="activeTab"
-      :style="{ '--workspace-content-max': settingsStore.isFullScreen ? 'none' : undefined }"
     >
       <div ref="workspaceNavigation" class="workspace-navigation">
         <div class="workspace-tabs">
           <WorkspaceModulePicker :model-value="activeTab" :active-view="activeModuleView" :enabled="activeModules.map(tab=>tab.id)" @update:model-value="selectModule" @navigate="selectModuleView" />
         </div>
 
-        <button
-          type="button"
-          class="workspace-width-button inline-flex shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/50 focus-visible:outline-primary"
-          :title="widthToggleLabel"
-          :aria-label="widthToggleLabel"
-          :aria-pressed="settingsStore.isFullScreen"
-          @click="settingsStore.isFullScreen = !settingsStore.isFullScreen"
-        >
-          <Shrink v-if="settingsStore.isFullScreen" class="w-4 h-4" />
-          <Expand v-else class="w-4 h-4" />
-        </button>
         <div ref="actionsHost" class="workspace-actions" />
       </div>
 
@@ -41,18 +29,20 @@
 
       <WorkspaceTrash v-if="trashOpen" @close="trashOpen = false" />
       <WorkspaceAssistant v-if="assistantOpen" @close="assistantOpen = false" />
-      <button
-        v-if="!assistantOpen"
-        type="button"
-        data-open-ai-assistant
-        class="fixed bottom-2.5 right-2.5 z-50 inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border/50 bg-card/70 text-muted-foreground/80 shadow-sm backdrop-blur-md transition-all duration-200 hover:border-border hover:bg-card/95 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-        :title="t('ai.openAssistant')"
-        :aria-label="t('ai.openAssistant')"
-        :aria-pressed="assistantOpen"
-        @click="assistantOpen = true"
-      >
-        <Sparkles class="h-4 w-4" />
-      </button>
+      <Teleport to="body">
+        <button
+          v-if="!assistantOpen"
+          type="button"
+          data-open-ai-assistant
+          class="fixed bottom-2.5 right-2.5 z-[65] inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-border/65 bg-card/90 text-muted-foreground shadow-lg backdrop-blur-md transition-all duration-200 hover:border-primary/35 hover:bg-card hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+          :title="t('ai.openAssistant')"
+          :aria-label="t('ai.openAssistant')"
+          :aria-pressed="assistantOpen"
+          @click="assistantOpen = true"
+        >
+          <Sparkles class="h-4 w-4" />
+        </button>
+      </Teleport>
       <WorkspaceSearch ref="contentSearch" :enabled="activeModules.map(tab => tab.id)" @select="selectSearchHit" />
 
     </div>
@@ -63,9 +53,10 @@
 import { computed, watch, defineAsyncComponent, defineComponent, h, onMounted, onBeforeUnmount, ref, nextTick, shallowReactive, provide, type Component } from 'vue'
 import { useSettingsStore } from '@/stores/settings'
 import { useI18n } from 'vue-i18n'
-import { Expand, Shrink, Sparkles } from 'lucide-vue-next'
+import { Sparkles } from 'lucide-vue-next'
 import WorkspaceModulePicker from '@/components/ui/WorkspaceModulePicker.vue'
-import { workspaceNavigationKey, workspaceActiveViewKey, workspaceOpenItemKey, type WorkspaceNavigationIntent } from '@/lib/workspaceNavigation'
+import { workspaceNavigationKey, workspaceActiveViewKey, workspaceOpenItemKey, workspacePromotedViewsKey, type WorkspaceNavigationIntent } from '@/lib/workspaceNavigation'
+import { useWorkspaceTabsStore } from '@/stores/workspaceTabs'
 import { useWorkspaceDraft } from '@/lib/workspaceScope'
 import WorkspaceSearch from '@/components/ui/WorkspaceSearch.vue'
 import { searchDestinationKey, searchRevealErrorKey, searchScrollKey, type SearchDestination } from '@/lib/searchNavigation'
@@ -107,7 +98,6 @@ const trashOpen = ref(false)
 const assistantOpen = ref(false)
 const settingsStore = useSettingsStore()
 const { t } = useI18n()
-const widthToggleLabel = computed(() => t(settingsStore.isFullScreen ? 'workspace.collapseWorkspace' : 'workspace.expandWorkspace'))
 
 const props = defineProps<{
   initialTab?: string
@@ -125,7 +115,7 @@ let navigationSequence = 0
 provide(workspaceNavigationKey,navigationIntent)
 const moduleViews=shallowReactive<Record<string,string>>({})
 const activeModuleView=computed(()=>moduleViews[activeTab.value]||'')
-provide(workspaceActiveViewKey,(module,view)=>{moduleViews[module]=view;emit('active-view',module,view)})
+provide(workspaceActiveViewKey,(module,view)=>{moduleViews[module]=view})
 function applyInitialView(){
   const allowed:Record<string,string[]>={plans:['timeless','daily','weekly','monthly','yearly'],tasks:['list','board','calendar'],finance:['transaction','position'],learning:['topics','mistakes']}
   if(allowed[activeTab.value]?.includes(props.initialView||'')){moduleViews[activeTab.value]=props.initialView!;navigationIntent.value={module:activeTab.value,view:props.initialView!,sequence:++navigationSequence}}
@@ -177,8 +167,11 @@ const allTabs = navigationModules.map(module => ({id:module.id}))
 const activeModules = computed(() => {
   return allTabs.filter(tab => settingsStore.isModuleActive(tab.id))
 })
+const workspaceTabsStore = useWorkspaceTabsStore()
+const viewsPromoted = computed(() => workspaceTabsStore.isModulePromoted(activeTab.value, activeModules.value.map(tab => tab.id)))
+provide(workspacePromotedViewsKey, viewsPromoted)
 
-watch(() => [settingsStore.isFullScreen, settingsStore.isPomodoroDocked, activeModules.value.length, assistantOpen.value], () => { void nextTick(() => workspaceScroll?.refresh()) })
+watch(() => [settingsStore.isPomodoroDocked, activeModules.value.length, assistantOpen.value], () => { void nextTick(() => workspaceScroll?.refresh()) })
 
 const currentComponent = computed(() => {
   return activeModules.value.some(tab => tab.id === activeTab.value) ? componentMap[activeTab.value] : null
@@ -311,18 +304,19 @@ watch(activeModules, (newTabs) => {
     activeTab.value = newTabs[0]?.id || ''
   }
 }, { immediate: true })
-watch(activeTab,module=>emit('active-module',module),{immediate:true})
+watch([activeTab,activeModuleView], ([module,view], [previous])=>{
+  if (module !== previous) emit('active-module',module)
+  if (view) emit('active-view',module,view)
+},{immediate:true})
 watch(trashOpen, open => emit('trash-change', open))
 </script>
 
 <style scoped>
 .workspace-shell {
-  padding: 0 clamp(12px, 1.4vw, 24px) 16px;
-  gap: 14px;
+  --workspace-default-max: none;
+  padding: 0 clamp(8px, 1.2vw, 20px) 0;
   container-type: inline-size;
 }
-.workspace-shell:is([data-module="plans"], [data-module="tasks"]) { padding-bottom: 40px; }
-:global(.workspace-layout[data-workspace-wide] .workspace-shell) { padding-inline:clamp(8px,1vw,16px); }
 .workspace-navigation {
   display: flex;
   align-items: center;
@@ -333,32 +327,19 @@ watch(trashOpen, open => emit('trash-change', open))
 }
 .workspace-tabs { flex: 1; min-width: 0; }
 .workspace-actions { flex-shrink: 0; }
-.workspace-width-button { width: 34px; height: 34px; }
-.workspace-module-content, .workspace-navigation {
-  margin-inline: auto;
-  width: 100%;
-  max-width: var(--workspace-content-max, 64rem);
-  transition: max-width 240ms ease;
-}
-.workspace-shell:is([data-module="plans"], [data-module="tasks"]) :is(.workspace-module-content,.workspace-navigation) {
-  max-width: var(--workspace-content-max, max(64rem, 94%));
-  --workspace-default-max: none;
-}
 @media (max-width:1023px) {
   .workspace-navigation { padding-left: 42px; }
 }
 @container (max-width: 560px) {
-  .workspace-navigation { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; padding: 4px 0 7px; }
+  .workspace-navigation { display: grid; grid-template-columns: 1fr auto; gap: 6px; padding: 4px 0 7px; }
   .workspace-tabs { grid-area: 2 / 1 / 3 / -1; }
-  .workspace-width-button { grid-column: 2; }
-  .workspace-actions { grid-column: 3; }
+  .workspace-actions { grid-column: 2; }
 }
 @container (max-width: 410px) {
-  .workspace-width-button { width: 30px; }
   .workspace-navigation { column-gap: 3px; }
 }
 @media (max-width: 639px) {
-  .workspace-shell { padding-inline: 10px; border-radius: 17px; gap: 10px; }
+  .workspace-shell { padding-inline: 4px; }
   .workspace-actions :deep(.profile-host) { gap: 5px; }
 }
 
@@ -368,7 +349,7 @@ watch(trashOpen, open => emit('trash-change', open))
 .module-switch-leave-active { transition: none; }
 .module-switch-leave-to { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
-  .workspace-navigation, .workspace-module-content, .module-switch-enter-active, .module-switch-leave-active { transition: none; }
+  .module-switch-enter-active, .module-switch-leave-active { transition: none; }
   .module-switch-enter-from, .module-switch-enter-to { transform: none; }
 }
 </style>

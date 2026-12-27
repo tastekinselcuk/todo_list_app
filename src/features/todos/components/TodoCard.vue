@@ -325,7 +325,7 @@ const formatDate = (date: string | null) => date ? new Date(date).toLocaleDateSt
 
 <style scoped>
 
-.note-card { padding:10px 12px; background:hsl(var(--card)/.4); cursor:pointer; }
+.note-card { padding:10px 12px; background:var(--workspace-surface); cursor:pointer; }
 .note-card:hover,.note-card:focus-within { background:hsl(var(--muted)/.5); }
 .note-card.is-complete { background:hsl(var(--muted)/.25); }
 .note-summary { display:flex; align-items:center; gap:13px; min-height:44px; }

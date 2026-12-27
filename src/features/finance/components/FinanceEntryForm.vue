@@ -5,7 +5,7 @@
   >
     <!-- INLINE TOP-BAR MODE -->
     <template v-if="!isEditing">
-      <div v-if="entity === 'transaction'" class="flex flex-wrap items-end gap-2">
+      <div v-if="entity === 'transaction'" class="entry-fields cash-fields flex flex-wrap items-end gap-2">
         <label class="w-[5.25rem] shrink-0 space-y-1">
           <span class="finance-label font-medium">{{ t('finance.type') }}</span>
           <CustomSelect
@@ -20,7 +20,7 @@
           />
         </label>
 
-        <label class="w-full space-y-1 sm:w-[13rem]">
+        <label class="w-full space-y-1 sm:w-[13rem] sm:flex-1">
           <span class="finance-label font-medium">{{ t('finance.description') }}</span>
           <input
             ref="firstInput"
@@ -131,7 +131,7 @@
         </button>
       </div>
 
-      <div v-else class="flex flex-wrap items-end gap-2">
+      <div v-else class="entry-fields flex flex-wrap items-end gap-2">
         <label class="w-[7.75rem] shrink-0 space-y-1">
           <span class="finance-label font-medium">{{ t('finance.assetKind') }}</span>
           <CustomSelect
@@ -559,3 +559,18 @@ async function save() {
  }
 }
 </script>
+
+<style scoped>
+/* Only the inline composer adapts to the toolbar. Edit dialogs keep their own layout. */
+@container (max-width: 799px) {
+  .entry-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr);
+  }
+  .entry-fields > label { min-width: 0; width: 100%; }
+  .entry-fields > label:nth-of-type(even) { grid-column: span 2; }
+  .entry-fields > div { grid-row: 4; grid-column: 1 / -1; padding: 0; border: 0; }
+  .entry-fields > .workspace-add-button { grid-column: 3; }
+  .entry-fields:not(.cash-fields) > .finance-icon { grid-column: 2; }
+}
+</style>

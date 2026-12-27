@@ -72,6 +72,12 @@ function fixture({ selected = 'detailed', enabled = registry.navigationModules.m
     vue: { ...vue, onMounted: callback => mounted.push(callback), onBeforeUnmount: callback => unmounted.push(callback) },
     'vue-i18n': { useI18n: () => ({ t: key => key }) }, 'lucide-vue-next': {},
     '@/lib/workspaceSections': navigation,
+    '@/stores/workspaceTabs':load(fs.readFileSync('src/stores/workspaceTabs.ts','utf8'),{
+      vue,pinia:{defineStore:(_,setup)=>()=>vue.reactive(setup())},
+      '@/stores/workspaces':{useWorkspacesStore:()=>({})},
+      '@/lib/workspaceSections':navigation,'@/lib/moduleCatalog':registry,'@/lib/storage':{},
+      '@/lib/workspaceTabOrder':load(fs.readFileSync('src/lib/workspaceTabOrder.ts','utf8')),
+    }),
     './WorkspacePicker.vue':{default:{}},
     '@/lib/workspaceScope': { useWorkspaceDraft: () => vue.ref(savedMode) },
   }, { document, window })
@@ -216,4 +222,19 @@ test('a failed native drawer open does not leave page scroll locked', async () =
   assert.equal(f.document.documentElement.style.scrollbarGutter, '')
   assert.equal(f.document.activeElement, f.focus)
   f.close()
+})
+
+test('solo-module sub-view promotion expands only a lone tasks tab and returns null with siblings or other modules', () => {
+  const enabled = registry.moduleCatalog.map(module => module.id)
+  const tasksOnly = navigation.getWorkspaceModuleOptions(['tasks'], 'tasks')
+  const promoted = navigation.promotedSectionTabs(tasksOnly)
+  assert.deepEqual(copy(promoted.map(item => [item.value, item.module, item.view, item.label])), [
+    ['tasks:list', 'tasks', 'list', 'tasks.list'],
+    ['tasks:board', 'tasks', 'board', 'tasks.board'],
+    ['tasks:calendar', 'tasks', 'calendar', 'tasks.calendar'],
+  ])
+  assert.equal(navigation.promotedSectionTabs(navigation.getWorkspaceModuleOptions(enabled, 'tasks')), null)
+  assert.equal(navigation.promotedSectionTabs(navigation.getWorkspaceModuleOptions(['plans'], 'plans')), null)
+  assert.equal(navigation.promotedSectionTabs(navigation.getWorkspaceModuleOptions(['finance'], 'finance')), null)
+  assert.equal(navigation.promotedSectionTabs([]), null)
 })

@@ -92,6 +92,6 @@ defineExpose({resetForm})
 
 <style scoped>
 .routine-input {
- @apply h-10 w-full min-w-0 rounded-xl border border-border/50 bg-background/50 pl-4 pr-3 text-sm text-foreground shadow-sm backdrop-blur-sm outline-none transition-all placeholder:text-muted-foreground/60 focus:border-primary/40 focus:bg-background focus:ring-1 focus:ring-primary/30 disabled:opacity-50;
+ @apply h-10 w-full min-w-0 rounded-xl border border-border/50 bg-background/50 pl-4 pr-3 text-sm text-foreground shadow-sm outline-none transition-all placeholder:text-muted-foreground/60 focus:border-primary/40 focus:bg-background focus:ring-1 focus:ring-primary/30 disabled:opacity-50;
 }
 </style>

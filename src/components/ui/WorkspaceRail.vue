@@ -2,15 +2,18 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { BarChart3, BookOpen, CalendarDays, ChevronsLeft, ChevronsRight, Heart, MessageSquare, NotebookPen, PanelLeft, Radio, Search, Settings2, Trash2, Wallet, X } from 'lucide-vue-next'
-import { chooseWorkspaceSectionModule, getWorkspaceSections, workspaceSectionFor, type WorkspaceSection, type WorkspaceSectionId } from '@/lib/workspaceSections'
+import type { WorkspaceSectionId } from '@/lib/workspaceSections'
+import { useWorkspaceTabsStore, workspaceTab, type TabSection } from '@/stores/workspaceTabs'
 import { useWorkspaceDraft } from '@/lib/workspaceScope'
 import WorkspacePicker from './WorkspacePicker.vue'
 
-const props = withDefaults(defineProps<{ modelValue: string; enabled?: string[]; workspaceName?: string; activePage?: 'workspace' | 'community' | 'chat' | 'analytics' | 'settings' | 'profile'; chatUnreadCount?: number }>(),{enabled:()=>[], activePage:'workspace', chatUnreadCount:0})
-const emit = defineEmits<{ 'update:modelValue': [id: string]; search: []; manage: []; trash: []; community: []; chat: []; analytics: []; settings: [] }>()
+const props = withDefaults(defineProps<{ modelValue: string; activeView?: string; enabled?: string[]; workspaceName?: string; activePage?: 'workspace' | 'community' | 'chat' | 'analytics' | 'settings' | 'profile'; chatUnreadCount?: number }>(),{enabled:()=>[], activePage:'workspace', chatUnreadCount:0})
+const emit = defineEmits<{ 'update:modelValue': [id: string, view?: string]; search: []; manage: []; trash: []; community: []; chat: []; analytics: []; settings: [] }>()
 const { t } = useI18n()
-const sections = computed(() => getWorkspaceSections(props.enabled))
-const activeSection = computed(() => props.activePage === 'workspace' ? workspaceSectionFor(props.modelValue) : undefined)
+const layout = useWorkspaceTabsStore()
+const sections = computed(() => layout.sections(props.enabled).filter(section => layout.dragging || section.tabs.length))
+const selected = computed(() => workspaceTab(props.modelValue, props.activeView))
+const activeSection = computed(() => props.activePage === 'workspace' ? layout.preview ?? layout.sectionOf(selected.value?.value) : undefined)
 const memory = new Map<WorkspaceSectionId, string>()
 const railMode = useWorkspaceDraft('workspace-rail-mode', 'auto')
 // Closed mode remains collapsed until explicitly toggled open by clicking the expand button.
@@ -27,29 +30,34 @@ let previousFocus: HTMLElement | null = null
 let scrollState: { body: string; root: string; gutter: string } | undefined
 let disposed = false
 
-watch(() => props.modelValue, id => {
-  const section = workspaceSectionFor(id)
-  if (section && props.enabled.includes(id)) memory.set(section, id)
-}, { immediate: true })
-watch(sections, available => {
-  for (const [section, module] of memory) if (!available.some(item => item.id === section && (item.modules as string[]).includes(module))) memory.delete(section)
-})
+watch(() => layout.scope, () => memory.clear(), {flush:'sync'})
+watch([selected, sections], ([tab, available]) => {
+  for (const [id, value] of memory) {
+    if (!available.some(section => section.id === id && section.tabs.some(item => item.value === value))) memory.delete(id)
+  }
+  const section = available.find(group => group.tabs.some(item => item.value === tab?.value))
+  if (tab && section) memory.set(section.id, tab.value)
+}, {immediate:true})
+watch(() => layout.dragging, hideTooltip)
 
-function selectModule(id: string) {
-  if (!props.enabled.includes(id)) return
-  const section = workspaceSectionFor(id)
-  if (!section) return
-  memory.set(section, id)
-  emit('update:modelValue', id)
+function selectModule(id: string, view?: string) {
+  if (layout.dragging || !props.enabled.includes(id)) return
+  const tab = workspaceTab(id, view)
+  const section = layout.sectionOf(tab?.value)
+  if (!tab || !section) return
+  memory.set(section, tab.value)
+  if (tab.view) emit('update:modelValue', id, tab.view)
+  else emit('update:modelValue', id)
   closeMobile()
 }
-function selectSection(section: WorkspaceSection) {
+function selectSection(section: TabSection) {
   hideTooltip()
-  const id = chooseWorkspaceSectionModule(section, memory.get(section.id))
-  if (id) selectModule(id)
+  const tab = section.tabs.find(item => item.value === memory.get(section.id))
+    ?? (section.id === 'planning' && section.tabs.find(item => item.module === 'tasks') || section.tabs[0])
+  if (tab) selectModule(tab.module, tab.view)
 }
 function showTooltip(event: Event, label: string, shortcut?: string) {
-  if (expanded.value) return
+  if (expanded.value || layout.dragging) return
   const pointerType = (event as { pointerType?: string }).pointerType
   if (pointerType && pointerType !== 'mouse') return
   const target = event.currentTarget as HTMLElement | null
@@ -150,7 +158,7 @@ onBeforeUnmount(() => {
     </div>
     <div class="rail-content">
       <nav class="rail-categories" :aria-label="t('workspaceNav.sectionsLabel')">
-        <button v-for="section in sections" :key="section.id" type="button" class="rail-category" :data-section="section.id" :class="{ 'is-active': activeSection === section.id }" :aria-label="t(`workspaceNav.sections.${section.id}`)" :aria-current="activeSection === section.id ? 'page' : undefined" @click="selectSection(section)" @pointerenter="showTooltip($event, t(`workspaceNav.sections.${section.id}`))" @pointerleave="hideTooltip" @focusin="focusTooltip($event, t(`workspaceNav.sections.${section.id}`))" @focusout="hideTooltip">
+        <button v-for="section in sections" :key="section.id" type="button" class="rail-category" :data-section="section.id" :class="{ 'is-active': activeSection === section.id, 'is-drop-target': layout.hovered === section.id }" :aria-label="t(`workspaceNav.sections.${section.id}`)" :aria-current="activeSection === section.id ? 'page' : undefined" @click="selectSection(section)" @pointerenter="showTooltip($event, t(`workspaceNav.sections.${section.id}`))" @pointerleave="hideTooltip" @focusin="focusTooltip($event, t(`workspaceNav.sections.${section.id}`))" @focusout="hideTooltip">
           <span class="rail-category-icon"><component :is="icons[section.icon]" :size="20" :stroke-width="1.65" /></span><span class="rail-category-label">{{ t(`workspaceNav.sections.${section.id}`) }}</span>
         </button>
       </nav>
@@ -255,6 +263,7 @@ onBeforeUnmount(() => {
 .rail-category-icon{flex:0 0 36px;display:flex;align-items:center;justify-content:center;height:36px}
 .rail-category:hover,.rail-community-btn:hover{background:hsl(var(--secondary)/.7);color:hsl(var(--foreground))}
 .rail-category.is-active,.rail-community-btn.is-active{color:hsl(var(--primary));background:hsl(var(--primary)/.09);border-color:hsl(var(--primary)/.1)}
+.rail-category.is-drop-target{outline:2px solid hsl(var(--primary)/.55);outline-offset:-2px;background:hsl(var(--primary)/.12)}
 .rail-category-label{font-size:12px;font-weight:550;flex:1;opacity:0;transition:opacity 130ms ease}
 .is-expanded .rail-category-label{opacity:1}
 .rail-module{display:flex;align-items:center;gap:10px;position:relative;width:100%;min-height:38px;padding:8px 10px;border:1px solid transparent;border-radius:10px;color:hsl(var(--muted-foreground));font-size:12px;text-align:left;transition:background 150ms,color 150ms,border-color 150ms}

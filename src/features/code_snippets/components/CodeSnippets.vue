@@ -1,9 +1,9 @@
 <template>
   <div class="space-y-5 relative z-10 w-full flex flex-col items-center">
     
-    <div v-if="canWrite" class="workspace-toolbar flex flex-col sm:flex-row gap-2.5 workspace-content relative z-30">
+    <div v-if="canWrite" class="workspace-toolbar workspace-entry-grid workspace-content relative z-30">
       <div class="relative flex-1 min-w-0 group">
-        <Code2 class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground/50 pointer-events-none" />
+        <Code2 class="absolute z-10 left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground/50 pointer-events-none" />
         <input
           v-model="snippetForm.title"
           @keyup.enter="handleInitNewSnippet"
@@ -23,13 +23,14 @@
         :empty-text="t('code.noLanguages')"
         size="md"
         variant="default"
-        class="snippet-toolbar-select w-full sm:w-44 shrink-0 z-30 relative"
+        class="snippet-toolbar-select w-full min-w-0 z-30 relative"
         :disabled="isDrafting"
       />
       <button type="button" class="workspace-add-button" :disabled="isDrafting||saving||!snippetForm.title.trim()" @click="handleInitNewSnippet">{{ t('common.add') }}</button>
     </div>
+    <slot name="sharedStatus" />
 
-    <div class="space-y-4 pt-2 workspace-content relative z-20" style="overflow: visible;">
+    <div class="space-y-4 workspace-content relative z-20" style="overflow: visible;">
       
       <CodeSnippetEditor v-if="canWrite && isDrafting" v-model="snippetForm" :language-options="languageSelectOptions" :label="t('code.newSnippet')" :submit-label="t('code.saveSnippet')" :saving="saving" @save="handleSaveSnippet" @cancel="cancelDraft" @close="isDrafting = false" />
 

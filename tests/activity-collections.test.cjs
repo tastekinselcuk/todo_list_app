@@ -149,6 +149,35 @@ function controllerFixture(){
  const scope=vue.effectScope(),state=scope.run(()=>component.setup({}, {expose(){}}))
  return {state,store,calls,toasts,scrolls,workspace,respond:fn=>respond=fn,search:fn=>search=fn,setConfirm:v=>confirmOk=v,reveal:reveals[0],stop:()=>scope.stop()}
 }
+test('collection decks prefer up to three photos without changing the item order',()=>{
+ const f=controllerFixture();try{
+  f.store.items=[item('1'), ...['2','3','4','5'].map(id=>item(id,'place','want',{image_url:'https://example.com/'+id+'.jpg'}))]
+  f.store.memberships=[]
+  const deck=()=>f.state.shownCollections.value[0]
+  assert.deepEqual(copy(deck().covers.map(i=>i.id)),['2','3','4'])
+  assert.deepEqual(copy(deck().items.map(i=>i.id)),['1','2','3','4','5'])
+  assert.equal(deck().items.length-deck().covers.length,2)
+  f.store.items.splice(2)
+  assert.deepEqual(copy(deck().covers.map(i=>i.id)),['2','1'])
+  assert.equal(deck().covers[1].src,null)
+  f.store.items=[]
+  assert.equal(deck().covers.length,0)
+ }finally{f.stop()}
+})
+test('category shortcuts toggle the existing filter and reset on return to collections',async()=>{
+ const f=controllerFixture();try{
+  f.state.opened.value='a';await vue.nextTick()
+  f.state.toggleCategoryFilter('movie')
+  assert.equal(f.state.filteredItems.value.length,0)
+  f.state.toggleCategoryFilter('movie')
+  assert.equal(f.state.filteredItems.value.length,1)
+  f.state.toggleCategoryFilter('book')
+  f.state.toggleCategoryForm()
+  f.state.opened.value='';await vue.nextTick()
+  assert.equal(f.state.typeFilter.value,'all')
+  assert.equal(f.state.showCategoryForm.value,false)
+ }finally{f.stop()}
+})
 test('library starts with collections and global search opens the specific collection containing the card',async()=>{
  const f=controllerFixture();try{
   assert.equal(f.state.opened.value,'');assert.deepEqual(copy(f.state.shownCollections.value.map(g=>g.id)),['general','a'])
