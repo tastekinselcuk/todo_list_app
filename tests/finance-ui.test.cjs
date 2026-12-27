@@ -71,7 +71,7 @@ test('finance relies on the upper workspace tabs and still receives investment a
  }finally{f.close()}
 })
 
-test('finance note and placeholder keys are localized in both TR and EN',()=>{
+test('every static finance.* key used in Finance components exists in both TR and EN',()=>{
  const loadLocale=file=>{
   const exports={}
   const mfa=vm.compileFunction(ts.transpileModule(fs.readFileSync('src/lib/mfaMessages.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,['exports'])
@@ -81,9 +81,17 @@ test('finance note and placeholder keys are localized in both TR and EN',()=>{
   vm.compileFunction(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,['exports','require'])(exports,name=>name==='@/features/secure_notes/lib/messages'?secExp:name==='@/lib/mfaMessages'?mfaExp:require(name))
   return exports.default
  }
+ const dir='src/features/finance/components'
+ const keys=new Set(['note','notePlaceholder','period'])
+ for(const name of fs.readdirSync(dir).filter(f=>f.endsWith('.vue'))){
+  const src=fs.readFileSync(`${dir}/${name}`,'utf8')
+  for(const match of src.matchAll(/\bt\(\s*['"]finance\.([a-zA-Z0-9_]+)['"]/g))keys.add(match[1])
+  for(const match of src.matchAll(/['"]finance\.([a-zA-Z0-9_]+)['"]/g))keys.add(match[1])
+ }
  for(const file of ['src/locales/tr.ts','src/locales/en.ts']){
   const locale=loadLocale(file)
-  assert.ok(locale.finance?.note && !locale.finance.note.includes('finance.'),`${file} missing finance.note`)
-  assert.ok(locale.finance?.notePlaceholder && !locale.finance.notePlaceholder.includes('finance.'),`${file} missing finance.notePlaceholder`)
+  for(const key of keys){
+   assert.ok(typeof locale.finance?.[key]==='string' && locale.finance[key].trim().length>0,`${file} missing finance.${key}`)
+  }
  }
 })

@@ -44,28 +44,46 @@
           <input ref="searchRef" v-model="query" type="search" autocomplete="off" spellcheck="false" :aria-label="searchPlaceholder" :placeholder="searchPlaceholder" class="h-9 w-full min-w-0 bg-transparent pl-7 pr-2 text-xs font-normal text-foreground outline-none placeholder:text-muted-foreground/60" @keydown.enter.stop.prevent="selectFirstMatch" />
         </div>
         <div class="select-options max-h-[200px] overflow-y-auto custom-scrollbar" :style="popover ? {maxHeight:'min(200px, var(--select-menu-height))'} : undefined">
-          <button
+          <div
             v-for="option in filteredOptions"
             :key="option.value"
-            type="button"
-            :disabled="option.disabled"
-            @mousedown="preserveFocus && $event.preventDefault()"
-            @click="selectOption(option)"
-            class="select-option w-full flex items-center gap-2 px-3 text-left text-sm font-medium transition-colors duration-100 hover:bg-primary/10 hover:text-primary disabled:cursor-default disabled:opacity-40"
-            :class="[
-              modelValue === option.value
-                ? 'select-option-selected bg-primary/10 text-primary font-semibold'
-                : 'text-foreground',
-              size === 'sm' ? 'py-1.5 text-xs' : 'py-2 text-sm'
-            ]"
+            class="flex items-center transition-colors duration-100 hover:bg-primary/10"
+            :class="modelValue === option.value ? 'bg-primary/10' : ''"
           >
-            <div
-              v-if="modelValue === option.value"
-              class="w-1.5 h-1.5 rounded-full bg-primary shrink-0"
-            />
-            <div v-else class="w-1.5 shrink-0" />
-            <slot name="option" :option="option"><span class="truncate">{{ option.label }}</span></slot>
-          </button>
+            <button
+              type="button"
+              :disabled="option.disabled"
+              @mousedown="preserveFocus && $event.preventDefault()"
+              @click="selectOption(option)"
+              class="select-option min-w-0 flex-1 flex items-center gap-2 px-3 text-left text-sm font-medium transition-colors duration-100 hover:text-primary disabled:cursor-default disabled:opacity-40"
+              :class="[
+                modelValue === option.value
+                  ? 'select-option-selected text-primary font-semibold'
+                  : 'text-foreground',
+                size === 'sm' ? 'py-1.5 text-xs' : 'py-2 text-sm'
+              ]"
+            >
+              <div
+                v-if="modelValue === option.value"
+                class="w-1.5 h-1.5 rounded-full bg-primary shrink-0"
+              />
+              <div v-else class="w-1.5 shrink-0" />
+              <slot name="option" :option="option"><span class="truncate">{{ option.label }}</span></slot>
+            </button>
+            <button
+              v-if="option.removable"
+              type="button"
+              data-select-remove
+              :disabled="disabled || option.disabled"
+              :aria-label="`${removeLabel}: ${option.label}`"
+              :title="removeLabel"
+              class="mr-1.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-destructive/40 disabled:opacity-40"
+              @mousedown="preserveFocus && $event.preventDefault()"
+              @click.stop="removeOption(option)"
+            >
+              <Trash2 class="h-3.5 w-3.5" />
+            </button>
+          </div>
           <p v-if="!filteredOptions.length && (searchable || !actionLabel)" role="status" class="px-3 py-3 text-xs text-muted-foreground">{{ emptyText }}</p>
         </div>
         <div v-if="actionLabel" class="select-action-row">
@@ -78,12 +96,13 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
-import { ChevronDown, Plus, Search } from 'lucide-vue-next'
+import { ChevronDown, Plus, Search, Trash2 } from 'lucide-vue-next'
 
 export interface SelectOption {
   value: string
   label: string
   disabled?: boolean
+  removable?: boolean
 }
 
 const props = withDefaults(defineProps<{
@@ -102,6 +121,7 @@ const props = withDefaults(defineProps<{
   emptyText?: string
   buttonStyle?: Record<string, string>
   actionLabel?: string
+  removeLabel?: string
 }>(), {
   placeholder: 'Seçiniz',
   size: 'md',
@@ -109,6 +129,7 @@ const props = withDefaults(defineProps<{
   colorClass: '',
   searchPlaceholder: 'Ara…',
   emptyText: 'Sonuç bulunamadı',
+  removeLabel: 'Sil',
   buttonStyle: () => ({})
 })
 
@@ -116,6 +137,7 @@ const emit = defineEmits<{
   'update:modelValue': [value: string]
   'open-change': [value: boolean]
   action: []
+  'remove-option': [value: string]
 }>()
 
 const isOpen = ref(false)
@@ -209,6 +231,11 @@ function selectAction() {
   if (props.disabled) return
   close()
   emit('action')
+}
+function removeOption(option: SelectOption) {
+  if (props.disabled || option.disabled || !option.removable) return
+  close()
+  emit('remove-option', option.value)
 }
 
 function close(restoreFocus = true) {
