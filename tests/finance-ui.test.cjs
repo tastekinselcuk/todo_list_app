@@ -1,6 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript')
 const {parse,compileScript}=require('@vue/compiler-sfc'),vue=require('vue')
-function fixture(){
+function fixture(transactionTitle='Atıştırmalık'){
  const {JSDOM}=require('jsdom'),dom=new JSDOM('<main></main>',{url:'http://localhost/'}),doc=dom.window.document,runtime=require('@vue/runtime-dom')
  dom.window.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','')}
  dom.window.HTMLDialogElement.prototype.close=function(){if(this.open){this.removeAttribute('open');queueMicrotask(()=>this.dispatchEvent(new dom.window.Event('close')))}}
@@ -13,7 +13,7 @@ function fixture(){
  const t=(key,args={})=>{let value=key.split('.').reduce((obj,k)=>obj?.[k],tr)||key;for(const[k,v]of Object.entries(args))value=value.replaceAll(`{${k}}`,String(v));return value}
  deps['vue-i18n']={useI18n:()=>({t,locale:vue.ref('tr')})}
  deps['../lib/finance']=evaluate(fs.readFileSync('src/features/finance/lib/finance.ts','utf8'))
- const actions=[],store=vue.reactive({month:'2026-11',summary:{currency:'TRY',income:5000,expense:1150,count:1,locked_currency:true,monthly:[],categories:[],allocation:[],quote_requests:[],portfolio:{count:0,cost:0,value:null,gain:null,missing:0,stale:0},schedules:[],uncategorized_expense:0,budget_categories:[{id:'snacks',name:'Aburcubur',budget:1000,spent:1150,budget_scope:'forward',version:1,budget_version:1,archived:false}]},transactions:[{id:'one',title:'Atıştırmalık',kind:'expense',category:'Aburcubur',category_id:'snacks',amount:1150,occurred_on:'2026-11-01',version:1}],positions:[],more:{transaction:false,position:false},filters:{search:'',kind:'',category:'',recurring:''},filtered:false,filteredTotals:{count:1,income:0,expense:1150},loading:false,saving:false,pricing:false,error:'',status:'ready',
+ const actions=[],store=vue.reactive({month:'2026-11',summary:{currency:'TRY',income:5000,expense:1150,count:1,locked_currency:true,monthly:[],categories:[],allocation:[],quote_requests:[],portfolio:{count:0,cost:0,value:null,gain:null,missing:0,stale:0},schedules:[],uncategorized_expense:0,budget_categories:[{id:'snacks',name:'Aburcubur',budget:1000,spent:1150,budget_scope:'forward',version:1,budget_version:1,archived:false}]},transactions:[{id:'one',title:transactionTitle,kind:'expense',category:'Aburcubur',category_id:'snacks',amount:1150,occurred_on:'2026-11-01',version:1}],positions:[],more:{transaction:false,position:false},filters:{search:'',kind:'',category:'',recurring:''},filtered:false,filteredTotals:{count:1,income:0,expense:1150},loading:false,saving:false,pricing:false,error:'',status:'ready',
   async load(){return true},async refreshPrices(){},async loadMore(){},async setFilters(filters){actions.push(['filters',filters]);Object.assign(this.filters,filters);this.filtered=Object.values(this.filters).some(Boolean)},
   async mutate(...args){actions.push(['mutate',...args]);return true},async mutateSchedule(...args){actions.push(['schedule',...args]);return true},
   async setBudget(...args){actions.push(['budget',...args]);this.summary.budget_categories[0].budget=args[1];return true},
@@ -94,4 +94,30 @@ test('every static finance.* key used in Finance components exists in both TR an
    assert.ok(typeof locale.finance?.[key]==='string' && locale.finance[key].trim().length>0,`${file} missing finance.${key}`)
   }
  }
+})
+
+test('transaction descriptions enforce the existing 40-character limit without truncating legacy entries',async()=>{
+ const f=fixture('x'.repeat(41));try{
+  const quick=f.doc.querySelector('main form'), description=quick.querySelector('input[aria-label="Açıklama"]')
+  assert.equal(description.maxLength,40)
+  assert.ok(description.parentElement.classList.contains('cash-description'))
+  f.input(quick.querySelector('input[aria-label="Tutar"]'),'100')
+  f.input(description,'a'.repeat(41))
+  quick.dispatchEvent(new f.dom.window.Event('submit',{bubbles:true,cancelable:true}));await f.flush()
+  assert.equal(f.actions.filter(a=>a[0]==='mutate').length,0)
+  assert.match(quick.textContent,/Açıklama en fazla 40 karakter olabilir/)
+  f.input(description,'a'.repeat(40))
+  quick.dispatchEvent(new f.dom.window.Event('submit',{bubbles:true,cancelable:true}));await f.flush()
+  assert.equal(f.actions.at(-1)[4].title,'a'.repeat(40))
+  f.doc.querySelector('button[aria-label="Düzenle: '+'x'.repeat(41)+'"]').click();await f.flush()
+  const dialog=f.doc.querySelector('.finance-edit-dialog'), edit=dialog.querySelector('input[aria-label="Açıklama"]')
+  assert.equal(edit.value,'x'.repeat(41))
+  assert.equal(edit.maxLength,40)
+  f.input(edit,'y'.repeat(41))
+  dialog.querySelector('form').dispatchEvent(new f.dom.window.Event('submit',{bubbles:true,cancelable:true}));await f.flush()
+  assert.equal(f.actions.filter(a=>a[0]==='mutate').length,1)
+  f.input(edit,'x'.repeat(41))
+  dialog.querySelector('form').dispatchEvent(new f.dom.window.Event('submit',{bubbles:true,cancelable:true}));await f.flush()
+  assert.equal(f.actions.at(-1)[4].title,'x'.repeat(41))
+ }finally{f.close()}
 })

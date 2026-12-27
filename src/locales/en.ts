@@ -335,6 +335,7 @@ export default {
       "emptyPositions": "No investments added yet.",
       "deleteTitle": "Delete entry",
       "deleteBody": "“{title}” will be permanently deleted. Continue?",
+      "descriptionTooLong": "The description can be at most 40 characters.",
       "invalidInput": "Enter a valid date and positive amount. Amounts allow 2 decimal places; investment quantities and prices allow 8.",
       "refreshFailed": "The change was saved, but the updated list and summary could not load. Refresh rather than adding it again.",
       "failed": "The operation failed. Check your connection and try again.",

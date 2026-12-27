@@ -20,12 +20,12 @@
           />
         </label>
 
-        <label class="w-full space-y-1 sm:w-[13rem] sm:flex-1">
+        <label class="cash-description w-full min-w-0 space-y-1">
           <span class="finance-label font-medium">{{ t('finance.description') }}</span>
           <input
             ref="firstInput"
             v-model="name"
-            maxlength="40"
+            :maxlength="descriptionMaxLength"
             :aria-label="t('finance.description')"
             :placeholder="t('finance.transactionPlaceholder')"
             :disabled="disabled"
@@ -284,7 +284,7 @@
           <input
             ref="firstInput"
             v-model="name"
-            maxlength="40"
+            :maxlength="descriptionMaxLength"
             :aria-label="t('finance.description')"
             :placeholder="t('finance.transactionPlaceholder')"
             :disabled="disabled"
@@ -492,6 +492,7 @@ const date=ref(props.schedule?.starts_on || cash?.occurred_on || position?.purch
 const shortDate=computed(()=>new Date(`${date.value}T12:00:00Z`).toLocaleDateString(locale.value,{day:'numeric',month:'short',timeZone:'UTC'}))
 const amount=ref(props.schedule?String(props.schedule.amount):cash?String(cash.amount):'')
 const entryTitle=props.schedule?.title || cash?.title || ''
+const descriptionMaxLength=40
 const name=ref(['income','expense'].includes(entryTitle)?'':entryTitle)
 const hasExtraDetails=computed(()=>cadence.value!=='once')
 const quantity=ref(position?String(position.quantity):''),buyPrice=ref(position?String(position.buy_price):''),manualPrice=ref(position?.manual_price==null?'':String(position.manual_price))
@@ -540,13 +541,15 @@ async function save() {
  validation.value='';store.error=''
  if(!validFinanceDate(date.value) || (props.entity==='position' && date.value>today)){validation.value='invalidInput';return}
  if(props.entity==='transaction') {
+  const title=name.value.trim() || kind.value
+  if(title.length>descriptionMaxLength && title!==entryTitle){validation.value='descriptionTooLong';return}
   const value=parseFinanceNumber(amount.value)
   if(value===null || value<=0){validation.value='invalidInput';return}
   if(cadence.value!=='once') {
-   const payload={title:name.value.trim() || kind.value,kind:kind.value,amount:value,cadence:cadence.value,starts_on:date.value,timezone:props.schedule?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Istanbul',category_id:cashCategory.value || null}
+   const payload={title,kind:kind.value,amount:value,cadence:cadence.value,starts_on:date.value,timezone:props.schedule?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Istanbul',category_id:cashCategory.value || null}
    if(await store.mutateSchedule(props.schedule?'update':'create',props.schedule?.id || props.draftId,payload,props.schedule?.version || null)){detailsOpen.value=false;emit('saved')}
   }else {
-   const txPayload:Record<string,unknown>={title:name.value.trim() || kind.value,kind:kind.value,amount:value,occurred_on:date.value,category_id:cashCategory.value || null}
+   const txPayload:Record<string,unknown>={title,kind:kind.value,amount:value,occurred_on:date.value,category_id:cashCategory.value || null}
    if(await store.mutate('transaction',cash?'update':'create',cash?.id || props.draftId,txPayload,cash?.version || null)){detailsOpen.value=false;emit('saved')}
   }
  }else {
@@ -562,6 +565,13 @@ async function save() {
 
 <style scoped>
 /* Only the inline composer adapts to the toolbar. Edit dialogs keep their own layout. */
+@container (min-width: 800px) {
+  .cash-description {
+    font-size: 0.75rem;
+    flex: 0 1 auto;
+    width: clamp(13rem, calc(100cqw - 37rem), calc(40ch + 1.5rem + 2px));
+  }
+}
 @container (max-width: 799px) {
   .entry-fields {
     display: grid;
