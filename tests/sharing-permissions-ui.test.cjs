@@ -37,6 +37,10 @@ test('shared rich text removes executable markup while preserving formatting and
   assert.equal(document.querySelector('img').src,'https://example.test/photo.png')
   assert.match(document.querySelector('span').getAttribute('style'),/--tt-color-text-red/)
 })
+test('note HTML sanitization fails closed when DOMPurify cannot produce a fragment',()=>{
+  const unavailable=load(fs.readFileSync('src/lib/noteContent.ts','utf8'),{'dompurify':{default:{sanitize:()=>null}}})
+  assert.throws(()=>unavailable.sanitizeNoteHtml('<p>Existing content</p>'),/NOTE_SANITIZATION_FAILED/)
+})
 function component(file,role,props,extra={}) {
   const access={useModuleAccess:()=>({canWrite:vue.computed(()=>role!=='viewer')})}
   const dependencies={'@/lib/workspaceScope':access,'@/stores/ui':{useUIStore:()=>({addToast(){}})},
