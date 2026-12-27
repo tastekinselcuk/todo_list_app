@@ -2,6 +2,8 @@ import DOMPurify from 'dompurify'
 
 export function sanitizeNoteHtml(html: string) {
   const fragment=DOMPurify.sanitize(html, { USE_PROFILES: { html: true }, FORBID_TAGS: ['style','form','input','button','video','audio','iframe'], ADD_ATTR:['colwidth'], RETURN_DOM_FRAGMENT:true })
+  // Fail closed if the sanitizer cannot produce a DOM fragment; never save unsanitized or silently emptied content.
+  if(!fragment)throw new Error('NOTE_SANITIZATION_FAILED')
   for(const element of fragment.querySelectorAll('*')){
     for(const attribute of [...element.attributes]){
       const name=attribute.name
