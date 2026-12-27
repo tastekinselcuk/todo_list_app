@@ -1,8 +1,10 @@
 <template>
   <transition name="teleportLift">
     <div v-if="visible && !isExpanded" key="compact" ref="panel" id="pomodoro-panel" data-teleport="compact"
-      class="pomodoro-card text-card-foreground" role="region" aria-label="Pomodoro" :style="panelPosition"
+      class="pomodoro-card text-card-foreground" :class="{ 'is-resizing': resizing }" role="region" aria-label="Pomodoro" :style="panelStyle"
       @keydown.esc.stop.prevent="emit('close')">
+      <div v-for="corner in resizeCorners" :key="corner" :data-pomodoro-resize="corner" :class="['panel-resize-handle', `is-${corner}`]" aria-hidden="true"
+        @pointerdown="beginResize(corner, $event)" @pointermove="resizePanel" @pointerup="endResize" @pointercancel="endResize" @lostpointercapture="endResize" @dblclick.stop="resetPanelSize" />
       <div class="timer-bar">
         <button type="button" class="timer-handle" :title="t('pomodoro.moveHint')" :aria-label="t('pomodoro.movePanel')"
           :aria-description="t('pomodoro.moveHint')" aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Home"
@@ -15,16 +17,16 @@
       </div>
       <div class="pomodoro-card-header w-full flex items-center justify-center">
         <div role="group" :aria-label="$t('pomodoro.modeSelect')" class="compact-mode-tabs flex min-w-0 gap-0.5 p-1 bg-muted/40 rounded-full items-center justify-center">
-          <button v-for="mode in modes" :key="mode.key" type="button" @click="setMode(mode)" :aria-pressed="currentMode.key===mode.key" class="min-w-0 px-2.5 py-1 text-[11px] font-medium whitespace-nowrap rounded-full transition-all duration-300 tabular-nums">{{ mode.name }}</button>
+          <button v-for="mode in modes" :key="mode.key" type="button" @click="setMode(mode)" :aria-pressed="currentMode.key===mode.key" class="min-w-0 font-medium whitespace-nowrap rounded-full transition-all duration-300 tabular-nums">{{ mode.name }}</button>
         </div>
       </div>
-      <div class="pomodoro-card-body flex flex-col items-center justify-center py-2 w-full mb-4">
+      <div class="pomodoro-card-body flex flex-col items-center justify-center w-full">
         <button v-if="currentTarget" type="button" class="mb-2 max-w-full truncate px-2 text-xs text-muted-foreground hover:text-foreground" :title="currentTarget.title" @click="emit('focus-task',currentTarget.workspace_id)">{{ currentTarget.title || t('pomoNotes.unavailableTask') }}</button>
         <div class="pomodoro-card-time text-foreground select-none" role="timer" aria-live="off" :aria-label="formattedTime"><span>{{ clockParts[0] }}</span><span class="pomodoro-card-colon">:</span><span>{{ clockParts[1] }}</span></div>
       </div>
-      <div class="pomodoro-card-actions flex justify-center gap-2 w-full">
-        <button type="button" @click="toggleTimer" :disabled="starting||timer.clearing" class="flex-1 py-2.5 rounded-xl font-semibold transition-all duration-300 shadow-sm flex items-center justify-center gap-2 text-xs" :class="isRunning?'bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 ring-1 ring-amber-500/30':'bg-primary text-primary-foreground hover:bg-primary/90 hover:shadow-md'">{{ remote?$t('pomoNotes.continueHere'):isRunning?$t('pomodoro.pause'):$t('pomodoro.start') }}</button>
-        <button type="button" @click="resetTimer" :disabled="!canReset" class="flex-1 py-2.5 rounded-xl border border-input bg-background/50 text-foreground hover:bg-muted transition-all duration-300 text-xs font-medium disabled:opacity-40 disabled:cursor-not-allowed">{{ $t('pomodoro.reset') }}</button>
+      <div class="pomodoro-card-actions flex justify-center w-full">
+        <button type="button" @click="toggleTimer" :disabled="starting||timer.clearing" class="flex-1 font-semibold transition-all duration-300 shadow-sm flex items-center justify-center gap-2" :class="isRunning?'bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 ring-1 ring-amber-500/30':'bg-primary text-primary-foreground hover:bg-primary/90 hover:shadow-md'">{{ remote?$t('pomoNotes.continueHere'):isRunning?$t('pomodoro.pause'):$t('pomodoro.start') }}</button>
+        <button type="button" @click="resetTimer" :disabled="!canReset" class="flex-1 border border-input bg-background/50 text-foreground hover:bg-muted transition-all duration-300 font-medium disabled:opacity-40 disabled:cursor-not-allowed">{{ $t('pomodoro.reset') }}</button>
       </div>
       <p v-if="timer.error&&timer.error!=='REMOTE_ACTIVE'" class="mt-2 text-center text-xs text-muted-foreground" role="status">{{ t(timer.errorMessageKey) }}</p>
     </div>
@@ -111,10 +113,46 @@ const modes = computed<TimerMode[]>(() => [
 ])
 const currentMode = computed(() => ({ ...modes.value.find(mode=>mode.key===timer.modeKey)!, duration:timer.sessionSeconds }))
 const nextModeLabel=computed(()=>t('pomodoro.nextSession',{mode:t(`pomodoro.${timer.nextMode}`)}))
+const DEFAULT_PANEL_WIDTH = 376
+const MIN_PANEL_WIDTH = 276
+const MAX_PANEL_WIDTH = 540
+const PANEL_WIDTH_STORAGE_KEY = 'pomodoro-panel-width-v1'
+const resizeCorners = ['nw', 'ne', 'sw', 'se'] as const
+type ResizeCorner = (typeof resizeCorners)[number]
+function readSavedPanelWidth(): number | null {
+  try {
+    const raw = localStorage.getItem(PANEL_WIDTH_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = Number(raw)
+    if (!Number.isFinite(parsed)) return null
+    return Math.round(Math.max(MIN_PANEL_WIDTH, Math.min(MAX_PANEL_WIDTH, parsed)))
+  } catch { return null }
+}
+function savePanelWidth(width: number | null) {
+  try {
+    if (width === null) localStorage.removeItem(PANEL_WIDTH_STORAGE_KEY)
+    else localStorage.setItem(PANEL_WIDTH_STORAGE_KEY, String(width))
+  } catch {}
+}
 const isExpanded = ref(props.docked)
 const panel = ref<HTMLElement>()
 const panelPosition = ref<{ '--panel-x': string; top: string }>()
+const panelWidth = ref<number | null>(readSavedPanelWidth())
+const resizing = ref(false)
+const panelStyle = computed<Record<string, string>>(() => {
+  const style: Record<string, string> = {}
+  if (panelPosition.value) {
+    style['--panel-x'] = panelPosition.value['--panel-x']
+    style.top = panelPosition.value.top
+  }
+  if (panelWidth.value !== null) {
+    style['--panel-width'] = `${panelWidth.value}px`
+    style['--panel-scale'] = (panelWidth.value / DEFAULT_PANEL_WIDTH).toFixed(4)
+  }
+  return style
+})
 let drag: { id: number; x: number; y: number } | undefined
+let resize: { id: number; startX: number; startY: number; left: number; top: number; right: number; bottom: number; width: number; height: number; dirX: number; dirY: number; aspect: number } | undefined
 let resizeObserver: ResizeObserver | undefined
 function placePanel(x: number, y: number) {
   const card = panel.value
@@ -134,11 +172,67 @@ function beginDrag(event: PointerEvent) {
   if (!panel.value || event.button !== 0 || !event.isPrimary) return
   closeOptions()
   const grip = event.currentTarget as HTMLElement
-  grip.setPointerCapture(event.pointerId)
+  grip.setPointerCapture?.(event.pointerId)
   drag = { id: event.pointerId, x: event.clientX - panel.value.offsetLeft, y: event.clientY - panel.value.offsetTop }
 }
 function dragPanel(event: PointerEvent) {
   if (drag?.id === event.pointerId) placePanel(event.clientX - drag.x, event.clientY - drag.y)
+}
+function beginResize(corner: ResizeCorner, event: PointerEvent) {
+  const card = panel.value
+  if (!card || event.button !== 0 || !event.isPrimary) return
+  event.stopPropagation()
+  closeOptions()
+  ;(event.currentTarget as HTMLElement)?.setPointerCapture?.(event.pointerId)
+  const rect = card.getBoundingClientRect()
+  const width = card.offsetWidth || rect.width || DEFAULT_PANEL_WIDTH
+  const height = card.offsetHeight || rect.height || 260
+  const left = rect.width ? rect.left : card.offsetLeft
+  const top = rect.height ? rect.top : card.offsetTop
+  resize = {
+    id: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    left,
+    top,
+    right: left + width,
+    bottom: top + height,
+    width,
+    height,
+    dirX: corner.includes('e') ? 1 : -1,
+    dirY: corner.includes('s') ? 1 : -1,
+    aspect: height > 0 ? width / height : DEFAULT_PANEL_WIDTH / 260,
+  }
+  resizing.value = true
+}
+function resizePanel(event: PointerEvent) {
+  if (!resize || resize.id !== event.pointerId) return
+  const growX = (event.clientX - resize.startX) * resize.dirX
+  const growY = (event.clientY - resize.startY) * resize.dirY * resize.aspect
+  const delta = Math.abs(growX) >= Math.abs(growY) ? growX : growY
+  const maxByViewportW = Math.min(MAX_PANEL_WIDTH, Math.max(MIN_PANEL_WIDTH, document.documentElement.clientWidth - 16))
+  const maxByViewportH = Math.max(MIN_PANEL_WIDTH, Math.floor((window.innerHeight - 16) * resize.aspect))
+  const maxW = Math.min(maxByViewportW, maxByViewportH)
+  const nextWidth = Math.round(Math.max(MIN_PANEL_WIDTH, Math.min(maxW, resize.width + delta)))
+  const nextHeight = Math.round(resize.height * (nextWidth / resize.width))
+  const rawLeft = resize.dirX === -1 ? resize.right - nextWidth : resize.left
+  const rawTop = resize.dirY === -1 ? resize.bottom - nextHeight : resize.top
+  const nextLeft = Math.max(8, Math.min(rawLeft, Math.max(8, document.documentElement.clientWidth - nextWidth - 8)))
+  const nextTop = Math.max(8, Math.min(rawTop, Math.max(8, window.innerHeight - nextHeight - 8)))
+  panelWidth.value = nextWidth
+  panelPosition.value = { '--panel-x': nextLeft + 'px', top: nextTop + 'px' }
+}
+function endResize(event?: PointerEvent) {
+  if (!resize || (event && resize.id !== event.pointerId)) return
+  resize = undefined
+  resizing.value = false
+  savePanelWidth(panelWidth.value)
+  void nextTick(fitPanel)
+}
+function resetPanelSize() {
+  panelWidth.value = null
+  savePanelWidth(null)
+  void nextTick(fitPanel)
 }
 function moveWithKeys(event: KeyboardEvent) {
   if (!panel.value) return
@@ -153,6 +247,8 @@ function moveWithKeys(event: KeyboardEvent) {
 }
 watch(panel, card => {
   drag = undefined
+  resize = undefined
+  resizing.value = false
   resizeObserver?.disconnect()
   if (card) {
     if (typeof ResizeObserver !== 'undefined') {
@@ -240,30 +336,63 @@ onUnmounted(()=>{window.removeEventListener('resize',fitPanel);resizeObserver?.d
 .pomodoro-card {
   position:fixed;
   z-index:55;
-  width:min(376px,calc(100% - 16px));
+  --card-w:min(var(--panel-width, 376px), calc(100% - 16px));
+  --card-pad:clamp(10px, calc(15px * var(--panel-scale, 1)), 22px);
+  width:var(--card-w);
   max-height:calc(100dvh - 16px);
   overflow:auto;
   overscroll-behavior:contain;
   --panel-start:var(--workspace-sidebar-inset, 8px);
-  --panel-end:max(var(--panel-start),calc(100% - var(--workspace-right-inset, 8px) - 376px));
+  --panel-end:max(var(--panel-start),calc(100% - var(--workspace-right-inset, 8px) - var(--card-w)));
   left:clamp(var(--panel-start),var(--panel-x, 51%),var(--panel-end));
   top:clamp(8px,30vh,max(8px,100dvh - 320px));
-  padding:0 15px 15px;
+  padding:0 var(--card-pad) var(--card-pad);
   background:hsl(var(--card));
   border:1px solid hsl(var(--border)/.85);
-  border-radius:20px;
+  border-radius:clamp(16px, calc(20px * var(--panel-scale, 1)), 26px);
   box-shadow:0 10px 30px hsl(var(--foreground)/.12),0 2px 6px hsl(var(--foreground)/.05);
 }
-.timer-bar { display:flex;align-items:center;gap:3px;margin:0 -15px 16px;padding:5px 9px;border-bottom:1px solid hsl(var(--border)/.6);background:hsl(var(--muted)/.25) }
-.timer-handle { flex:1;display:flex;align-items:center;gap:10px;min-height:34px;padding-inline:6px;cursor:grab;touch-action:none;user-select:none;font-size:13px;font-weight:600 }
+.pomodoro-card.is-resizing { user-select:none; }
+.panel-resize-handle {
+  position:absolute;
+  z-index:20;
+  touch-action:none;
+}
+.panel-resize-handle.is-nw { top:0; left:0; width:11px; height:11px; cursor:nwse-resize; }
+.panel-resize-handle.is-ne { top:0; right:0; width:11px; height:11px; cursor:nesw-resize; }
+.panel-resize-handle.is-sw { bottom:0; left:0; width:16px; height:16px; cursor:nesw-resize; }
+.panel-resize-handle.is-se { bottom:0; right:0; width:16px; height:16px; cursor:nwse-resize; }
+.panel-resize-handle::after {
+  content:'';
+  position:absolute;
+  width:10px;
+  height:10px;
+  border-color:hsl(var(--primary)/.55);
+  border-style:solid;
+  opacity:0;
+  transition:opacity 150ms ease;
+  pointer-events:none;
+}
+.panel-resize-handle.is-nw::after { top:3px; left:3px; border-width:2px 0 0 2px; border-top-left-radius:8px; }
+.panel-resize-handle.is-ne::after { top:3px; right:3px; border-width:2px 2px 0 0; border-top-right-radius:8px; }
+.panel-resize-handle.is-sw::after { bottom:3px; left:3px; border-width:0 0 2px 2px; border-bottom-left-radius:8px; }
+.panel-resize-handle.is-se::after { bottom:3px; right:3px; border-width:0 2px 2px 0; border-bottom-right-radius:8px; }
+.panel-resize-handle:hover::after,
+.pomodoro-card.is-resizing .panel-resize-handle::after { opacity:1; }
+.timer-bar { display:flex;align-items:center;gap:3px;margin:0 calc(-1 * var(--card-pad)) clamp(10px, calc(16px * var(--panel-scale, 1)), 22px);padding:clamp(3px, calc(5px * var(--panel-scale, 1)), 8px) clamp(8px, calc(11px * var(--panel-scale, 1)), 14px);border-bottom:1px solid hsl(var(--border)/.6);background:hsl(var(--muted)/.25);border-radius:clamp(15px, calc(19px * var(--panel-scale, 1)), 25px) clamp(15px, calc(19px * var(--panel-scale, 1)), 25px) 0 0 }
+.timer-handle { flex:1;display:flex;align-items:center;gap:clamp(6px, calc(10px * var(--panel-scale, 1)), 12px);min-height:clamp(28px, calc(34px * var(--panel-scale, 1)), 42px);padding-inline:6px;cursor:grab;touch-action:none;user-select:none;font-size:clamp(12px, calc(13px * var(--panel-scale, 1)), 16px);font-weight:600 }
 .timer-handle svg { color:hsl(var(--muted-foreground)) }
 .timer-handle:active { cursor:grabbing }
 .pomodoro-card button:focus-visible,.dock-session-controls button:focus-visible { outline:2px solid hsl(var(--primary));outline-offset:-2px }
-@media(max-width:639px){.pomodoro-card{left:var(--panel-x, max(8px,calc(50% - 188px)));top:max(8px,calc(100dvh - 360px))}}
+@media(max-width:639px){.pomodoro-card{left:var(--panel-x, max(8px,calc(50% - var(--card-w) / 2)));top:max(8px,calc(100dvh - 360px))}}
 @media(max-height:420px){.timer-bar{margin-bottom:8px}.pomodoro-card-body{margin-bottom:6px}.pomodoro-card{padding-bottom:10px}}
 .compact-mode-tabs{max-width:100%}
-.pomodoro-card-time{display:inline-flex;align-items:baseline;max-width:100%;border-radius:12px;font-family:'Segoe UI Variable Display','SF Pro Display','Helvetica Neue',sans-serif;font-size:64px;font-weight:300;line-height:1.05;letter-spacing:-.055em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.compact-mode-tabs button{padding:clamp(3px, calc(4px * var(--panel-scale, 1)), 6px) clamp(7px, calc(10px * var(--panel-scale, 1)), 16px);font-size:clamp(10px, calc(11px * var(--panel-scale, 1)), 14px)}
+.pomodoro-card-body{padding-block:clamp(4px, calc(8px * var(--panel-scale, 1)), 14px);margin-bottom:clamp(10px, calc(16px * var(--panel-scale, 1)), 24px)}
+.pomodoro-card-time{display:inline-flex;align-items:baseline;max-width:100%;border-radius:12px;font-family:'Segoe UI Variable Display','SF Pro Display','Helvetica Neue',sans-serif;font-size:clamp(44px, calc(64px * var(--panel-scale, 1)), 96px);font-weight:300;line-height:1.05;letter-spacing:-.055em;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pomodoro-card-colon{color:inherit;letter-spacing:0;transform:translateY(-.08em)}
+.pomodoro-card-actions{gap:clamp(6px, calc(8px * var(--panel-scale, 1)), 12px)}
+.pomodoro-card-actions button{padding-block:clamp(7px, calc(10px * var(--panel-scale, 1)), 14px);font-size:clamp(11px, calc(12px * var(--panel-scale, 1)), 15px);border-radius:clamp(10px, calc(12px * var(--panel-scale, 1)), 16px)}
 .timer-options-trigger,.timer-close{display:inline-flex;flex-shrink:0;align-items:center;justify-content:center;width:32px;height:32px;border-radius:10px;color:hsl(var(--muted-foreground));transition:background 160ms,color 160ms}
 .timer-options-trigger:hover,.timer-options-trigger[aria-expanded=true],.timer-close:hover{background:hsl(var(--muted)/.8);color:hsl(var(--foreground))}
 @media(max-width:400px){.compact-mode-tabs button{padding-inline:5px;font-size:10px}}

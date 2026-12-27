@@ -318,3 +318,61 @@ test('duration inputs validate ranges and whole minutes, preserve unsaved edits 
   f.props.busy=false;await f.flush();f.screen.querySelector('.focus-duration-apply').click();await f.flush();assert.deepEqual(f.configurations,[{focus:30,shortBreak:6,longBreak:20}]);assert.equal(f.media[0].paused,false,'applying durations does not interrupt background sound')
  }finally{f.close()}
 })
+
+test('compact timer resizes proportionally from corners with min/max clamps and opposite-corner anchoring',async()=>{
+ const f=fixture();let app
+ try{
+  f.app.unmount();pinia.setActivePinia(pinia.createPinia())
+  const useTimer=pinia.defineStore('resize-ui',()=>{
+   const time=vue.ref('25:00'),isRunning=vue.ref(false),durations=vue.ref({focus:25,shortBreak:5,longBreak:15}),modeKey=vue.ref('focus'),sessionSeconds=vue.ref(1500),canReset=vue.ref(false),remote=vue.ref(false),starting=vue.ref(false),clearing=vue.ref(false),error=vue.ref(''),completionSequence=vue.ref(0),currentTarget=vue.ref(null),progressPercentage=vue.ref(0)
+   const nextMode=vue.computed(()=>'shortBreak')
+   return {openPlanSettings(){},formattedTime:time,isRunning,durations,modeKey,sessionSeconds,canReset,remote,starting,clearing,error,errorMessageKey:'failure',completionSequence,currentTarget,progressPercentage,nextMode,init(){},shutdown(){},async toggleTimer(){},async resetTimer(){},async advanceMode(){},setMode(){},configure(){}}
+  })
+  f.deps['@/features/pomodoro/stores/pomodoro']={usePomodoroStore:useTimer,normalizeDurations:value=>value}
+  f.deps['@/stores/ui']={useUIStore:()=>({addToast(){}})}
+  f.deps['@/stores/focusRooms']={useFocusRoomsStore:()=>({dialogOpen:false})}
+  f.deps['@/lib/navigationScroll']={workspaceHeaderHeight:56}
+  f.deps['@/lib/utils']={isDialogBackdropDoubleClick:()=>false}
+  f.deps['./PlanFocusSettings.vue']={default:{setup:()=>()=>null}}
+  const Timer=f.compile('PomodoroTimer')
+  app=f.renderer.createApp({setup:()=>()=>vue.h(Timer,{docked:false})})
+  app.config.globalProperties.$t=key=>key
+  app.mount(f.doc.querySelector('main'));await f.flush()
+  const compact=f.doc.querySelector('[data-teleport="compact"]')
+  const se=compact.querySelector('[data-pomodoro-resize="se"]')
+  const nw=compact.querySelector('[data-pomodoro-resize="nw"]')
+  assert.ok(se && nw)
+  Object.defineProperty(f.doc.documentElement,'clientWidth',{configurable:true,value:1200})
+  Object.defineProperty(f.dom.window,'innerHeight',{configurable:true,value:800})
+  Object.defineProperties(compact,{
+   offsetWidth:{get(){return parseFloat(compact.style.getPropertyValue('--panel-width'))||376}},
+   offsetHeight:{get(){return Math.round(((parseFloat(compact.style.getPropertyValue('--panel-width'))||376)/376)*250)}},
+   offsetLeft:{get(){return parseFloat(compact.style.getPropertyValue('--panel-x'))||400}},
+   offsetTop:{get(){return parseFloat(compact.style.top)||200}},
+  })
+  const fire=(target,type,props={})=>{const event=new f.dom.window.Event(type,{bubbles:true,cancelable:true});Object.assign(event,{button:0,isPrimary:true,pointerId:1,clientX:0,clientY:0},props);target.dispatchEvent(event)}
+  compact.getBoundingClientRect=()=>({left:compact.offsetLeft,top:compact.offsetTop,width:compact.offsetWidth,height:compact.offsetHeight})
+  // Grow from bottom-right beyond max and verify 540px clamp and anchored top-left.
+  fire(se,'pointerdown',{clientX:776,clientY:450})
+  fire(se,'pointermove',{clientX:1100,clientY:450})
+  fire(se,'pointerup',{clientX:1100,clientY:450})
+  await f.flush()
+  assert.equal(compact.style.getPropertyValue('--panel-width'),'540px')
+  assert.equal(compact.style.getPropertyValue('--panel-x'),'400px')
+  assert.equal(compact.style.top,'200px')
+  // Shrink from top-left beyond min and verify 276px clamp and anchored bottom-right.
+  const prevRight=compact.offsetLeft+compact.offsetWidth
+  const prevBottom=compact.offsetTop+compact.offsetHeight
+  fire(nw,'pointerdown',{clientX:compact.offsetLeft,clientY:compact.offsetTop})
+  fire(nw,'pointermove',{clientX:compact.offsetLeft+400,clientY:compact.offsetTop})
+  fire(nw,'pointerup',{clientX:compact.offsetLeft+400,clientY:compact.offsetTop})
+  await f.flush()
+  assert.equal(compact.style.getPropertyValue('--panel-width'),'276px')
+  assert.equal(compact.offsetLeft+compact.offsetWidth,prevRight)
+  assert.ok(Math.abs(compact.offsetTop+compact.offsetHeight-prevBottom)<=1)
+  // Double-click resets custom width back to default.
+  se.dispatchEvent(new f.dom.window.MouseEvent('dblclick',{bubbles:true,cancelable:true}))
+  await f.flush()
+  assert.equal(compact.style.getPropertyValue('--panel-width'),'')
+ }finally{app?.unmount();f.close()}
+})
