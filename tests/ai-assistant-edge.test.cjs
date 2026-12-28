@@ -420,12 +420,13 @@ test('agent loop executes multi-step tool calls across Gemini/OpenAI/Anthropic, 
       }
 
       if (u.includes('generativelanguage')) {
-        // Verify Gemini strict OpenAPI schema compliance: no empty properties: {} on OBJECT parameters
+        // Verify Gemini REST JSON Schema compliance: no empty properties on declared object schemas
         const decls = body?.tools?.[0]?.functionDeclarations || []
         for (const decl of decls) {
-          if (decl.parameters) {
+          assert.equal(decl.parameters, undefined)
+          if (decl.parametersJsonSchema) {
             assert.ok(
-              decl.parameters.properties && Object.keys(decl.parameters.properties).length > 0,
+              decl.parametersJsonSchema.properties && Object.keys(decl.parametersJsonSchema.properties).length > 0,
               `Gemini tool ${decl.name} must not have empty properties: {}`,
             )
           }
@@ -950,4 +951,61 @@ test('weekly report workflow uses scoped calendar metrics, verifies plan complet
   assert.equal(packets[0].generationConfig.maxOutputTokens,3072)
   if(variant==='limit')assert.match(JSON.stringify(packets[1]),/TOOL_CALL_LIMIT/)
  }
+})
+
+test('Gemini retired model IDs map to current models and preserve exact signed tool continuation', async () => {
+  for (const [legacy,current] of [['gemini-2.5-flash','gemini-3.5-flash-lite'],['gemini-2.5-pro','gemini-3.8-flash'],['gemini-2.0-flash','gemini-3.5-flash-lite'],['gemini-2.5-flash-lite','gemini-2.5-flash-lite']]) {
+    let calls=0,writes=0
+    const parts=[
+      {thought:true,text:'synthetic private provider thought',thoughtSignature:'opaque-thought'},
+      {text:'Working summary',thoughtSignature:'opaque-text'},
+      {functionCall:{id:'provider-call-1',name:'get_current_datetime',args:{}},thoughtSignature:'opaque-first'},
+      {functionCall:{id:'provider-call-2',name:'get_workspace_capabilities',args:{}},thoughtSignature:'opaque-second'},
+    ]
+    const handler=aiAssistantHandler({
+      authenticate:async()=> 'fixture',consumeBudget:async()=>true,
+      resolveCredentials:async()=>({provider:'gemini',model:legacy,write_mode:'ask_before_write',api_key:'synthetic-key'}),
+      loadWorkspaceDigest:async()=>({workspace:{id:wid,active_modules:['tasks'],writable_modules:['tasks']}}),
+      executeActions:async()=>{writes++;throw Error('unexpected mutation')},
+      fetch:async(url,init)=>{
+        calls++
+        assert.equal(new URL(String(url)).pathname,'/v1beta/models/'+current+':generateContent')
+        assert.equal(init.headers['x-goog-api-key'],'synthetic-key')
+        const body=JSON.parse(init.body)
+        assert.equal(body.generationConfig.temperature,undefined)
+        assert.equal(body.generationConfig.topP,undefined)
+        assert.equal(body.generationConfig.topK,undefined)
+        assert.equal(body.contents.at(-1).role,'user')
+        const decl=body.tools[0].functionDeclarations.find(d=>d.name==='propose_workspace_actions')
+        assert.equal(decl.parameters,undefined)
+        assert.ok(decl.parametersJsonSchema.properties.actions.items.properties.payload.properties.title)
+        if(calls===1)return new Response(JSON.stringify({candidates:[{content:{parts}}]}))
+        assert.deepEqual(body.contents.at(-2).parts,parts)
+        const replies=body.contents.at(-1).parts
+        assert.deepEqual(replies.map(p=>p.functionResponse.id),['provider-call-1','provider-call-2'])
+        assert.deepEqual(replies.map(p=>p.functionResponse.name),['get_current_datetime','get_workspace_capabilities'])
+        return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:{kind:'answer',routes:[]},reply:'Merhaba!',proposed_actions:[]})}]}}]}))
+      }
+    })
+    const r=await handler(new Request('https://edge.local/ai-assistant',{method:'POST',headers:{Authorization:'Bearer mock'},body:JSON.stringify({workspace_id:wid,mode:'chat',prompt:'Merhaba, tarihi ve özellikleri açıkla.',provider:'gemini',model:legacy})}))
+    const b=await r.json()
+    assert.equal(r.status,200,JSON.stringify(b));assert.equal(b.provider,'gemini');assert.equal(b.model,current)
+    assert.equal(b.reply,'Merhaba!');assert.equal(calls,2);assert.equal(writes,0)
+    assert.ok(!JSON.stringify(b).includes('opaque-'));assert.ok(!JSON.stringify(b).includes('private provider thought'))
+  }
+})
+test('Gemini upstream rejects safely: structured HTTP status and code, no raw detail or automatic retry',async()=>{
+  let calls=0,writes=0
+  const handler=aiAssistantHandler({
+    authenticate:async()=> 'fixture',consumeBudget:async()=>true,
+    resolveCredentials:async()=>({provider:'gemini',model:'gemini-2.5-flash',write_mode:'ask_before_write',api_key:'synthetic'}),
+    loadWorkspaceDigest:async()=>({workspace:{id:wid,active_modules:['tasks'],writable_modules:['tasks']}}),
+    executeActions:async()=>{writes++;throw Error('unexpected mutation')},
+    fetch:async()=>{calls++;return new Response(JSON.stringify({error:{status:'INVALID_ARGUMENT',message:'SYNTHETIC_PRIVATE_ERROR_DETAIL'}}),{status:400})}
+  })
+  const res=await handler(new Request('https://edge.local/ai-assistant',{method:'POST',headers:{Authorization:'Bearer mock'},body:JSON.stringify({workspace_id:wid,mode:'chat',prompt:'Merhaba'})}))
+  const b=await res.json()
+  assert.equal(res.status,502);assert.equal(b.error,'PROVIDER_UNAVAILABLE');assert.equal(b.provider_status,400);assert.equal(b.provider_code,'INVALID_ARGUMENT')
+  assert.equal(b.model,'gemini-3.5-flash-lite');assert.equal(calls,1);assert.equal(writes,0)
+  assert.ok(!JSON.stringify(b).includes('SYNTHETIC_PRIVATE_ERROR_DETAIL'))
 })

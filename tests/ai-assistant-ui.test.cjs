@@ -2312,3 +2312,19 @@ test('assistant transcript is session-only and scoped; persistent preferences re
   revision.value++;await store.sendPrompt('Bindings changed','chat',scope)
   assert.equal(bodies.at(-1).history.length,0)
 })
+
+test('AI settings normalize retired Gemini IDs without writing credentials and expose current model choices',async()=>{
+  const aiClient=loadTs('src/features/ai/lib/aiClient.ts',{
+    '@/lib/supabase':{supabase:{}},'@/lib/noteContent':noteContent,'@/lib/aiNoteFormat':aiNoteFormat,
+  })
+  const calls=[]
+  for(const [old,current] of [['gemini-2.5-flash','gemini-3.5-flash-lite'],['gemini-2.5-pro','gemini-3.8-flash'],['gemini-2.0-flash','gemini-3.5-flash-lite'],['gemini-2.5-flash-lite','gemini-2.5-flash-lite']]){
+    const settings=await aiClient.fetchAiSettings({rpc:async(name)=>{calls.push(name);return{data:{provider:'gemini',model:old,configured_providers:{gemini:true},key_hints:{gemini:'••••mock'}},error:null}}})
+    assert.equal(settings.model,current);assert.equal(settings.provider,'gemini');assert.equal(settings.configured_providers.gemini,true);assert.equal(settings.key_hints.gemini,'••••mock')
+  }
+  assert.deepEqual(calls,['ai_settings_get','ai_settings_get','ai_settings_get','ai_settings_get'])
+  assert.equal(aiClient.defaultAiSettings().model,'gemini-3.5-flash-lite')
+  assert.equal(aiClient.PROVIDER_MODELS.gemini.map(x=>x.id).join(','),'gemini-3.5-flash-lite,gemini-3.8-flash')
+  assert.equal(aiClient.normalizeAiSettingsModel('openai','gpt-4.1-mini'),'gpt-4.1-mini')
+  assert.equal(aiClient.normalizeAiSettingsModel('anthropic','claude-3-5-haiku-latest'),'claude-3-5-haiku-latest')
+})
