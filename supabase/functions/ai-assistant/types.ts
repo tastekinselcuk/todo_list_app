@@ -175,6 +175,8 @@ export interface AiAssistantDependencies {
   authenticate(token: string): Promise<string | null>
   consumeBudget(userId: string): Promise<boolean>
   resolveCredentials(userId: string): Promise<AiRuntimeCredentials>
+  saveCredentials?(userId: string, input: Record<string,unknown>): Promise<Record<string,unknown>>
+  loadWorkspaceAccess?(token: string, workspaceId: string): Promise<Record<string, unknown>>
   loadWorkspaceDigest(token: string, workspaceId: string): Promise<Record<string, unknown>>
   searchWorkspace?(
     token: string,
@@ -183,12 +185,14 @@ export interface AiAssistantDependencies {
     onlyModule?: string | null,
     pageSize?: number,
     pageOffset?: number,
+    view?: string | null,
   ): Promise<Record<string, unknown>>
   readRecords?(
     token: string,
     workspaceId: string,
     targets: Array<{ module: string; id: string }>,
   ): Promise<Record<string, unknown>>
+  findEntities?(token:string,workspaceId:string,module:string,entity:string,query:string,limit:number): Promise<Record<string,unknown>>
   queryMetrics?(
     token: string,
     workspaceId: string,

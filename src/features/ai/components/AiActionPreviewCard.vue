@@ -26,7 +26,7 @@
         </span>
       </div>
 
-      <div class="flex items-center gap-1.5">
+      <div v-if="!structuredAction" class="flex items-center gap-1.5">
         <label class="text-[10px] text-muted-foreground">Yazma Modu:</label>
         <select
           :value="selectedWriteMode"
@@ -92,6 +92,11 @@
       </div>
     </template>
 
+    <dl v-if="structuredAction" data-ai-structured-fields class="mt-2 grid gap-1 rounded-xl border border-border/50 p-2 text-[11px]">
+      <div v-for="field in structuredFields" :key="field.key" class="grid grid-cols-[auto_1fr] gap-2 break-words">
+        <dt class="font-medium text-muted-foreground">{{ field.key }}</dt><dd class="whitespace-pre-wrap text-foreground">{{ field.value }}</dd>
+      </div>
+    </dl>
     <div class="mt-3 flex items-center justify-end gap-2">
       <button
         v-if="!isEditing && canEditAction"
@@ -154,7 +159,9 @@ const isEditing = ref(false)
 const draftTitle = ref('')
 const draftNote = ref('')
 
-const canEditAction = computed(() => String(props.action.operation || '').toLowerCase() !== 'delete')
+const structuredAction=computed(()=>['finance','calendar','workout','flashcards'].includes(props.action.module)||!!props.action.entity&&['topic','mistake','card','exercise','collection','category'].includes(props.action.entity))
+const structuredFields=computed(()=>[...(props.action.entity?[{key:'Kayıt türü',value:props.action.entity}]:[]),...(props.action.target_id?[{key:'Kayıt kimliği',value:props.action.target_id}]:[]),...Object.entries(props.action.payload||{}).filter(([k])=>!['write_mode','section_heading'].includes(k)).map(([key,val])=>({key,value:val===null?'—':typeof val==='object'?JSON.stringify(val,null,2):String(val)}))])
+const canEditAction = computed(() => !structuredAction.value&&String(props.action.operation || '').toLowerCase() !== 'delete')
 
 watch(
   () => props.action.write_mode,
@@ -311,6 +318,7 @@ function saveEdit() {
 }
 
 function emitApprove() {
+  if (structuredAction.value) {emit('approve', props.action);return}
   if (isEditing.value) {
     const updated = buildEditedAction()
     isEditing.value = false
