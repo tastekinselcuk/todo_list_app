@@ -501,6 +501,8 @@ export default {
       nobody: 'Disable invitations',
     },
     showFocusStatus: 'Show my active focus label in shared focus rooms',
+    showOnlineStatus: 'Show my online status to connections and shared chats or rooms',
+    onlineStatusUnavailable: 'Online status unavailable',
     privacySaved: 'Social privacy preferences saved.',
     blockedTitle: 'Blocked users',
     blockedHint: 'Blocked people cannot find you in search or send invitations.',
@@ -1804,6 +1806,7 @@ dashboard: {
     newDmSearchPlaceholder: 'Search by username to start a conversation...',
     quickContactsTitle: 'Connections & Group Teammates',
     noQuickContacts: 'No connections or teammates yet. Search by username above.',
+    notifUnavailable: 'This message is no longer available.',
     notifChatMessage: '{actor} sent you a direct message: “{preview}”',
     notifChatMention: '{actor} mentioned you in “{group}”: “{preview}”',
     errors: {

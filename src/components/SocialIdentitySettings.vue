@@ -127,6 +127,11 @@
                 :disabled="profileStore.saving"
               />
             </label>
+            <label class="flex cursor-pointer items-center justify-between gap-3 py-3 text-xs text-foreground">
+              <span>{{ t('profile.showOnlineStatus') }}</span>
+              <input v-model="privacyForm.show_online_status" type="checkbox"
+                class="h-4 w-4 rounded border-border accent-primary" :disabled="profileStore.saving" />
+            </label>
           </div>
 
           <footer class="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 px-4 py-2.5">
@@ -220,10 +225,12 @@ const privacyForm = reactive<{
   discoverability: Discoverability
   allow_invites_from: InvitePolicy
   show_focus_status: boolean
+  show_online_status: boolean
 }>({
   discoverability: 'everyone',
   allow_invites_from: 'everyone',
   show_focus_status: true,
+  show_online_status: true,
 })
 const savingPrivacy = ref(false)
 const privacyFeedback = ref<{ text: string; error: boolean } | null>(null)
@@ -288,7 +295,8 @@ const privacyChanged = computed(() => {
   return (
     privacyForm.discoverability !== current.discoverability ||
     privacyForm.allow_invites_from !== current.allow_invites_from ||
-    privacyForm.show_focus_status !== current.show_focus_status
+    privacyForm.show_focus_status !== current.show_focus_status ||
+    privacyForm.show_online_status !== (current.show_online_status !== false)
   )
 })
 
@@ -299,6 +307,7 @@ function syncFromStore() {
   privacyForm.discoverability = current.discoverability
   privacyForm.allow_invites_from = current.allow_invites_from
   privacyForm.show_focus_status = current.show_focus_status
+  privacyForm.show_online_status = current.show_online_status !== false
 }
 
 watch(usernameInput, () => {
@@ -349,6 +358,7 @@ async function savePrivacy() {
       discoverability: privacyForm.discoverability,
       allow_invites_from: privacyForm.allow_invites_from,
       show_focus_status: privacyForm.show_focus_status,
+      show_online_status: privacyForm.show_online_status,
     })
     if (res.success) {
       privacyFeedback.value = { error: false, text: t('profile.privacySaved') }

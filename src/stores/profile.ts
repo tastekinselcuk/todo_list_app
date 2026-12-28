@@ -25,6 +25,7 @@ export interface UserProfile {
   discoverability: Discoverability
   allow_invites_from: InvitePolicy
   show_focus_status: boolean
+  show_online_status: boolean
   updated_at: string | null
 }
 
@@ -155,6 +156,7 @@ function normalizeProfile(raw: Record<string, unknown> | null | undefined): User
     discoverability,
     allow_invites_from: allowInvitesFrom,
     show_focus_status: raw.show_focus_status !== false,
+    show_online_status: raw.show_online_status !== false,
     updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : null,
   }
 }
@@ -389,6 +391,7 @@ export const useProfileStore = defineStore('profile', () => {
     discoverability: Discoverability
     allow_invites_from: InvitePolicy
     show_focus_status: boolean
+    show_online_status?: boolean
   }): Promise<{ success: boolean; code: string }> {
     const uid = auth.user?.id
     if (!uid || saving.value) return { success: false, code: 'PROFILE_ACCESS_DENIED' }
@@ -396,10 +399,11 @@ export const useProfileStore = defineStore('profile', () => {
     saving.value = true
     error.value = ''
     try {
-      const data = await callRpc<Record<string, unknown>>('update_social_settings', {
+      const data = await callRpc<Record<string, unknown>>('update_social_visibility', {
         p_discoverability: settings.discoverability,
         p_allow_invites_from: settings.allow_invites_from,
         p_show_focus_status: settings.show_focus_status,
+        p_show_online_status: settings.show_online_status ?? profile.value?.show_online_status ?? true,
       })
       if (reqGen !== generation || auth.user?.id !== uid) return { success: false, code: 'SESSION_CHANGED' }
       profile.value = normalizeProfile(data)

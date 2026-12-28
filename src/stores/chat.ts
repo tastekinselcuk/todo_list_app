@@ -154,6 +154,7 @@ const KNOWN_CHAT_ERRORS = new Set([
   'LIST_LIMIT_REACHED',
   'LIST_NOT_FOUND',
   'CHAT_SETUP_REQUIRED',
+  'SESSION_CHANGED',
 ])
 
 const VALID_EMOJI_SET = new Set<string>(CHAT_ALL_REACTIONS)
@@ -291,6 +292,11 @@ export const useChatStore = defineStore('chat', () => {
   const sending = ref(false)
   const unavailable = ref(false)
   const error = ref('')
+  let sessionGeneration = 0
+  let viewActive = false
+  let realtimeConnected = false
+  let lastFallbackSync = 0
+  const lastSeen = new Map<string, string>()
   let listGeneration = 0
   let msgGeneration = 0
 
@@ -328,7 +334,10 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function callRpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+    const uid = auth.user?.id
+    const generation = sessionGeneration
     const { data, error: rpcError } = await supabase.rpc(name, args)
+    if (!uid || auth.user?.id !== uid || generation !== sessionGeneration) throw new Error('SESSION_CHANGED')
     if (rpcError) throw rpcError
     return data as T
   }
@@ -361,6 +370,7 @@ export const useChatStore = defineStore('chat', () => {
     }
     realtimeChannel = null
     realtimeUserId = ''
+    realtimeConnected = false
     if (windowListenersAttached && typeof window !== 'undefined') {
       window.removeEventListener('focus', handleWindowFocusSync)
       document?.removeEventListener?.('visibilitychange', handleVisibilitySync)
@@ -368,30 +378,63 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  function scheduleSilentSync(conversationId?: string) {
+  function isViewVisible() {
+    return viewActive && (typeof document === 'undefined' || document.visibilityState === 'visible') &&
+      (typeof document === 'undefined' || typeof document.hasFocus !== 'function' || document.hasFocus())
+  }
+
+  function requestVisibleSync() {
+    void loadConversations(searchQuery.value, filter.value, { silent: true })
+    if (viewActive && selectedConversationId.value && !sending.value) {
+      void loadMessages(selectedConversationId.value, messageSearchQuery.value, { silent: true })
+    }
+  }
+
+  function scheduleSilentSync() {
     if (typeof setTimeout !== 'function') return
-    if (syncDebounceTimer) clearTimeout(syncDebounceTimer)
+    if (syncDebounceTimer) return
+    const generation = sessionGeneration
     syncDebounceTimer = setTimeout(() => {
       syncDebounceTimer = null
-      void loadConversations(searchQuery.value, filter.value, { silent: true })
-      const activeId = selectedConversationId.value
-      if (activeId && (!conversationId || conversationId === activeId)) {
-        void loadMessages(activeId, messageSearchQuery.value, { silent: true })
-      }
-    }, 60)
+      if (generation !== sessionGeneration || !auth.user?.id) return
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      requestVisibleSync()
+      dispatchChatDomEvent('social-realtime-poke')
+    }, 180)
   }
 
   function handleWindowFocusSync() {
     if (!auth.user?.id || unavailable.value) return
-    void loadConversations(searchQuery.value, filter.value, { silent: true })
-    if (selectedConversationId.value) {
-      void loadMessages(selectedConversationId.value, messageSearchQuery.value, { silent: true })
-    }
+    requestVisibleSync()
   }
 
   function handleVisibilitySync() {
     if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
       handleWindowFocusSync()
+    }
+  }
+
+  function setViewActive(active: boolean) {
+    viewActive = active
+    if (active) handleWindowFocusSync()
+    else {
+      // Never show cached private content on re-entry without authorization.
+      msgGeneration++
+      lastSeen.clear()
+      messages.value = []
+      messagesBusy.value = false
+    }
+  }
+
+  function purgeConversation(conversationId: string) {
+    messagesCache.delete(conversationId)
+    lastSeen.delete(conversationId)
+    conversations.value = conversations.value.filter(c => c.id !== conversationId)
+    if (selectedConversationId.value === conversationId) {
+      selectedConversationId.value = null
+      messages.value = []
+      messageSearchQuery.value = ''
+      pinnedOnly.value = false
     }
   }
 
@@ -416,24 +459,6 @@ export const useChatStore = defineStore('chat', () => {
     return true
   }
 
-  function broadcastChatEvent(payload: Record<string, unknown>) {
-    if (!realtimeChannel) return
-    try {
-      void realtimeChannel.send({
-        type: 'broadcast',
-        event: 'chat_event',
-        payload: {
-          ...payload,
-          actorId: auth.user?.id || '',
-          ts: Date.now(),
-        },
-      })
-    } catch {
-      /* Broadcast is best-effort */
-    }
-    dispatchChatDomEvent('social-realtime-poke', payload)
-  }
-
   function ensureRealtime() {
     const uid = auth.user?.id
     if (!uid || typeof supabase.channel !== 'function') return
@@ -441,133 +466,18 @@ export const useChatStore = defineStore('chat', () => {
 
     stopRealtime()
     realtimeUserId = uid
-
-    const ch = supabase.channel('chat-realtime-hub', {
-      config: { broadcast: { self: false } },
-    })
-
-    ch.on('broadcast', { event: 'chat_event' }, ({ payload }) => {
-      if (!payload || !auth.user?.id) return
-      const kind = String(payload.kind || '')
-      const convId = String(payload.conversationId || '')
-
-      if (kind === 'message_sent' && payload.message && convId) {
-        const incomingMsg = normalizeMessage(payload.message as Record<string, unknown>)
-        const isCurrentActive = selectedConversationId.value === convId
-        const isParticipant =
-          conversations.value.some((c) => c.id === convId) ||
-          payload.peerUserId === auth.user.id
-
-        if (!isParticipant) {
-          // Could be a new conversation or group channel we belong to
-          scheduleSilentSync(convId)
-          dispatchChatDomEvent('social-realtime-poke')
-          return
-        }
-
-        // Update cached messages for this conversation immediately
-        const cached = messagesCache.get(convId) || []
-        if (!cached.some((m) => m.id === incomingMsg.id)) {
-          messagesCache.set(convId, [...cached, incomingMsg])
-        }
-
-        if (isCurrentActive && !messageSearchQuery.value) {
-          if (!messages.value.some((m) => m.id === incomingMsg.id)) {
-            messages.value = [...messages.value, incomingMsg]
-            dispatchChatDomEvent('chat-realtime-message', { conversationId: convId, message: incomingMsg })
-          }
-          void markRead(convId)
-        }
-
-        const updatedInPlace = applyLocalConversationPreview(convId, incomingMsg, !isCurrentActive)
-        if (!updatedInPlace) {
-          void loadConversations(searchQuery.value, filter.value, { silent: true })
-        }
-        dispatchChatDomEvent('social-realtime-poke')
-        return
-      }
-
-      if (kind === 'message_updated' && payload.message && convId) {
-        const updatedMsg = normalizeMessage(payload.message as Record<string, unknown>)
-        const cached = messagesCache.get(convId)
-        if (cached) {
-          messagesCache.set(
-            convId,
-            cached.map((m) => (m.id === updatedMsg.id ? updatedMsg : m)),
-          )
-        }
-        if (selectedConversationId.value === convId) {
-          messages.value = messages.value.map((m) => (m.id === updatedMsg.id ? updatedMsg : m))
-        }
-        scheduleSilentSync(convId)
-        return
-      }
-
-      if (kind === 'message_deleted' && payload.messageId && convId) {
-        const deletedId = String(payload.messageId)
-        const cached = messagesCache.get(convId)
-        if (cached) {
-          messagesCache.set(
-            convId,
-            cached.filter((m) => m.id !== deletedId),
-          )
-        }
-        if (selectedConversationId.value === convId) {
-          messages.value = messages.value.filter((m) => m.id !== deletedId)
-        }
-        scheduleSilentSync(convId)
-        return
-      }
-
-      if (kind === 'conversation_read' && convId && payload.reader) {
-        const reader = payload.reader as ChatMessageSeenEntry
-        if (reader.user_id && reader.user_id !== auth.user.id) {
-          const updateSeenList = (list: ChatMessage[]) =>
-            list.map((m) => {
-              if (m.sender_id !== auth.user?.id) return m
-              if (m.seen_by.some((s) => s.user_id === reader.user_id)) return m
-              return { ...m, seen_by: [...m.seen_by, reader] }
-            })
-          const cached = messagesCache.get(convId)
-          if (cached) messagesCache.set(convId, updateSeenList(cached))
-          if (selectedConversationId.value === convId) {
-            messages.value = updateSeenList(messages.value)
-          }
-        }
-        return
-      }
-
-      scheduleSilentSync(convId || undefined)
-    })
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'chat_messages' },
-        (change) => {
-          const row = (change.new || change.old) as { conversation_id?: string } | null
-          const convId = row?.conversation_id ? String(row.conversation_id) : undefined
-          scheduleSilentSync(convId)
-          dispatchChatDomEvent('social-realtime-poke')
-        },
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'chat_conversations' },
-        () => {
-          scheduleSilentSync()
-        },
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'chat_message_reactions' },
-        () => {
-          if (selectedConversationId.value) {
-            scheduleSilentSync(selectedConversationId.value)
-          }
-        },
-      )
-      .subscribe()
-
+    const generation = sessionGeneration
+    // Server only: broadcast is an invalidation hint, never message data.
+    const ch = supabase.channel(`chat-user-v2:${uid}`, { config: { private: true } })
     realtimeChannel = ch
+    ch.on('broadcast', { event: 'changed' }, () => {
+      if (realtimeChannel !== ch || auth.user?.id !== uid || generation !== sessionGeneration) return
+      scheduleSilentSync()
+    }).subscribe((status) => {
+      if (realtimeChannel !== ch || auth.user?.id !== uid || generation !== sessionGeneration) return
+      realtimeConnected = status === 'SUBSCRIBED'
+      if (realtimeConnected) scheduleSilentSync()
+    })
 
     if (!windowListenersAttached && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('focus', handleWindowFocusSync)
@@ -579,15 +489,19 @@ export const useChatStore = defineStore('chat', () => {
       fallbackPollTimer = setInterval(() => {
         if (!auth.user?.id || unavailable.value) return
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-        void loadConversations(searchQuery.value, filter.value, { silent: true })
-        if (selectedConversationId.value && !sending.value) {
-          void loadMessages(selectedConversationId.value, messageSearchQuery.value, { silent: true })
-        }
-      }, 4500)
+        const now = Date.now()
+        const interval = realtimeConnected || !viewActive ? 60_000 : 12_000
+        if (now - lastFallbackSync < interval) return
+        lastFallbackSync = now
+        requestVisibleSync()
+      }, 12_000)
     }
   }
 
   function reset() {
+    sessionGeneration++
+    lastSeen.clear()
+    lastFallbackSync = 0
     listGeneration++
     msgGeneration++
     stopRealtime()
@@ -648,7 +562,7 @@ export const useChatStore = defineStore('chat', () => {
       if (!options.silent) error.value = code
       if (code === 'CHAT_SETUP_REQUIRED') unavailable.value = true
     } finally {
-      if (reqGen === listGeneration && !options.silent) busy.value = false
+      if (reqGen === listGeneration) busy.value = false
     }
   }
 
@@ -680,50 +594,42 @@ export const useChatStore = defineStore('chat', () => {
       if (!search) {
         messagesCache.set(conversationId, nextMessages)
       }
-      const conv = conversations.value.find((c) => c.id === conversationId)
-      if (conv) conv.unread_count = 0
       unavailable.value = false
 
       const newLastId = nextMessages[nextMessages.length - 1]?.id
+      if (newLastId && !search && isViewVisible() && lastSeen.get(conversationId) !== newLastId) {
+        void markSeen(conversationId, newLastId)
+      }
       if (options.silent && newLastId && newLastId !== prevLastId) {
         dispatchChatDomEvent('chat-realtime-message', { conversationId })
       }
     } catch (err) {
       if (reqGen !== msgGeneration || auth.user?.id !== uid) return
       const code = extractCode(err)
-      if (!options.silent) error.value = code
+      if (code === 'NOT_AUTHORIZED' || code === 'AUTH_REQUIRED' || (err as { code?: string })?.code === '42501') {
+        purgeConversation(conversationId)
+        error.value = code
+      } else if (!options.silent) error.value = code
       if (code === 'CHAT_SETUP_REQUIRED') unavailable.value = true
     } finally {
-      if (reqGen === msgGeneration && !options.silent) messagesBusy.value = false
+      if (reqGen === msgGeneration) messagesBusy.value = false
     }
   }
 
   async function selectConversation(conversationId: string) {
-    const isSame = selectedConversationId.value === conversationId
+    if (selectedConversationId.value !== conversationId) {
+      messages.value = []
+      lastSeen.delete(conversationId)
+    }
     selectedConversationId.value = conversationId
     messageSearchQuery.value = ''
     pinnedOnly.value = false
-
-    const conv = conversations.value.find((c) => c.id === conversationId)
-    if (conv && (conv.unread_count > 0 || conv.marked_unread)) {
-      conv.unread_count = 0
-      conv.marked_unread = false
-    }
-
-    // Serve cached messages immediately (0ms switch time), then refresh silently
-    const cached = messagesCache.get(conversationId)
-    if (cached && cached.length > 0) {
-      messages.value = cached
-      if (!isSame) {
-        dispatchChatDomEvent('chat-realtime-message', { conversationId })
-      }
-      await loadMessages(conversationId, '', { silent: true })
-    } else {
-      await loadMessages(conversationId, '')
-    }
+    // Do not render cached messages for a new selection until access is verified.
+    await loadMessages(conversationId, '')
   }
 
   async function openDirectMessage(targetUserId: string) {
+    const generation = sessionGeneration
     busy.value = true
     error.value = ''
     try {
@@ -733,18 +639,21 @@ export const useChatStore = defineStore('chat', () => {
       const conv = normalizeConversation(raw)
       upsertConversation(conv)
       await selectConversation(conv.id)
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       return { success: true, code: '', conversation: conv }
     } catch (err) {
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const code = extractCode(err)
       error.value = code
       if (code === 'CHAT_SETUP_REQUIRED') unavailable.value = true
       return { success: false, code, conversation: null }
     } finally {
-      busy.value = false
+      if (generation === sessionGeneration) busy.value = false
     }
   }
 
   async function openTeamChat(teamId: string) {
+    const generation = sessionGeneration
     busy.value = true
     error.value = ''
     try {
@@ -754,18 +663,21 @@ export const useChatStore = defineStore('chat', () => {
       const conv = normalizeConversation(raw)
       upsertConversation(conv)
       await selectConversation(conv.id)
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       return { success: true, code: '', conversation: conv }
     } catch (err) {
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const code = extractCode(err)
       error.value = code
       if (code === 'CHAT_SETUP_REQUIRED') unavailable.value = true
       return { success: false, code, conversation: null }
     } finally {
-      busy.value = false
+      if (generation === sessionGeneration) busy.value = false
     }
   }
 
   async function sendMessage(input: SendChatMessageInput) {
+    const generation = sessionGeneration
     sending.value = true
     error.value = ''
     try {
@@ -789,29 +701,24 @@ export const useChatStore = defineStore('chat', () => {
         messagesCache.set(input.conversationId, [...cached, msg])
       }
 
-      // Immediately update sidebar summary in-memory and broadcast to recipients without blocking
-      const targetConv = conversations.value.find((c) => c.id === input.conversationId)
+      // Update the sender from the authoritative RPC result. Recipients refresh using server events.
       applyLocalConversationPreview(input.conversationId, msg, false)
-      broadcastChatEvent({
-        kind: 'message_sent',
-        conversationId: input.conversationId,
-        peerUserId: targetConv?.peer_user_id || null,
-        teamId: targetConv?.team_id || null,
-        message: msg,
-      })
 
       void loadConversations(searchQuery.value, filter.value, { silent: true })
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       return { success: true, code: '', message: msg }
     } catch (err) {
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const code = extractCode(err)
       error.value = code
       return { success: false, code, message: null }
     } finally {
-      sending.value = false
+      if (generation === sessionGeneration) sending.value = false
     }
   }
 
   async function editMessage(messageId: string, body: string) {
+    const generation = sessionGeneration
     busy.value = true
     error.value = ''
     try {
@@ -828,26 +735,24 @@ export const useChatStore = defineStore('chat', () => {
           cached.map((m) => (m.id === updated.id ? updated : m)),
         )
       }
-      broadcastChatEvent({
-        kind: 'message_updated',
-        conversationId: updated.conversation_id,
-        message: updated,
-      })
       void loadConversations(searchQuery.value, filter.value, { silent: true })
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       return { success: true, code: '' }
     } catch (err) {
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const code = extractCode(err)
       error.value = code
       return { success: false, code }
     } finally {
-      busy.value = false
+      if (generation === sessionGeneration) busy.value = false
     }
   }
 
   async function deleteMessage(messageId: string) {
+    const generation = sessionGeneration
     busy.value = true
     error.value = ''
-    const convId = selectedConversationId.value || messages.value.find((m) => m.id === messageId)?.conversation_id || ''
+    const convId = messages.value.find((m) => m.id === messageId)?.conversation_id || selectedConversationId.value || ''
     try {
       await callRpc('delete_chat_message', { p_message_id: messageId })
       messages.value = messages.value.filter((m) => m.id !== messageId)
@@ -859,24 +764,22 @@ export const useChatStore = defineStore('chat', () => {
             cached.filter((m) => m.id !== messageId),
           )
         }
-        broadcastChatEvent({
-          kind: 'message_deleted',
-          conversationId: convId,
-          messageId,
-        })
       }
       void loadConversations(searchQuery.value, filter.value, { silent: true })
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       return { success: true, code: '' }
     } catch (err) {
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const code = extractCode(err)
       error.value = code
       return { success: false, code }
     } finally {
-      busy.value = false
+      if (generation === sessionGeneration) busy.value = false
     }
   }
 
   async function toggleReaction(messageId: string, emoji: ChatEmoji) {
+    const generation = sessionGeneration
     error.value = ''
     try {
       const raw = await callRpc<Record<string, unknown>>('toggle_chat_reaction', {
@@ -892,13 +795,10 @@ export const useChatStore = defineStore('chat', () => {
           cached.map((m) => (m.id === updated.id ? updated : m)),
         )
       }
-      broadcastChatEvent({
-        kind: 'message_updated',
-        conversationId: updated.conversation_id,
-        message: updated,
-      })
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       return { success: true, code: '' }
     } catch (err) {
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const code = extractCode(err)
       error.value = code
       return { success: false, code }
@@ -906,6 +806,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function togglePinMessage(messageId: string) {
+    const generation = sessionGeneration
     error.value = ''
     try {
       const raw = await callRpc<Record<string, unknown>>('toggle_pin_chat_message', {
@@ -920,13 +821,10 @@ export const useChatStore = defineStore('chat', () => {
           cached.map((m) => (m.id === updated.id ? updated : m)),
         )
       }
-      broadcastChatEvent({
-        kind: 'message_updated',
-        conversationId: updated.conversation_id,
-        message: updated,
-      })
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       return { success: true, code: '' }
     } catch (err) {
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const code = extractCode(err)
       error.value = code
       return { success: false, code }
@@ -944,6 +842,7 @@ export const useChatStore = defineStore('chat', () => {
       markedUnread?: boolean
     },
   ) {
+    const generation = sessionGeneration
     busy.value = true
     error.value = ''
     try {
@@ -967,17 +866,20 @@ export const useChatStore = defineStore('chat', () => {
         upsertConversation(updated)
       }
       void loadConversations(searchQuery.value, filter.value, { silent: true })
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       return { success: true, code: '', conversation: updated }
     } catch (err) {
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const code = extractCode(err)
       error.value = code
       return { success: false, code, conversation: null }
     } finally {
-      busy.value = false
+      if (generation === sessionGeneration) busy.value = false
     }
   }
 
   async function clearConversation(conversationId: string) {
+    const generation = sessionGeneration
     busy.value = true
     error.value = ''
     try {
@@ -986,22 +888,28 @@ export const useChatStore = defineStore('chat', () => {
       })
       const updated = normalizeConversation(raw)
       messagesCache.set(conversationId, [])
+      lastSeen.delete(conversationId)
       if (selectedConversationId.value === conversationId) {
+        msgGeneration++
         messages.value = []
+        messagesBusy.value = false
       }
       upsertConversation(updated)
       void loadConversations(searchQuery.value, filter.value, { silent: true })
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       return { success: true, code: '' }
     } catch (err) {
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const code = extractCode(err)
       error.value = code
       return { success: false, code }
     } finally {
-      busy.value = false
+      if (generation === sessionGeneration) busy.value = false
     }
   }
 
   async function deleteConversation(conversationId: string) {
+    const generation = sessionGeneration
     busy.value = true
     error.value = ''
     try {
@@ -1019,40 +927,59 @@ export const useChatStore = defineStore('chat', () => {
         }
       }
       void loadConversations(searchQuery.value, filter.value, { silent: true })
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       return { success: true, code: '' }
     } catch (err) {
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const code = extractCode(err)
       error.value = code
       return { success: false, code }
     } finally {
-      busy.value = false
+      if (generation === sessionGeneration) busy.value = false
+    }
+  }
+
+  async function markSeen(conversationId: string, lastMessageId: string) {
+    const generation = sessionGeneration
+    if (!isViewVisible() || selectedConversationId.value !== conversationId) return
+    const conv = conversations.value.find(c => c.id === conversationId)
+    if (conv?.is_peer_blocked) return
+    const previous = lastSeen.get(conversationId)
+    lastSeen.set(conversationId, lastMessageId)
+    try {
+      const result = await callRpc<{ unread_count?: number; marked_unread?: boolean }>('mark_chat_conversation_seen', {
+        p_conversation_id: conversationId, p_message_id: lastMessageId,
+      })
+      if (generation !== sessionGeneration) return
+      const current = conversations.value.find(c => c.id === conversationId)
+      if (current) {
+        current.unread_count = Number(result?.unread_count || 0)
+        current.marked_unread = Boolean(result?.marked_unread)
+      }
+      dispatchChatDomEvent('social-realtime-poke')
+    } catch (err) {
+      if (generation !== sessionGeneration) return
+      if (lastSeen.get(conversationId) === lastMessageId) {
+        if (previous) lastSeen.set(conversationId, previous)
+        else lastSeen.delete(conversationId)
+      }
+      if ((err as { code?: string })?.code === '42501' && extractCode(err) === 'NOT_AUTHORIZED') purgeConversation(conversationId)
     }
   }
 
   async function markRead(conversationId: string) {
-    const conv = conversations.value.find((c) => c.id === conversationId)
-    if (conv) {
-      conv.unread_count = 0
-      conv.marked_unread = false
-    }
+    const generation = sessionGeneration
     try {
       await callRpc('mark_chat_conversation_read', { p_conversation_id: conversationId })
-      if (auth.user?.id) {
-        broadcastChatEvent({
-          kind: 'conversation_read',
-          conversationId,
-          reader: {
-            user_id: auth.user.id,
-            username: null,
-            display_name: auth.user.displayName || auth.user.email?.split('@')[0] || '',
-            avatar_tone: auth.user.avatarTone || 'slate',
-            read_at: new Date().toISOString(),
-          },
-        })
+      if (generation !== sessionGeneration) return
+      const conv = conversations.value.find((c) => c.id === conversationId)
+      if (conv) {
+        conv.unread_count = 0
+        conv.marked_unread = false
       }
       dispatchChatDomEvent('social-realtime-poke')
-    } catch {
-      /* Ignore read marker sync failures while offline */
+    } catch (err) {
+      if (generation === sessionGeneration && extractCode(err) === 'NOT_AUTHORIZED') purgeConversation(conversationId)
     }
   }
 
@@ -1069,6 +996,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function createCustomList(name: string, conversationIds: string[] = []) {
+    const generation = sessionGeneration
     busy.value = true
     error.value = ''
     try {
@@ -1086,17 +1014,20 @@ export const useChatStore = defineStore('chat', () => {
             : c,
         )
       }
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       return { success: true, code: '', list: created }
     } catch (err) {
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const code = extractCode(err)
       error.value = code
       return { success: false, code, list: null }
     } finally {
-      busy.value = false
+      if (generation === sessionGeneration) busy.value = false
     }
   }
 
   async function deleteCustomList(listId: string) {
+    const generation = sessionGeneration
     busy.value = true
     error.value = ''
     try {
@@ -1109,17 +1040,20 @@ export const useChatStore = defineStore('chat', () => {
       if (filter.value === `list:${listId}`) {
         await loadConversations(searchQuery.value, 'all')
       }
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       return { success: true, code: '' }
     } catch (err) {
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const code = extractCode(err)
       error.value = code
       return { success: false, code }
     } finally {
-      busy.value = false
+      if (generation === sessionGeneration) busy.value = false
     }
   }
 
   async function toggleConversationInList(listId: string, conversationId: string) {
+    const generation = sessionGeneration
     error.value = ''
     try {
       const raw = await callRpc<{
@@ -1151,8 +1085,10 @@ export const useChatStore = defineStore('chat', () => {
           upsertConversation(updatedConv)
         }
       }
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       return { success: true, code: '', added }
     } catch (err) {
+      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const code = extractCode(err)
       error.value = code
       return { success: false, code, added: false }
@@ -1175,6 +1111,7 @@ export const useChatStore = defineStore('chat', () => {
     selectedConversation,
     messages,
     pinnedMessages,
+    setViewActive,
     totalUnreadCount,
     filter,
     searchQuery,

@@ -307,6 +307,7 @@ function formatNotification(notif: AppNotification) {
       group: String(notif.payload?.team_name || ''),
     })
   }
+  if ((notif.kind === 'chat_message' || notif.kind === 'chat_mention') && notif.payload?.unavailable === true) return t('chat.notifUnavailable')
   if (notif.kind === 'chat_message') {
     return t('chat.notifChatMessage', {
       actor: actor || t('social.someone'),
@@ -328,7 +329,7 @@ function isActionableTaskNotification(notif: AppNotification) {
   if (notif.kind === 'task_status_changed') return true
   if (notif.kind === 'invitation_accepted' && notif.payload?.invitation_kind === 'task_assignment') return true
   if (notif.kind === 'team_join_request' || notif.kind === 'team_join_approved' || notif.kind === 'team_announcement') return true
-  if (notif.kind === 'chat_message' || notif.kind === 'chat_mention') return true
+  if (notif.kind === 'chat_message' || notif.kind === 'chat_mention') return notif.payload?.unavailable !== true
   return false
 }
 
@@ -342,6 +343,7 @@ function openConnectionChat(userId: string) {
 function openNotification(notif: AppNotification) {
   if (!notif.read_at) void social.markNotificationsRead([notif.id])
   if (notif.kind === 'chat_message' || notif.kind === 'chat_mention') {
+    if (notif.payload?.unavailable === true) return
     const conversationId = String(notif.payload?.conversation_id || notif.entity_id || '')
     const teamId = notif.payload?.team_id ? String(notif.payload.team_id) : undefined
     open.value = false

@@ -322,11 +322,11 @@
                   v-if="(conv.kind === 'dm' && conv.peer_user_id) || (conv.kind === 'team' && conv.live_focus_count > 0)"
                   class="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-card"
                   :class="
-                    conv.kind === 'team' || presenceStore.isOnline(conv.peer_user_id) || conv.is_peer_focusing
+                    conv.kind === 'team' || presenceStore.isOnline(conv.peer_user_id)
                       ? 'bg-emerald-500'
                       : 'bg-amber-400'
                   "
-                  :title="conv.kind === 'dm' ? (presenceStore.isOnline(conv.peer_user_id) || conv.is_peer_focusing ? 'Çevrimiçi' : 'Çevrimdışı') : undefined"
+                  :title="conv.kind === 'dm' ? (presenceStore.isOnline(conv.peer_user_id) ? 'Çevrimiçi' : t('profile.onlineStatusUnavailable')) : undefined"
                 />
               </div>
 
@@ -776,7 +776,7 @@
                   v-if="(selectedConv.kind === 'dm' && selectedConv.peer_user_id) || (selectedConv.kind === 'team' && selectedConv.live_focus_count > 0)"
                   class="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-card"
                   :class="
-                    selectedConv.kind === 'team' || presenceStore.isOnline(selectedConv.peer_user_id) || selectedConv.is_peer_focusing
+                    selectedConv.kind === 'team' || presenceStore.isOnline(selectedConv.peer_user_id)
                       ? 'bg-emerald-500'
                       : 'bg-amber-400'
                   "
@@ -827,7 +827,7 @@
                       class="h-1.5 w-1.5 rounded-full"
                       :class="presenceStore.isOnline(selectedConv.peer_user_id) ? 'bg-emerald-500' : 'bg-amber-400'"
                     />
-                    {{ presenceStore.isOnline(selectedConv.peer_user_id) ? 'Çevrimiçi' : 'Çevrimdışı' }}
+                    {{ presenceStore.isOnline(selectedConv.peer_user_id) ? 'Çevrimiçi' : t('profile.onlineStatusUnavailable') }}
                   </span>
                   <span v-else-if="selectedConv.kind === 'team'" class="inline-flex min-w-0 items-center gap-1.5">
                     <span class="shrink-0 tabular-nums">
@@ -4706,7 +4706,11 @@ function onRealtimeMessage(event: Event) {
   }
 }
 
+watch(() => chatStore.conversations.map(c => c.peer_user_id).filter((id): id is string => Boolean(id)),
+  ids => presenceStore.setTargets?.('chat', ids), { immediate: true })
+
 onMounted(async () => {
+  chatStore.setViewActive?.(true)
   loadStarredMessages()
   if (typeof document !== 'undefined') {
     document.addEventListener('pointerdown', onDocumentPointerDown)
@@ -4728,6 +4732,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  presenceStore.setTargets?.('chat', [])
+  chatStore.setViewActive?.(false)
   if (typeof document !== 'undefined') {
     document.removeEventListener('pointerdown', onDocumentPointerDown)
     document.removeEventListener('keydown', onDocumentKeyDown)
