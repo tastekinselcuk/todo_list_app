@@ -149,7 +149,17 @@ try{
  docker(['cp',path.resolve('scripts/check-chat-realtime-fixture.cjs'),id+'-client:/tmp/pomodolist-realtime/check-chat-realtime-fixture.cjs'])
  const realtimeProof=JSON.parse(docker(['exec','-i',id+'-client','node','/tmp/pomodolist-realtime/check-chat-realtime-fixture.cjs'],JSON.stringify({rest,websocket:'ws://realtime-dev.supabase-realtime:4000/socket',anon,a:{id:first.id,token:verified.access_token},b:{id:second.id,token:other.access_token},c:{id:third.id,token:thirdSigned.access_token}})))
  if(!['privateSignal','recipientOnly','reconnect','scopeRevoked','notification','presence'].every(k=>realtimeProof[k]===true))throw Error('STAGING_REALTIME_INCOMPLETE')
- proof.realtime=realtimeProof
+ const transportIds=realtimeProof.transportIds
+ if(!Array.isArray(transportIds)||transportIds.length>1000||transportIds.some(id=>!(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id))))throw Error('STAGING_REALTIME_BAD_TRANSPORT_ID')
+ if(transportIds.length){
+  const values=transportIds.map(id=>"'"+id+"'::uuid").join(',')
+  const found=sql("select count(distinct id) from realtime.messages where id in ("+values+") and private and event='changed' and (payload='{}'::jsonb or payload=jsonb_build_object('id',id))")
+  if(Number(found)!==transportIds.length)throw Error('STAGING_REALTIME_TRANSPORT_ID_NOT_VERIFIED')
+ }
+ // Verify the actual stored event content for these private namespaces, including events not observed by sockets.
+ if(sql("select count(*) from realtime.messages where (topic like 'chat-user-v2:%' or topic like 'social-user-v2:%' or topic like 'focus-user-v2:%') and (not private or (payload is distinct from '{}'::jsonb and payload is distinct from jsonb_build_object('id',id)))")!=='0')throw Error('STAGING_REALTIME_APPLICATION_PAYLOAD_EXPOSED')
+ delete realtimeProof.transportIds
+ proof.realtime={...realtimeProof,transportIdsVerified:transportIds.length}
  stage='Storage round trip'
  requireStatus(await request(storage,'/bucket',service,{id:'restore-check',name:'restore-check',public:false}),200)
  const bytes=crypto.randomBytes(1024),object='/object/restore-check/proof.bin'

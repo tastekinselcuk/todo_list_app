@@ -9,6 +9,7 @@ async function run(q) {
   assert.equal(q.rest, 'http://rest:3000')
   assert.equal(q.websocket, 'ws://realtime-dev.supabase-realtime:4000/socket')
   const clients = []
+  const transportIds = new Set()
   const name = 'SYNTHETIC_STAGING_MESSAGE'
   const rpc = async (user, procedure, args, expected = true) => {
     const r = await fetch(q.rest + '/rpc/' + procedure, {
@@ -48,7 +49,11 @@ async function run(q) {
     assert.ok(s.events.length, 'Expected isolated Realtime broadcast')
     for (const message of s.events) {
       assert.equal(message.event, 'changed')
-      assert.deepEqual(message.payload, {}, 'Realtime event must not contain message content or record identifiers')
+      // Supabase can attach its own transport UUID. Verify that identifier against the isolated database in the parent runner.
+      assert.ok(message.payload && typeof message.payload === 'object' && !Array.isArray(message.payload), 'Expected object payload')
+      const fields = Object.keys(message.payload)
+      assert.ok(fields.length === 0 || (fields.length === 1 && fields[0] === 'id' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(message.payload.id)), 'Payload contains application fields')
+      if (message.payload.id) transportIds.add(message.payload.id)
     }
   }
   async function clear(...subs) { await sleep(1200); for (const s of subs) s.events.length = 0 }
@@ -96,7 +101,7 @@ async function run(q) {
     await observed(aa);await sleep(1500)
     assert.equal(bb2.events.length,0,'Former group participant received a future group signal')
     assert.equal(cc.events.length,0,'Unrelated account received a group signal')
-    return {privateSignal:true,recipientOnly:true,reconnect:true,scopeRevoked:true,notification:true,presence:true}
+    return {privateSignal:true,recipientOnly:true,reconnect:true,scopeRevoked:true,notification:true,presence:true,transportIds:[...transportIds]}
   } finally {
     for(const rt of clients){try{await rt.removeAllChannels()}catch{}rt.disconnect()}
   }
