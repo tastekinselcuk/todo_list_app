@@ -9,8 +9,8 @@ import {migrationFiles,migrationTransaction} from './migration-contract.mjs'
 // No hosted credentials, production data or externally reachable ports are used.
 const id='pomodolist-check-'+crypto.randomBytes(6).toString('hex'),directory=fs.mkdtempSync(path.join(os.tmpdir(),id+'-'))
 const secret=crypto.randomBytes(40).toString('hex'),password=crypto.randomBytes(32).toString('hex'),containers=[]
-const images={db:'public.ecr.aws/supabase/postgres:17.11.0.018@sha256:7c31363a3f7434ff14945f1b8a4880e6eca8b362e197e88b87c476c77aa3cf8c',auth:'supabase/gotrue:v2.197.0@sha256:1736a63078f5922b198c4cbe50f80ab9a2d3b54fe8b7b6cfb2e9dc5dbbc12c6b',rest:'postgrest/postgrest:v14.18@sha256:c7cd7e265a85b05248abf53f4473fcec7e327c282d0bd0cf60f1551996d09fcf',storage:'supabase/storage-api:v1.89.12@sha256:8526956cb462e9f7d392e9848ec77133b2769982ed614e9753cc687e8e4339a6'}
-const proof={database:false,authentication:false,isolation:false,mfa:false,vault:false,storage:false,cleaned:false}
+const images={db:'public.ecr.aws/supabase/postgres:17.11.0.018@sha256:7c31363a3f7434ff14945f1b8a4880e6eca8b362e197e88b87c476c77aa3cf8c',auth:'supabase/gotrue:v2.197.0@sha256:1736a63078f5922b198c4cbe50f80ab9a2d3b54fe8b7b6cfb2e9dc5dbbc12c6b',rest:'postgrest/postgrest:v14.18@sha256:c7cd7e265a85b05248abf53f4473fcec7e327c282d0bd0cf60f1551996d09fcf',realtime:'supabase/realtime:v2.190.20@sha256:c03efad6d4911c7e55aeeb295528371a627a3ae6be88a19144f3ed243650c6bc',storage:'supabase/storage-api:v1.89.12@sha256:8526956cb462e9f7d392e9848ec77133b2769982ed614e9753cc687e8e4339a6'}
+const proof={database:false,authentication:false,isolation:false,mfa:false,vault:false,storage:false,realtime:false,cleaned:false}
 const archiveIndex=process.argv.indexOf('--backup-archive'),archive=archiveIndex<0?undefined:process.argv[archiveIndex+1]
 let networkCreated=false,stage='initialization',diagnostic='',cancelled=false
 process.once('SIGINT',()=>{cancelled=true});process.once('SIGTERM',()=>{cancelled=true})
@@ -21,6 +21,7 @@ function sql(query){return docker(['exec','-i',id+'-db','psql','-U','supabase_ad
 function run(name,image,env,port){
  const file=path.join(directory,name+'.env');fs.writeFileSync(file,Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600})
  const args=['run','--detach','--name',id+'-'+name,'--label','pomodolist.check='+id,'--network',id,'--network-alias',name,'--env-file',file]
+ if(name==='realtime-dev')args.push('--network-alias','realtime-dev.supabase-realtime')
  args.push(image);containers.push(id+'-'+name);docker(args)
  if(!port)return ''
  const info=JSON.parse(docker(['inspect',id+'-'+name]))[0]
@@ -83,6 +84,21 @@ try{
  stage='REST startup';const rest=run('rest',images.rest,{PGRST_DB_URI:`postgres://authenticator:${password}@db:5432/postgres`,PGRST_DB_SCHEMAS:'public,storage',PGRST_DB_ANON_ROLE:'anon',PGRST_JWT_SECRET:secret,PGRST_DB_USE_LEGACY_GUCS:'false'},3000)
  stage='Storage startup';const storage=run('storage',images.storage,{ANON_KEY:anon,SERVICE_KEY:service,POSTGREST_URL:'http://rest:3000',AUTH_JWT_SECRET:secret,DATABASE_URL:`postgres://supabase_storage_admin:${password}@db:5432/postgres`,STORAGE_PUBLIC_URL:'http://localhost',STORAGE_BACKEND:'file',FILE_STORAGE_BACKEND_PATH:'/var/lib/storage',GLOBAL_S3_BUCKET:'local',TENANT_ID:'local',REGION:'local',ENABLE_IMAGE_TRANSFORMATION:'false',FILE_SIZE_LIMIT:10485760},5000)
  await wait(storage+'/status')
+ stage='Realtime startup'
+ sql('create schema if not exists _realtime authorization supabase_admin;alter schema _realtime owner to supabase_admin')
+ if(sql("show wal_level")!=='logical')throw Error('STAGING_REALTIME_WAL_NOT_LOGICAL')
+ // Start actual tenant migrations first; the app's private channel migration must see the real schema.
+ const realtime=run('realtime-dev',images.realtime,{PORT:'4000',DB_HOST:'db',DB_PORT:'5432',DB_NAME:'postgres',DB_USER:'supabase_admin',DB_PASSWORD:password,DB_AFTER_CONNECT_QUERY:'SET search_path TO _realtime',DB_ENC_KEY:crypto.randomBytes(8).toString('hex'),API_JWT_SECRET:secret,METRICS_JWT_SECRET:secret,SECRET_KEY_BASE:crypto.randomBytes(64).toString('hex'),RELEASE_COOKIE:crypto.randomBytes(28).toString('hex'),ERL_AFLAGS:'-proto_dist inet_tcp',GEN_RPC_SOCKET_IP:'127.0.0.1',CLUSTER_STRATEGIES:'',APP_NAME:'realtime',SEED_SELF_HOST:'true',SELF_HOST_TENANT_NAME:'realtime-dev',RUN_JANITOR:'true',DISABLE_HEALTHCHECK_LOGGING:'true'},4000)
+ let realtimeReady=false
+ for(let i=0;i<120;i++){
+  if(cancelled)throw Error('STAGING_CANCELLED')
+  try{
+   const ready=await fetch(realtime+'/api/tenants/realtime-dev/health',{headers:{Authorization:'Bearer '+anon}})
+   if(ready.ok&&sql("select to_regclass('realtime.messages') is not null and to_regprocedure('realtime.send(jsonb,text,text,boolean)') is not null")==='t'){realtimeReady=true;break}
+  }catch{}
+  await pause(500)
+ }
+ if(!realtimeReady)throw Error('STAGING_REALTIME_NOT_READY')
  stage='application schema';sql(baselineTransaction())
  const contract=JSON.parse(fs.readFileSync(new URL('../supabase/bootstrap/contract.json',import.meta.url)))
  for(const file of migrationFiles().filter(f=>f.version>contract.through))sql(migrationTransaction(file))
@@ -124,6 +140,16 @@ try{
  const rawWrite=await request(rest,'/secure_notes?id=eq.'+noteId,verified.access_token,{title:'must be rejected'},'PATCH')
  if(rawWrite.status!==403||requireStatus(await request(rest,'/rpc/application_vault_writes_ready',anon,{}),200)!==true)throw Error('STAGING_VAULT_DIRECT_WRITE_ALLOWED')
  proof.vault=true
+ stage='Realtime privacy smoke'
+ const third=await create('third'),thirdSigned=await signin('third')
+ docker(['exec',id+'-client','mkdir','-p','/tmp/pomodolist-realtime/node_modules/@supabase'])
+ for(const pkg of ['@supabase/realtime-js','@supabase/phoenix','tslib']){
+  docker(['cp',path.resolve('node_modules',pkg),id+'-client:/tmp/pomodolist-realtime/node_modules/'+pkg])
+ }
+ docker(['cp',path.resolve('scripts/check-chat-realtime-fixture.cjs'),id+'-client:/tmp/pomodolist-realtime/check-chat-realtime-fixture.cjs'])
+ const realtimeProof=JSON.parse(docker(['exec','-i',id+'-client','node','/tmp/pomodolist-realtime/check-chat-realtime-fixture.cjs'],JSON.stringify({rest,websocket:'ws://realtime-dev.supabase-realtime:4000/socket',anon,a:{id:first.id,token:verified.access_token},b:{id:second.id,token:other.access_token},c:{id:third.id,token:thirdSigned.access_token}})))
+ if(!['privateSignal','recipientOnly','reconnect','scopeRevoked','notification','presence'].every(k=>realtimeProof[k]===true))throw Error('STAGING_REALTIME_INCOMPLETE')
+ proof.realtime=realtimeProof
  stage='Storage round trip'
  requireStatus(await request(storage,'/bucket',service,{id:'restore-check',name:'restore-check',public:false}),200)
  const bytes=crypto.randomBytes(1024),object='/object/restore-check/proof.bin'
@@ -154,13 +180,13 @@ try{
   }
   proof.backupAssetsRestored=records.length
  }
- if(!['database','authentication','isolation','mfa','vault','storage'].every(key=>proof[key]))throw Error('STAGING_INCOMPLETE')
+ if(!['database','authentication','isolation','mfa','vault','storage','realtime'].every(key=>proof[key]))throw Error('STAGING_INCOMPLETE')
 }catch(error){
  proof.failedStage=stage;proof.error=/^(STAGING_[A-Z0-9_]+|WINDOWS_DPAPI_REQUIRED|BACKUP_[A-Z_]+|INVALID_BACKUP_[A-Z_]+)$/.test(error.message)?error.message:'STAGING_UNEXPECTED_FAILURE'
  const safe=text=>text.replaceAll(password,'[redacted]').replaceAll(secret,'[redacted]').replaceAll(service,'[redacted]').replaceAll(anon,'[redacted]').replace(/eyJ[A-Za-z0-9_.-]+/g,'[token]').slice(-2000)
  proof.diagnostic=archive?'Diagnostics suppressed while reading a private backup':safe(diagnostic)
  proof.services={}
- for(const name of ['auth','storage'])if(!archive&&containers.includes(id+'-'+name)){
+ for(const name of ['auth','storage','realtime-dev'])if(!archive&&containers.includes(id+'-'+name)){
   const logs=spawnSync('docker',['logs','--tail','5',id+'-'+name],{encoding:'utf8',windowsHide:true});proof.services[name]=safe((logs.stdout||'')+(logs.stderr||''))
  }
  process.exitCode=1
