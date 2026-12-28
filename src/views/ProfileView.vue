@@ -229,7 +229,7 @@
               v-else
               class="absolute bottom-1 right-1 h-4 w-4 rounded-full border-[3px] border-background shadow-2xs transition-colors"
               :class="isUserOnline ? 'bg-emerald-500' : 'bg-amber-400'"
-              :title="isUserOnline ? 'Çevrimiçi' : 'Çevrimdışı'"
+              :title="isUserOnline ? 'Çevrimiçi' : 'Çevrimiçi durumu gösterilmiyor'"
             />
           </div>
 
@@ -795,6 +795,8 @@ const effectiveUsername = computed(() => (props.username ? normalizeUsername(pro
 const effectiveUserId = computed(() => props.userId || (effectiveUsername.value ? '' : auth.user?.id || ''))
 const isOwnerView = computed(() => Boolean(profile.value?.is_owner && !previewAsVisitor.value))
 const isUserOnline = computed(() => Boolean(profile.value?.id && presenceStore.isOnline(profile.value.id)))
+watch(() => profile.value?.id, id => presenceStore.setTargets?.('profile', id ? [id] : []), { immediate: true })
+onBeforeUnmount(() => { presenceStore.setTargets?.('profile', []) })
 
 const incomingConnection = computed(() => {
   const targetId = profile.value?.id

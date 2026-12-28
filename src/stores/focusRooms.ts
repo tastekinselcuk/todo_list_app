@@ -35,6 +35,7 @@ export interface FocusRoomState {
   state_version: number
   server_now: string
   members: FocusRoomMember[]
+  online_user_ids: string[]
 }
 
 function normalizeRoom(raw: Record<string, unknown> | null | undefined): FocusRoomState | null {
@@ -60,6 +61,7 @@ function normalizeRoom(raw: Record<string, unknown> | null | undefined): FocusRo
     session_seq: Number(raw.session_seq || 0),
     state_version: Number(raw.state_version || 1),
     server_now: typeof raw.server_now === 'string' ? raw.server_now : new Date().toISOString(),
+    online_user_ids: Array.isArray(raw.online_user_ids) ? raw.online_user_ids.filter((id): id is string => typeof id === 'string') : [],
     members: membersRaw.map((m: Record<string, unknown>) => ({
       user_id: String(m.user_id || ''),
       role: m.role === 'host' ? 'host' : 'participant',
@@ -87,6 +89,12 @@ export const useFocusRoomsStore = defineStore('focusRooms', () => {
   const nowTick = ref(Date.now())
   let tickTimer: ReturnType<typeof setInterval> | undefined
   let channel: RealtimeChannel | undefined
+  let sessionGeneration = 0
+  let roomGeneration = 0
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined
+  let pollTimer: ReturnType<typeof setInterval> | undefined
+  let refreshInFlight = false
+  let refreshPending = false
 
   const isHost = computed(() => Boolean(activeRoom.value && auth.user?.id === activeRoom.value.host_id))
 
@@ -112,6 +120,8 @@ export const useFocusRoomsStore = defineStore('focusRooms', () => {
 
   function applyRoomSnapshot(snapshot: FocusRoomState | null) {
     if (!snapshot) return
+    if (activeRoom.value?.id === snapshot.id && snapshot.state_version < activeRoom.value.state_version) return
+    onlineUserIds.value = snapshot.online_user_ids.filter(id => snapshot.members.some(member => member.user_id === id))
     const serverMs = new Date(snapshot.server_now).getTime()
     if (!Number.isNaN(serverMs)) {
       clockOffsetMs.value = serverMs - Date.now()
@@ -142,11 +152,27 @@ export const useFocusRoomsStore = defineStore('focusRooms', () => {
   }
 
   function unsubscribeRoom() {
-    if (channel) {
-      void supabase.removeChannel(channel)
-      channel = undefined
-    }
+    const old = channel
+    channel = undefined
+    if (old) void supabase.removeChannel(old)
+    if (refreshTimer) clearTimeout(refreshTimer)
+    if (pollTimer) clearInterval(pollTimer)
+    refreshTimer = undefined
+    pollTimer = undefined
+    refreshPending = false
     onlineUserIds.value = []
+  }
+
+  function scheduleRoomRefresh() {
+    if (refreshTimer) return
+    const session = sessionGeneration
+    const rev = roomGeneration
+    refreshTimer = setTimeout(() => {
+      refreshTimer = undefined
+      if (session !== sessionGeneration || rev !== roomGeneration) return
+      if (refreshInFlight) { refreshPending = true; return }
+      void refreshActiveRoom()
+    }, 150)
   }
 
   function subscribeRoom(roomId: string) {
@@ -154,36 +180,31 @@ export const useFocusRoomsStore = defineStore('focusRooms', () => {
     const uid = auth.user?.id
     if (!uid) return
     startTicker()
-    channel = supabase
-      .channel(`focus-room:${roomId}`, { config: { presence: { key: uid }, broadcast: { self: false } } })
-      .on('broadcast', { event: 'room_sync' }, () => {
-        void refreshActiveRoom()
-      })
-      .on('presence', { event: 'sync' }, () => {
-        const state = channel?.presenceState() || {}
-        onlineUserIds.value = Object.keys(state)
-      })
-      .subscribe(async (status) => {
-        if (status === 'SUBSCRIBED') {
-          try {
-            await channel?.track({ user_id: uid, online_at: new Date().toISOString() })
-          } catch {
-            /* Presence is best-effort. */
-          }
-        }
-      })
-  }
-
-  async function broadcastSync() {
-    try {
-      await channel?.send({ type: 'broadcast', event: 'room_sync', payload: { v: activeRoom.value?.state_version ?? 1 } })
-    } catch {
-      /* Broadcast is best-effort; DB remains source of truth. */
-    }
+    const session = sessionGeneration
+    const rev = roomGeneration
+    const ch = supabase.channel(`focus-user-v2:${uid}`, { config: { private: true } })
+    channel = ch
+    ch.on('broadcast', { event: 'changed' }, () => {
+      if (channel !== ch || auth.user?.id !== uid || session !== sessionGeneration || rev !== roomGeneration || activeRoom.value?.id !== roomId) return
+      scheduleRoomRefresh()
+    }).subscribe(status => {
+      if (channel !== ch || auth.user?.id !== uid || session !== sessionGeneration || rev !== roomGeneration) return
+      if (status === 'SUBSCRIBED') scheduleRoomRefresh()
+      else onlineUserIds.value = []
+    })
+    // Lease expiry and missed signals are resolved through an authorized snapshot.
+    pollTimer = setInterval(() => {
+      if (session !== sessionGeneration || rev !== roomGeneration || activeRoom.value?.id !== roomId) return
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') { onlineUserIds.value = []; return }
+      scheduleRoomRefresh()
+    }, 15_000)
   }
 
   async function callRpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+    const uid = auth.user?.id
+    const session = sessionGeneration
     const { data, error: rpcError } = await supabase.rpc(name, args)
+    if (!uid || auth.user?.id !== uid || session !== sessionGeneration) throw new Error('SESSION_CHANGED')
     if (rpcError) throw rpcError
     return data as T
   }
@@ -195,29 +216,38 @@ export const useFocusRoomsStore = defineStore('focusRooms', () => {
   }
 
   async function loadRooms() {
+    const session = sessionGeneration
+    const rev = roomGeneration
     if (!auth.user?.id) return
     busy.value = true
     error.value = ''
     try {
       const list = await callRpc<Array<Record<string, unknown>>>('list_my_focus_rooms')
+      if (session !== sessionGeneration || rev !== roomGeneration) return
       rooms.value = (Array.isArray(list) ? list : [])
         .map((item) => normalizeRoom(item))
         .filter((item): item is FocusRoomState => Boolean(item))
       unavailable.value = false
     } catch (err) {
+      if (session !== sessionGeneration || rev !== roomGeneration) return
       const code = extractCode(err)
       error.value = code
       if (code === 'FOCUS_ROOM_SETUP_REQUIRED') unavailable.value = true
     } finally {
-      busy.value = false
+      if (session === sessionGeneration && rev === roomGeneration) busy.value = false
     }
   }
 
   async function openRoom(roomId: string) {
+    const session = sessionGeneration
+    const rev = ++roomGeneration
+    unsubscribeRoom()
+    activeRoom.value = null
     busy.value = true
     error.value = ''
     try {
       const raw = await callRpc<Record<string, unknown>>('get_focus_room', { p_room_id: roomId })
+      if (session !== sessionGeneration || rev !== roomGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const snap = normalizeRoom(raw)
       if (snap) {
         applyRoomSnapshot(snap)
@@ -225,24 +255,56 @@ export const useFocusRoomsStore = defineStore('focusRooms', () => {
       }
       return { success: true }
     } catch (err) {
+      if (session !== sessionGeneration || rev !== roomGeneration) return { success: false, code: 'SESSION_CHANGED' }
       error.value = extractCode(err)
       return { success: false, code: error.value }
     } finally {
-      busy.value = false
+      if (session === sessionGeneration && rev === roomGeneration) busy.value = false
     }
   }
 
   async function refreshActiveRoom() {
-    if (!activeRoom.value) return
+    const rid = activeRoom.value?.id
+    const rev = roomGeneration
+    const session = sessionGeneration
+    if (!rid) return
+    if (refreshInFlight) { refreshPending = true; return }
+    refreshInFlight = true
     try {
-      const raw = await callRpc<Record<string, unknown>>('get_focus_room', { p_room_id: activeRoom.value.id })
-      applyRoomSnapshot(normalizeRoom(raw))
-    } catch {
-      /* Keep current state while offline. */
+      const raw = await callRpc<Record<string, unknown>>('get_focus_room', { p_room_id: rid })
+      if (rev !== roomGeneration || session !== sessionGeneration || activeRoom.value?.id !== rid) return
+      const snap = normalizeRoom(raw)
+      if (!snap) return
+      applyRoomSnapshot(snap)
+      if (snap.status === 'ended') {
+        activeRoom.value = null
+        unsubscribeRoom()
+        stopTicker()
+      }
+    } catch (err) {
+      if (rev !== roomGeneration || session !== sessionGeneration) return
+      onlineUserIds.value = []
+      if ((err as { code?: string })?.code === '42501') {
+        rooms.value = rooms.value.filter(item => item.id !== rid)
+        activeRoom.value = null
+        roomGeneration++
+        unsubscribeRoom()
+        stopTicker()
+        error.value = extractCode(err)
+      }
+    } finally {
+      if (session === sessionGeneration) {
+        refreshInFlight = false
+        if (refreshPending) { refreshPending = false; scheduleRoomRefresh() }
+      }
     }
   }
 
   async function createRoom(title: string, focusMinutes = 25, breakMinutes = 5, visibility: 'invite_only' | 'link_only' = 'link_only') {
+    const session = sessionGeneration
+    const rev = ++roomGeneration
+    unsubscribeRoom()
+    activeRoom.value = null
     busy.value = true
     error.value = ''
     try {
@@ -252,6 +314,7 @@ export const useFocusRoomsStore = defineStore('focusRooms', () => {
         p_break_minutes: breakMinutes,
         p_visibility: visibility,
       })
+      if (session !== sessionGeneration || rev !== roomGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const snap = normalizeRoom(raw)
       if (snap) {
         applyRoomSnapshot(snap)
@@ -259,61 +322,74 @@ export const useFocusRoomsStore = defineStore('focusRooms', () => {
       }
       return { success: true, room: snap }
     } catch (err) {
+      if (session !== sessionGeneration || rev !== roomGeneration) return { success: false, code: 'SESSION_CHANGED' }
       error.value = extractCode(err)
       if (error.value === 'FOCUS_ROOM_SETUP_REQUIRED') unavailable.value = true
       return { success: false, code: error.value }
     } finally {
-      busy.value = false
+      if (session === sessionGeneration && rev === roomGeneration) busy.value = false
     }
   }
 
   async function joinByCode(code: string) {
+    const session = sessionGeneration
+    const rev = ++roomGeneration
+    unsubscribeRoom()
+    activeRoom.value = null
     busy.value = true
     error.value = ''
     try {
       const raw = await callRpc<Record<string, unknown>>('join_focus_room_by_code', { p_code: code })
+      if (session !== sessionGeneration || rev !== roomGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const snap = normalizeRoom(raw)
       if (snap) {
         applyRoomSnapshot(snap)
         subscribeRoom(snap.id)
-        await broadcastSync()
       }
       return { success: true, room: snap }
     } catch (err) {
+      if (session !== sessionGeneration || rev !== roomGeneration) return { success: false, code: 'SESSION_CHANGED' }
       error.value = extractCode(err)
       return { success: false, code: error.value }
     } finally {
-      busy.value = false
+      if (session === sessionGeneration && rev === roomGeneration) busy.value = false
     }
   }
 
   async function inviteUser(recipientId: string) {
+    const session = sessionGeneration
+    const rev = roomGeneration
     if (!activeRoom.value) return { success: false, code: 'ROOM_NOT_FOUND' }
     busy.value = true
     error.value = ''
     try {
       await callRpc('invite_user_to_focus_room', { p_room_id: activeRoom.value.id, p_recipient_id: recipientId })
+      if (session !== sessionGeneration || rev !== roomGeneration) return { success: false, code: 'SESSION_CHANGED' }
       return { success: true, code: '' }
     } catch (err) {
+      if (session !== sessionGeneration || rev !== roomGeneration) return { success: false, code: 'SESSION_CHANGED' }
       error.value = extractCode(err)
       return { success: false, code: error.value }
     } finally {
-      busy.value = false
+      if (session === sessionGeneration && rev === roomGeneration) busy.value = false
     }
   }
 
   async function control(action: 'start_focus' | 'start_break' | 'pause' | 'resume' | 'reset' | 'end') {
+    const session = sessionGeneration
+    const rev = roomGeneration
     if (!activeRoom.value) return { success: false }
     busy.value = true
     error.value = ''
     try {
+      const rid = activeRoom.value.id
       const raw = await callRpc<Record<string, unknown>>('control_focus_room', {
-        p_room_id: activeRoom.value.id,
+        p_room_id: rid,
         p_action: action,
       })
+      if (session !== sessionGeneration || rev !== roomGeneration || activeRoom.value?.id !== rid) return { success: false, code: 'SESSION_CHANGED' }
       const snap = normalizeRoom(raw)
       applyRoomSnapshot(snap)
-      await broadcastSync()
       if (action === 'end') {
         unsubscribeRoom()
         stopTicker()
@@ -321,44 +397,55 @@ export const useFocusRoomsStore = defineStore('focusRooms', () => {
       }
       return { success: true }
     } catch (err) {
+      if (session !== sessionGeneration || rev !== roomGeneration) return { success: false, code: 'SESSION_CHANGED' }
       error.value = extractCode(err)
       return { success: false, code: error.value }
     } finally {
-      busy.value = false
+      if (session === sessionGeneration && rev === roomGeneration) busy.value = false
     }
   }
 
   async function updateLabel(label: string) {
+    const session = sessionGeneration
+    const rev = roomGeneration
     if (!activeRoom.value) return
     try {
+      const rid = activeRoom.value.id
       const raw = await callRpc<Record<string, unknown>>('update_focus_room_label', {
-        p_room_id: activeRoom.value.id,
+        p_room_id: rid,
         p_label: label,
       })
+      if (session !== sessionGeneration || rev !== roomGeneration || activeRoom.value?.id !== rid) return
       applyRoomSnapshot(normalizeRoom(raw))
-      await broadcastSync()
     } catch {
       /* Ignore transient error. */
     }
   }
 
   async function leaveActiveRoom() {
+    const session = sessionGeneration
+    const rev = roomGeneration
     if (!activeRoom.value) return
     const rid = activeRoom.value.id
     busy.value = true
     try {
       await callRpc('leave_focus_room', { p_room_id: rid })
-      await broadcastSync()
+      if (session !== sessionGeneration || rev !== roomGeneration) return
       rooms.value = rooms.value.filter((item) => item.id !== rid)
       activeRoom.value = null
       unsubscribeRoom()
       stopTicker()
     } finally {
-      busy.value = false
+      if (session === sessionGeneration && rev === roomGeneration) busy.value = false
     }
   }
 
   function resetAll() {
+    sessionGeneration++
+    roomGeneration++
+    refreshInFlight = false
+    refreshPending = false
+    busy.value = false
     unsubscribeRoom()
     stopTicker()
     rooms.value = []

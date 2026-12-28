@@ -503,6 +503,8 @@ export default {
       nobody: 'Davetleri kapat',
     },
     showFocusStatus: 'Ortak odak odalarında aktif görev başlığımı göster',
+    showOnlineStatus: 'Bağlantılarım ve ortak sohbet/odalarımdaki kişiler çevrimiçi durumumu görebilsin',
+    onlineStatusUnavailable: 'Çevrimiçi durumu gösterilmiyor',
     privacySaved: 'Sosyal gizlilik tercihlerin kaydedildi.',
     blockedTitle: 'Engellenen kullanıcılar',
     blockedHint: 'Engellenen kişiler seni aramada göremez ve davet gönderemez.',
@@ -1808,6 +1810,7 @@ dashboard: {
     newDmSearchPlaceholder: 'Mesaj göndermek istediğin kullanıcı adını ara...',
     quickContactsTitle: 'Bağlantılarım & Grup Arkadaşlarım',
     noQuickContacts: 'Henüz bağlantın veya ortak grup üyen yok. Yukarıdan kullanıcı adıyla arayabilirsin.',
+    notifUnavailable: 'Mesaj artık mevcut değil.',
     notifChatMessage: '{actor} sana doğrudan mesaj gönderdi: “{preview}”',
     notifChatMention: '{actor} seni “{group}” sohbetinde etiketledi: “{preview}”',
     errors: {

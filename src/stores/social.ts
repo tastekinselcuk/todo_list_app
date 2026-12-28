@@ -87,6 +87,7 @@ const KNOWN_SOCIAL_ERRORS = new Set([
   'INVITE_EXPIRED',
   'WORKSPACE_ACCESS_DENIED',
   'SOCIAL_SETUP_REQUIRED',
+  'SESSION_CHANGED',
 ])
 
 export function socialErrorCode(err: unknown): string {
@@ -137,6 +138,9 @@ export const useSocialStore = defineStore('social', () => {
   const unavailable = ref(false)
   const error = ref('')
   let generation = 0
+  let sessionGeneration = 0
+  let realtimeConnected = false
+  let lastPoll = 0
   let pendingReload = false
 
   let realtimeChannel: RealtimeChannel | null = null
@@ -168,6 +172,7 @@ export const useSocialStore = defineStore('social', () => {
     }
     realtimeChannel = null
     realtimeUserId = ''
+    realtimeConnected = false
     if (listenersAttached && typeof window !== 'undefined') {
       window.removeEventListener('focus', handleFocusPoke)
       window.removeEventListener('social-realtime-poke', handleFocusPoke)
@@ -199,74 +204,23 @@ export const useSocialStore = defineStore('social', () => {
     }
   }
 
-  function broadcastSocialPoke(targetUserId?: string) {
-    if (!realtimeChannel) return
-    try {
-      void realtimeChannel.send({
-        type: 'broadcast',
-        event: 'social_poke',
-        payload: {
-          targetUserId: targetUserId || null,
-          actorId: auth.user?.id || '',
-          ts: Date.now(),
-        },
-      })
-    } catch {
-      /* Broadcast is best-effort */
-    }
-  }
-
   function ensureRealtime() {
     const uid = auth.user?.id
     if (!uid || typeof supabase.channel !== 'function') return
     if (realtimeChannel && realtimeUserId === uid) return
-
     stopRealtime()
     realtimeUserId = uid
-
-    const ch = supabase.channel('social-realtime-hub', {
-      config: { broadcast: { self: false } },
-    })
-
-    ch.on('broadcast', { event: 'social_poke' }, ({ payload }) => {
-      if (!auth.user?.id) return
-      if (!payload?.targetUserId || payload.targetUserId === auth.user.id) {
-        scheduleSilentReload()
-      }
-    })
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` },
-        (change) => {
-          if (change.new && typeof change.new === 'object') {
-            const incomingNotif = normalizeNotificationRow(change.new as Record<string, unknown>)
-            if (incomingNotif.id && !notifications.value.some((n) => n.id === incomingNotif.id)) {
-              notifications.value = [incomingNotif, ...notifications.value]
-            }
-          }
-          scheduleSilentReload()
-        },
-      )
-      .on(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` },
-        (change) => {
-          if (change.new && typeof change.new === 'object') {
-            const updatedNotif = normalizeNotificationRow(change.new as Record<string, unknown>)
-            notifications.value = notifications.value.map((n) => (n.id === updatedNotif.id ? updatedNotif : n))
-          }
-        },
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'social_invitations' },
-        () => {
-          scheduleSilentReload()
-        },
-      )
-      .subscribe()
-
+    const session = sessionGeneration
+    const ch = supabase.channel(`social-user-v2:${uid}`, { config: { private: true } })
     realtimeChannel = ch
+    ch.on('broadcast', { event: 'changed' }, () => {
+      if (realtimeChannel !== ch || auth.user?.id !== uid || session !== sessionGeneration) return
+      scheduleSilentReload()
+    }).subscribe((status) => {
+      if (realtimeChannel !== ch || auth.user?.id !== uid || session !== sessionGeneration) return
+      realtimeConnected = status === 'SUBSCRIBED'
+      if (realtimeConnected) scheduleSilentReload()
+    })
 
     if (!listenersAttached && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('focus', handleFocusPoke)
@@ -279,13 +233,18 @@ export const useSocialStore = defineStore('social', () => {
       pollTimer = setInterval(() => {
         if (!auth.user?.id || unavailable.value) return
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+        const now = Date.now()
+        if (now - lastPoll < (realtimeConnected ? 60_000 : 30_000)) return
+        lastPoll = now
         void load(true, { silent: true })
-      }, 6000)
+      }, 30_000)
     }
   }
 
   function reset() {
     generation++
+    sessionGeneration++
+    lastPoll = 0
     pendingReload = false
     stopRealtime()
     incoming.value = []
@@ -300,7 +259,10 @@ export const useSocialStore = defineStore('social', () => {
   }
 
   async function callRpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+    const uid = auth.user?.id
+    const session = sessionGeneration
     const { data, error: rpcError } = await supabase.rpc(name, args)
+    if (!uid || auth.user?.id !== uid || session !== sessionGeneration) throw new Error('SESSION_CHANGED')
     if (rpcError) throw rpcError
     return data as T
   }
@@ -374,6 +336,7 @@ export const useSocialStore = defineStore('social', () => {
   }
 
   async function inviteToCollection(wid: string, moduleId: string, recipientId: string, role: InviteRole = 'viewer') {
+    const session = sessionGeneration
     busy.value = true
     error.value = ''
     try {
@@ -383,93 +346,102 @@ export const useSocialStore = defineStore('social', () => {
         p_recipient_id: recipientId,
         invite_role: role,
       })
-      broadcastSocialPoke(recipientId)
       await load(true, { silent: true })
+      if (session !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       return { success: true, code: '' }
     } catch (err) {
+      if (session !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const code = socialErrorCode(err)
       error.value = code
       return { success: false, code }
     } finally {
-      busy.value = false
+      if (session === sessionGeneration) busy.value = false
     }
   }
 
   async function sendConnectionRequest(recipientId: string) {
+    const session = sessionGeneration
     busy.value = true
     error.value = ''
     try {
       await callRpc('send_connection_request', { p_recipient_id: recipientId })
-      broadcastSocialPoke(recipientId)
       await load(true, { silent: true })
+      if (session !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       return { success: true, code: '' }
     } catch (err) {
+      if (session !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const code = socialErrorCode(err)
       error.value = code
       return { success: false, code }
     } finally {
-      busy.value = false
+      if (session === sessionGeneration) busy.value = false
     }
   }
 
   async function respondInvitation(invitationId: string, decision: 'accept' | 'decline', targetWorkspaceId?: string) {
+    const session = sessionGeneration
     busy.value = true
     error.value = ''
-    const senderId = incoming.value.find((i) => i.id === invitationId)?.sender.id
     try {
       const res = await callRpc<{ kind?: string; workspace_id?: string | null }>('respond_social_invitation', {
         p_invitation_id: invitationId,
         p_decision: decision,
         p_target_workspace_id: targetWorkspaceId || null,
       })
+      if (session !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       if (decision === 'accept' && res?.kind === 'collection') {
         const wid = res.workspace_id || targetWorkspaceId || workspaces.activeId
         if (wid) await workspaces.refreshBindings(wid, true)
       }
-      broadcastSocialPoke(senderId)
+      if (session !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       await load(true, { silent: true })
+      if (session !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       return { success: true, code: '', result: res }
     } catch (err) {
+      if (session !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const code = socialErrorCode(err)
       error.value = code
       return { success: false, code }
     } finally {
-      busy.value = false
+      if (session === sessionGeneration) busy.value = false
     }
   }
 
   async function revokeInvitation(invitationId: string) {
+    const session = sessionGeneration
     busy.value = true
     error.value = ''
-    const recipientId = outgoing.value.find((i) => i.id === invitationId)?.recipient.id
     try {
       await callRpc('revoke_social_invitation', { p_invitation_id: invitationId })
-      broadcastSocialPoke(recipientId)
       await load(true, { silent: true })
+      if (session !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       return { success: true, code: '' }
     } catch (err) {
+      if (session !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const code = socialErrorCode(err)
       error.value = code
       return { success: false, code }
     } finally {
-      busy.value = false
+      if (session === sessionGeneration) busy.value = false
     }
   }
 
   async function removeConnection(otherUserId: string) {
+    const session = sessionGeneration
     busy.value = true
     error.value = ''
     try {
       await callRpc('remove_connection', { other_user_id: otherUserId })
       connections.value = connections.value.filter((c) => c.id !== otherUserId)
-      broadcastSocialPoke(otherUserId)
+      if (session !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       return { success: true, code: '' }
     } catch (err) {
+      if (session !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const code = socialErrorCode(err)
       error.value = code
       return { success: false, code }
     } finally {
-      busy.value = false
+      if (session === sessionGeneration) busy.value = false
     }
   }
 
