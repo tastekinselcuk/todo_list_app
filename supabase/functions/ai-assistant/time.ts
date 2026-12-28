@@ -43,8 +43,10 @@ export function resolveAuthoritativeTime(
   const { timezone, valid } = validateIanaTimezone(requestedTimezone)
   const local_date = formatDateInZone(now, timezone)
   const local_time = formatTimeInZone(now, timezone)
-  const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000)
-  const tomorrow_date = formatDateInZone(tomorrow, timezone)
+  // Tomorrow is the next local calendar date, not necessarily 24 elapsed hours.
+  const tomorrow = new Date(local_date + 'T00:00:00Z')
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1)
+  const tomorrow_date = tomorrow.toISOString().slice(0, 10)
   const weekday_tr = new Intl.DateTimeFormat('tr-TR', { timeZone: timezone, weekday: 'long' }).format(now)
   const weekday_en = new Intl.DateTimeFormat('en-US', { timeZone: timezone, weekday: 'long' }).format(now)
 

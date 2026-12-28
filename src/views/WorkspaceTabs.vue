@@ -225,7 +225,7 @@ async function handleAiTransform(event: Event) {
     html?: string
     selectedText?: string
     targetFormat?: 'html' | 'markdown' | 'plain'
-    apply?: (nextHtml: string) => void
+    apply?: (nextHtml: string) => void | boolean
   }>)?.detail
   if (!detail?.action) return
 
@@ -272,8 +272,11 @@ async function handleAiTransform(event: Event) {
       writeMode: 'replace',
     })
     if (res?.text && typeof detail.apply === 'function') {
-      detail.apply(res.text)
-      ui.addToast(res.reply || 'Not AI ile güncellendi.', 'success')
+      if (detail.apply(res.text) === false) {
+        ui.addToast('İçerik değiştiği için AI sonucu uygulanmadı. Düzenlemeleriniz korundu.', 'info')
+      } else {
+        ui.addToast(res.reply || 'Not AI ile güncellendi.', 'success')
+      }
     } else {
       ui.addToast(aiStore.error || 'Not dönüştürme işlemi tamamlanamadı.', 'error')
     }

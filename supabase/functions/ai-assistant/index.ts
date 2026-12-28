@@ -1,4 +1,5 @@
-import { aiAssistantHandler, type AiRuntimeCredentials } from './handler.ts'
+import { aiAssistantHandler } from './handler.ts'
+import { resolveProtectedRuntimeCredentials, saveProtectedAiCredential } from './credentials.ts'
 import { verifiedUserHasRequiredAssurance } from '../_shared/authAssurance.ts'
 
 function required(name: string) {
@@ -40,6 +41,10 @@ async function userRPC(token: string, name: string, payload: Record<string, unkn
   return response.json()
 }
 
+function credentialRpc(name: string, params: Record<string,unknown>) {
+  return adminJSON(`/rest/v1/rpc/${name}`,{method:'POST',body:JSON.stringify(params)})
+}
+
 Deno.serve(
   aiAssistantHandler({
     async authenticate(token) {
@@ -63,16 +68,13 @@ Deno.serve(
       )
     },
     async resolveCredentials(uid) {
-      const data = await adminJSON('/rest/v1/rpc/ai_resolve_runtime_credentials', {
-        method: 'POST',
-        body: JSON.stringify({ uid }),
-      })
-      return (data || {
-        provider: 'gemini',
-        model: 'gemini-2.5-flash',
-        write_mode: 'ask_before_write',
-        api_key: null,
-      }) as AiRuntimeCredentials
+      return resolveProtectedRuntimeCredentials(uid,Deno.env.get('AI_CREDENTIAL_ENCRYPTION_KEY'),credentialRpc)
+    },
+    async saveCredentials(uid,input) {
+      return saveProtectedAiCredential(uid,input,Deno.env.get('AI_CREDENTIAL_ENCRYPTION_KEY'),credentialRpc)
+    },
+    async loadWorkspaceAccess(token, workspaceId) {
+      return (await userRPC(token, 'ai_workspace_access', { wid:workspaceId })) as Record<string,unknown>
     },
     async loadWorkspaceDigest(token, workspaceId) {
       return (await userRPC(token, 'ai_workspace_digest', {
@@ -80,14 +82,18 @@ Deno.serve(
         options: {},
       })) as Record<string, unknown>
     },
-    async searchWorkspace(token, workspaceId, query, onlyModule = null, pageSize = 8, pageOffset = 0) {
-      return (await userRPC(token, 'search_workspace', {
+    async searchWorkspace(token, workspaceId, query, onlyModule = null, pageSize = 8, pageOffset = 0, view = null) {
+      return (await userRPC(token, 'ai_search_records_scoped', {
         wid: workspaceId,
         query_text: query,
         page_size: pageSize,
         page_offset: pageOffset,
-        only_module: onlyModule,
+        module_name: onlyModule,
+        view_name: view,
       })) as Record<string, unknown>
+    },
+    async findEntities(token,workspaceId,module,entity,query,limit){
+      return (await userRPC(token,'ai_find_entities',{wid:workspaceId,module_name:module,entity_name:entity,query_text:query,limit_count:limit})) as Record<string,unknown>
     },
     async readRecords(token, workspaceId, targets) {
       return (await userRPC(token, 'ai_read_records', {

@@ -151,6 +151,18 @@
                 v-html="structuredMarkdownToSafeHtml(msg.content)"
               />
 
+              <details v-if="msg.workflow" data-workflow-receipt class="mt-2 rounded border border-border/40 p-2 text-[11px]">
+                <summary class="cursor-pointer font-medium">
+                  İş akışı · {{ msg.workflow.reads.filter(r => r.status === 'completed').length }}/{{ msg.workflow.reads.length }} kaynak
+                  · {{ { completed: 'Tamamlandı', review: 'İşlem önerildi', applied: 'Kaydedildi', incomplete: 'Tamamlanamadı' }[msg.workflow.status] }}
+                </summary>
+                <ul class="mt-1 space-y-1">
+                  <li v-for="(read, idx) in msg.workflow.reads" :key="idx">
+                    {{ ({ tasks: 'Görevler', pomodoro: 'Odak oturumları', learning: 'Öğrenme', finance: 'Finans', workout: 'Antrenman', detailed: 'Detaylı notlar', plans: 'Planlar', quick: 'Hızlı notlar', code: 'Kod kütüphanesi', flashcards: 'Bilgi kartları', activities: 'Listeler', periodic: 'Hatırlatmalar', calendar: 'Takvim' } as Record<string,string>)[read.module] || 'Kaynak' }}: {{ { completed: 'Okundu', pending: 'Bekliyor', failed: 'Alınamadı' }[read.status] }}
+                  </li>
+                </ul>
+              </details>
+
               <!-- Interactive Clarification / Disambiguation Options -->
               <div
                 v-if="msg.clarification?.options?.length"
@@ -225,7 +237,7 @@
                   Temizle
                 </button>
                 <button
-                  v-if="store.pendingActions.length > 1"
+                  v-if="store.canApproveAll"
                   type="button"
                   data-approve-all-actions
                   :disabled="store.busy"
@@ -316,6 +328,13 @@
             :settings="store.settings"
             :busy="store.busy"
             @save="payload => store.updateSettings(payload)"
+          />
+          <AiWorkspacePreferences
+            :preferences="store.preferences"
+            :loaded="store.preferencesLoaded"
+            :busy="store.preferencesBusy"
+            @save="payload => store.updatePreferences(payload)"
+            @retry="store.loadPreferences()"
           />
         </template>
       </div>
@@ -482,6 +501,7 @@ import {
 } from '@/features/ai/lib/aiClient'
 import AiActionPreviewCard from '@/features/ai/components/AiActionPreviewCard.vue'
 import AiProviderSettings from '@/features/ai/components/AiProviderSettings.vue'
+import AiWorkspacePreferences from '@/features/ai/components/AiWorkspacePreferences.vue'
 
 defineEmits<{
   close: []

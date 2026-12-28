@@ -288,10 +288,17 @@ test('useAiAssistantStore manages settings, ask_before_write approvals, auto_app
   await store.open('chat')
 
   assert.equal(store.isOpen, true)
+  assert.equal(store.digest,null,'opening chat must not load an unrelated digest')
+  await store.refreshWorkspaceAnalysis()
   assert.ok(store.digest)
   assert.ok(store.insights.length > 0)
 
-  // Save API key & provider settings
+  // Save API key through the checked encryption route.
+  mockSupabase.functions={async invoke(_name,{body}){
+    assert.equal(body.kind,'credential_save')
+    const {data}=await mockSupabase.rpc('ai_settings_save',{...body})
+    return {data:{ok:true,settings:data},error:null}
+  }}
   await store.updateSettings({
     provider: 'openai',
     model: 'gpt-4.1-mini',
@@ -301,11 +308,16 @@ test('useAiAssistantStore manages settings, ask_before_write approvals, auto_app
   assert.equal(store.settings.provider, 'openai')
   assert.equal(store.settings.configured_providers.openai, true)
   assert.equal(store.settings.key_hints.openai, '••••9876')
+  // Use a checked Edge response for the review flow; no keyword fallback.
+  mockSupabase.functions={async invoke(_name,{body}){
+    if(body.kind==='credential_save') {const {data}=await mockSupabase.rpc('ai_settings_save',{...body});return {data:{ok:true,settings:data},error:null}}
+    return {data:{ok:true,reply:'Prepared',intent:{kind:'propose',routes:[{module:'detailed',entity:'note',operation:'create'}]},proposed_actions:[{module:'detailed',entity:'note',operation:'create',payload:{title:'Toplantı özeti',description:'Toplantı notları'},requires_confirmation:true}],applied_run:null},error:null}
+  }}
 
   // In ask_before_write mode, sending a write prompt queues a pending action without executing immediately
   await store.sendPrompt('Detaylı notlara toplantı özeti ekle', 'write')
   assert.equal(store.pendingActions.length, 1)
-  assert.equal(store.pendingActions[0].module, 'todos')
+  assert.equal(store.pendingActions[0].module, 'detailed')
   assert.equal(store.actionHistory.length, 0)
 
   // Approving the pending action executes it and records it in history
@@ -320,16 +332,18 @@ test('useAiAssistantStore manages settings, ask_before_write approvals, auto_app
   assert.equal(undone.status, 'undone')
   assert.equal(store.actionHistory[0].status, 'undone')
 
-  // Switch to auto_apply and verify prompt writes immediately
+  // Without a server Edge route, auto_apply cannot produce a guessed action
   await store.updateSettings({
     provider: 'openai',
     model: 'gpt-4.1-mini',
     write_mode: 'auto_apply',
   })
+  delete mockSupabase.functions
   const autoResponse = await store.sendPrompt('Günlük plana sabah odak oturumu ekle', 'write')
-  assert.ok(autoResponse.applied_run?.run_id)
+  assert.equal(autoResponse.applied_run, null)
   assert.equal(store.pendingActions.length, 0)
-  assert.equal(store.actionHistory.length, 2)
+  assert.equal(store.actionHistory.length, 1)
+  assert.match(autoResponse.reply,/AI modeli bağlı değil/)
 
   // Natural-language prompt targeting Secure Notes / Vault is rejected with clear chat & error feedback
   const prevHistoryCount = store.actionHistory.length
@@ -410,6 +424,7 @@ test('AiActionPreviewCard, AiProviderSettings, and WorkspaceAssistant components
   const AiProviderSettings = compileSfc('src/features/ai/components/AiProviderSettings.vue')
   deps['@/features/ai/components/AiActionPreviewCard.vue'] = { default: AiActionPreviewCard }
   deps['@/features/ai/components/AiProviderSettings.vue'] = { default: AiProviderSettings }
+  deps['@/features/ai/components/AiWorkspacePreferences.vue'] = {default:compileSfc('src/features/ai/components/AiWorkspacePreferences.vue')}
   const WorkspaceAssistant = compileSfc('src/features/ai/components/WorkspaceAssistant.vue')
 
   assert.ok(AiActionPreviewCard)
@@ -417,7 +432,7 @@ test('AiActionPreviewCard, AiProviderSettings, and WorkspaceAssistant components
   assert.ok(WorkspaceAssistant)
 })
 
-test('aiClient falls back cleanly on PGRST202 missing RPCs for settings, digest, "hızlı nota test verisini gir", and undo', async () => {
+test('missing AI RPCs fail closed on settings, mutations and undo while retaining read-only preview', async () => {
   const storageStub = createStorageStub()
   const tables = {
     plans: [{ id: 'plan-1', title: 'Mevcut plan', period: 'timeless', period_date: '1970-01-01', completed: false }],
@@ -533,23 +548,10 @@ test('aiClient falls back cleanly on PGRST202 missing RPCs for settings, digest,
     '@/lib/storage': storageStub,
   })
 
-  // 1. Settings + API key save must succeed even when ai_settings_save RPC is missing (PGRST202)
-  const saved = await aiClient.saveAiSettings(
-    {
-      provider: 'gemini',
-      model: 'gemini-2.5-flash',
-      write_mode: 'ask_before_write',
-      api_key: 'AIzaSyTestFallbackKey9876',
-    },
-    fallbackSupabase,
-  )
-  assert.equal(saved.provider, 'gemini')
-  assert.equal(saved.configured_providers.gemini, true)
-  assert.equal(saved.key_hints.gemini, '••••9876')
-
-  const loaded = await aiClient.fetchAiSettings(fallbackSupabase)
-  assert.equal(loaded.configured_providers.gemini, true)
-  assert.equal(loaded.key_hints.gemini, '••••9876')
+  await assert.rejects(aiClient.saveAiSettings({
+    provider:'gemini',model:'gemini-2.5-flash',write_mode:'ask_before_write',api_key:'synthetic-test-key'
+  },fallbackSupabase),/AI_CREDENTIAL_ENCRYPTION_REQUIRED/)
+  await assert.rejects(aiClient.fetchAiSettings(fallbackSupabase),err=>err.code==='PGRST202')
 
   // 2. Digest fallback must read live tables cleanly when ai_workspace_digest RPC is missing
   const digest = await aiClient.fetchAiWorkspaceDigest('ws-fb-1', {}, fallbackSupabase)
@@ -564,38 +566,14 @@ test('aiClient falls back cleanly on PGRST202 missing RPCs for settings, digest,
   assert.equal(built[0].module, 'quick_notes')
   assert.equal(built[0].title, 'test verisi')
 
-  const execRes = await aiClient.executeAiActions(
-    'ws-fb-1',
-    built,
-    {
-      provider: 'gemini',
-      model: 'gemini-2.5-flash',
-      mode: 'ask_before_write',
-      prompt_summary: 'hızlı nota test verisini gir',
-    },
-    fallbackSupabase,
-  )
-  assert.equal(execRes.status, 'applied')
-  assert.equal(execRes.applied_count, 1)
-  assert.equal(insertedPlans.length, 1)
-  assert.equal(insertedPlans[0].title, 'test verisi')
-  assert.equal(insertedPlans[0].period, 'timeless')
-  assert.equal(insertedPlans[0].collection_id, 'col-plans-1')
+  await assert.rejects(aiClient.executeAiActions('ws-fb-1',built,{},fallbackSupabase),err=>err.code==='PGRST202')
+  assert.equal(insertedPlans.length,0)
+  await assert.rejects(aiClient.undoAiActionRun('ws-fb-1','local-old-run',fallbackSupabase),/AI_UNDO_UNSUPPORTED_LEGACY/)
+  assert.equal(deletedPlans.length,0)
 
-  const historyAfterWrite = await aiClient.fetchAiActionHistory('ws-fb-1', 20, fallbackSupabase)
-  assert.equal(historyAfterWrite.length, 1)
-  assert.equal(historyAfterWrite[0].id, execRes.run_id)
-  assert.equal(historyAfterWrite[0].status, 'applied')
-
-  const undoRes = await aiClient.undoAiActionRun('ws-fb-1', execRes.run_id, fallbackSupabase)
-  assert.equal(undoRes.status, 'undone')
-  assert.deepEqual(deletedPlans, [insertedPlans[0].id])
-
-  const historyAfterUndo = await aiClient.fetchAiActionHistory('ws-fb-1', 20, fallbackSupabase)
-  assert.equal(historyAfterUndo[0].status, 'undone')
 })
 
-test('aiClient & store route workout research and calendar events cleanly, write via fallback/RPCs, undo, and replace stale pendingActions', async () => {
+test('aiClient & store route workout research and calendar events cleanly, reject unsafe fallback writes, and replace stale pendingActions', async () => {
   const storageStub = createStorageStub()
   const insertedRoutines = []
   const deletedRoutines = []
@@ -734,19 +712,9 @@ test('aiClient & store route workout research and calendar events cleanly, write
   assert.ok(workoutAnalysis.reply.includes('Sırt Antrenmanı'))
   assert.ok(workoutAnalysis.reply.includes('bekleyen plan'))
 
-  const workoutRun = await aiClient.executeAiActions(
-    'ws-route-1',
-    workoutActions,
-    { provider: 'gemini', model: 'gemini-2.5-flash', mode: 'ask_before_write', prompt_summary: workoutPrompt },
-    routingSupabase,
-  )
-  assert.equal(workoutRun.status, 'applied')
-  assert.equal(insertedRoutines.length, 1)
-  assert.equal(insertedRoutines[0].title, 'İdeal Sırt Antrenmanı Programı (Genişlik & Kalınlık)')
-
-  const workoutUndo = await aiClient.undoAiActionRun('ws-route-1', workoutRun.run_id, routingSupabase)
-  assert.equal(workoutUndo.status, 'undone')
-  assert.deepEqual(deletedRoutines, [insertedRoutines[0].id])
+  await assert.rejects(aiClient.executeAiActions('ws-route-1',workoutActions,{},routingSupabase),err=>err.code==='PGRST202')
+  assert.equal(insertedRoutines.length,0)
+  assert.equal(deletedRoutines.length,0)
 
   // 2. Calendar date/time/title/note extraction + work_save_details + work_mutate purge undo
   const calPrompt = 'takvime bugün için test isimli bir not ekle 15.11.2026 saat 18.00 için test notu ekle'
@@ -758,23 +726,9 @@ test('aiClient & store route workout research and calendar events cleanly, write
   assert.equal(calActions[0].payload.description, 'test notu')
   assert.equal(new Date(calActions[0].payload.starts_at).getHours(), 18)
 
-  const calRun = await aiClient.executeAiActions(
-    'ws-route-1',
-    calActions,
-    { provider: 'gemini', model: 'gemini-2.5-flash', mode: 'ask_before_write', prompt_summary: calPrompt },
-    routingSupabase,
-  )
-  assert.equal(calRun.status, 'applied')
-  assert.equal(workSaveCalls.length, 1)
-  assert.equal(workSaveCalls[0].task_payload.title, 'test')
-  assert.equal(workSaveCalls[0].task_payload.due_on, '2026-11-15')
-  assert.equal(workSaveCalls[0].task_payload.description, 'test notu')
-  assert.equal(workSaveCalls[0].time_changes[0].title, '')
-
-  const calUndo = await aiClient.undoAiActionRun('ws-route-1', calRun.run_id, routingSupabase)
-  assert.equal(calUndo.status, 'undone')
-  assert.equal(workPurgeCalls.length, 2)
-  assert.ok(workPurgeCalls.every(c => c.operation === 'purge'))
+  await assert.rejects(aiClient.executeAiActions('ws-route-1',calActions,{},routingSupabase),err=>err.code==='PGRST202')
+  assert.equal(workSaveCalls.length,0)
+  assert.equal(workPurgeCalls.length,0)
 
   // 3. Store replaces stale pendingActions across prompts and supports clearPendingActions()
   pinia.setActivePinia(pinia.createPinia())
@@ -785,6 +739,12 @@ test('aiClient & store route workout research and calendar events cleanly, write
     '@/stores/ui': { useUIStore: () => ({ addToast() {} }) },
     '@/features/ai/lib/aiClient': aiClient,
   })
+  // Checked Edge proposals, not legacy keyword fallback, feed the store.
+  routingSupabase.functions={async invoke(_name,{body}){
+    const workout=body.prompt===workoutPrompt
+    const action=workout?{module:'workout',operation:'create',payload:{title:'Sırt',exercises:[{name:'Row',sets:3,reps:'12'}]}}:{module:'calendar',operation:'create',payload:{title:'Test',starts_at:'2026-11-15T18:00:00+03:00',ends_at:'2026-11-15T19:00:00+03:00',timezone:'Europe/Istanbul'}}
+    return {data:{ok:true,reply:'Prepared',intent:{kind:'propose',routes:[{module:action.module,entity:'',operation:'create'}]},proposed_actions:[{...action,requires_confirmation:true}],applied_run:null},error:null}
+  }}
   const store = storeModule.useAiAssistantStore()
   await store.sendPrompt(workoutPrompt, 'chat')
   assert.equal(store.pendingActions.length, 1)
@@ -798,7 +758,7 @@ test('aiClient & store route workout research and calendar events cleanly, write
   assert.equal(store.pendingActions.length, 0)
 })
 
-test('aiClient resolves update/not-found intents, multi-card flashcards, Gemini thought parts, and physical update/undo', async () => {
+test('aiClient resolves update/not-found intents, multi-card flashcards, and rejects direct-provider or physical fallback writes', async () => {
   const planRows = [
     {
       id: 'quick-plan-1',
@@ -922,18 +882,8 @@ test('aiClient resolves update/not-found intents, multi-card flashcards, Gemini 
   assert.equal(updateAnalysis.proposed_actions[0].target_id, 'quick-plan-1')
   assert.equal(updateAnalysis.proposed_actions[0].payload.title, 'test')
 
-  const updateRun = await aiClient.executeAiActions(
-    'ws-mut-1',
-    updateAnalysis.proposed_actions,
-    { provider: 'local', model: 'gemini-2.5-flash', mode: 'ask_before_write', prompt_summary: updatePrompt },
-    mutationSupabase,
-  )
-  assert.equal(updateRun.status, 'applied')
-  assert.equal(planRows[0].title, 'test')
-
-  const updateUndo = await aiClient.undoAiActionRun('ws-mut-1', updateRun.run_id, mutationSupabase)
-  assert.equal(updateUndo.status, 'undone')
-  assert.equal(planRows[0].title, 'test notu')
+  await assert.rejects(aiClient.executeAiActions('ws-mut-1',updateAnalysis.proposed_actions,{},mutationSupabase),err=>err.code==='PGRST202')
+  assert.equal(planRows[0].title,'test notu')
 
   // 2. Non-existent target for update command -> 0 actions, explanatory reply (no accidental quick note)
   const missingPrompt = 'hızlı notlarda yazan "olmayan kayıt" ifadesini "test" olarak güncelle'
@@ -952,50 +902,18 @@ test('aiClient resolves update/not-found intents, multi-card flashcards, Gemini 
   assert.equal(flashActions[0].payload.cards.length, 10)
   assert.ok(String(flashActions[0].payload.cards[0].front).startsWith('Time'))
 
-  // 4. Gemini 2.5 response containing { thought: true } before JSON output
-  await aiClient.saveAiSettings(
-    { provider: 'gemini', model: 'gemini-2.5-flash', write_mode: 'ask_before_write', api_key: 'AIzaTestThoughtKey' },
-    mutationSupabase,
-  )
-  let fetchedUrl = ''
-  activeFetch = async (url) => {
-    fetchedUrl = String(url)
-    return {
-      ok: true,
-      status: 200,
-      async json() {
-        return {
-          candidates: [
-            {
-              content: {
-                parts: [
-                  { thought: true, text: 'Kullanıcının talebini analiz ediyorum...' },
-                  {
-                    text: JSON.stringify({
-                      reply: 'Gerçek Gemini yanıtı başarıyla işlendi.',
-                      insights: [],
-                      recommendations: [],
-                      proposed_actions: [],
-                    }),
-                  },
-                ],
-              },
-            },
-          ],
-        }
-      },
-    }
-  }
-  const llmRes = await aiClient.invokeAiAssistant(
-    { workspace_id: 'ws-mut-1', mode: 'chat', prompt: 'Çalışma alanımı kısaca özetle' },
-    mutationSupabase,
-  )
-  assert.ok(fetchedUrl.includes('gemini-2.5-flash'))
-  assert.equal(llmRes.provider, 'gemini')
-  assert.equal(llmRes.reply, 'Gerçek Gemini yanıtı başarıyla işlendi.')
+  // Server errors never cause browser-side BYOK requests.
+  let fetched = false
+  activeFetch = async () => { fetched = true; throw new Error('unexpected') }
+  await assert.rejects(aiClient.invokeAiAssistant(
+    {workspace_id:'ws-mut-1',mode:'chat',prompt:'Çalışma alanımı kısaca özetle'},
+    {...mutationSupabase,functions:{async invoke(){return {data:{ok:false,error:'INVALID_AI_REQUEST'},error:null}}}}
+  ),/INVALID_AI_REQUEST/)
+  assert.equal(fetched,false)
+
 })
 
-test('aiClient keeps work_tasks and linked work_blocks titles synchronized on task and calendar updates', async () => {
+test('aiClient rejects unchecked work task/calendar mutations while preserving target matching', async () => {
   const workTasksRows = [
     {
       id: 'task-sync-1',
@@ -1108,25 +1026,9 @@ test('aiClient keeps work_tasks and linked work_blocks titles synchronized on ta
   const updatePrompt = 'görevlerdeki "test başlığında not ekle bugün için" kaydını "yapılacaklar" olarak güncelle'
   const analysis = aiClient.synthesizeWorkspaceAnalysis(digest, updatePrompt)
   assert.equal(analysis.proposed_actions.length, 1)
-  const run = await aiClient.executeAiActions(
-    'ws-sync-1',
-    analysis.proposed_actions,
-    { provider: 'local', model: 'gemini-2.5-flash', mode: 'ask_before_write', prompt_summary: updatePrompt },
-    syncSupabase,
-  )
-  assert.equal(run.status, 'applied')
-  assert.equal(workTasksRows[0].title, 'yapılacaklar')
-  assert.equal(workBlockRows[0].title, '')
-  assert.equal(
-    tasksLib.blockTitle({ ...workBlockRows[0], task_title: workTasksRows[0].title }),
-    'yapılacaklar',
-  )
-
-  // 3. Undoing restores both work_tasks title and work_blocks title
-  const undone = await aiClient.undoAiActionRun('ws-sync-1', run.run_id, syncSupabase)
-  assert.equal(undone.status, 'undone')
-  assert.equal(workTasksRows[0].title, 'test başlığında not ekle bugün için')
-  assert.equal(workBlockRows[0].title, 'test başlığında not ekle bugün için')
+  await assert.rejects(aiClient.executeAiActions('ws-sync-1',analysis.proposed_actions,{},syncSupabase),err=>err.code==='PGRST202')
+  assert.equal(workTasksRows[0].title,'test başlığında not ekle bugün için')
+  assert.equal(workBlockRows[0].title,'test başlığında not ekle bugün için')
 
   // 4. Targeting a stale calendar block title via prompt still updates parent work_tasks and clears block title
   const refreshedDigest = await aiClient.fetchAiWorkspaceDigest('ws-sync-1', {}, syncSupabase)
@@ -1135,15 +1037,10 @@ test('aiClient keeps work_tasks and linked work_blocks titles synchronized on ta
   const calAnalysis = aiClient.synthesizeWorkspaceAnalysis(refreshedDigest, calUpdatePrompt)
   assert.equal(calAnalysis.proposed_actions.length, 1)
   assert.equal(calAnalysis.proposed_actions[0].target_id, 'task-sync-1')
-  const calRun = await aiClient.executeAiActions(
-    'ws-sync-1',
-    calAnalysis.proposed_actions,
-    { provider: 'local', model: 'gemini-2.5-flash', mode: 'ask_before_write', prompt_summary: calUpdatePrompt },
-    syncSupabase,
-  )
-  assert.equal(calRun.status, 'applied')
-  assert.equal(workTasksRows[0].title, 'yapılacaklar')
-  assert.equal(workBlockRows[0].title, '')
+  await assert.rejects(aiClient.executeAiActions('ws-sync-1',calAnalysis.proposed_actions,{},syncSupabase),err=>err.code==='PGRST202')
+  assert.equal(workTasksRows[0].title,'kısmi güncelleme')
+  assert.equal(tasksLib.blockTitle({...workBlockRows[0],task_title:workTasksRows[0].title}),'test başlığında not ekle bugün için')
+
 })
 
 test('aiClient covers code/learning/activities/finance/tasks generators, multiline flashcards, cross-module insights, and UI edit hooks', async () => {
@@ -1352,18 +1249,8 @@ test('aiClient covers code/learning/activities/finance/tasks generators, multili
   assert.equal(learnSubjectActions[0].operation, 'save_topic')
   assert.ok(Array.isArray(learnSubjectActions[0].payload.topics) && learnSubjectActions[0].payload.topics.length >= 2)
 
-  const learnRun = await aiClient.executeAiActions(
-    'ws-full-1',
-    learnSubjectActions,
-    { provider: 'local', model: 'gemini-2.5-flash', mode: 'ask_before_write', prompt_summary: 'ts learning' },
-    fullSupabase,
-  )
-  assert.equal(learnRun.status, 'applied')
-  assert.equal(tables.learning_subjects.length, 2)
-  assert.ok(tables.learning_subjects_items.length >= 2)
-  assert.ok(tables.learning_subjects_items.every(item => item.parent_id && item.data?.title))
-  await aiClient.undoAiActionRun('ws-full-1', learnRun.run_id, fullSupabase)
-  assert.equal(tables.learning_subjects.length, 1)
+  await assert.rejects(aiClient.executeAiActions('ws-full-1',learnSubjectActions,{},fullSupabase),err=>err.code==='PGRST202')
+  assert.equal(tables.learning_subjects.length,1)
 
   // 4. Learning mistake creation & natural-language resolution
   const mistakeActions = aiClient.buildActionFromPrompt(
@@ -1371,43 +1258,24 @@ test('aiClient covers code/learning/activities/finance/tasks generators, multili
     digest,
   )
   assert.equal(mistakeActions[0].operation, 'mistake.create')
-  const mistakeRun = await aiClient.executeAiActions(
-    'ws-full-1',
-    mistakeActions,
-    { provider: 'local', model: 'gemini-2.5-flash', mode: 'ask_before_write', prompt_summary: 'mistake' },
-    fullSupabase,
-  )
-  assert.equal(mistakeRun.status, 'applied')
-  assert.equal(tables.learning_mistakes.length, 2)
+  await assert.rejects(aiClient.executeAiActions('ws-full-1',mistakeActions,{},fullSupabase),err=>err.code==='PGRST202')
+  assert.equal(tables.learning_mistakes.length,1)
 
   const resolveAnalysis = aiClient.synthesizeWorkspaceAnalysis(
     digest,
     'öğrenme hatalarındaki "SQL JOIN Hatası" kaydını tamamlandı olarak işaretle',
   )
   assert.equal(resolveAnalysis.proposed_actions[0].target_id, 'mist-1')
-  const resolveRun = await aiClient.executeAiActions(
-    'ws-full-1',
-    resolveAnalysis.proposed_actions,
-    { provider: 'local', model: 'gemini-2.5-flash', mode: 'ask_before_write', prompt_summary: 'resolve' },
-    fullSupabase,
-  )
-  assert.equal(resolveRun.status, 'applied')
-  assert.equal(tables.learning_mistakes[0].resolved, true)
+  await assert.rejects(aiClient.executeAiActions('ws-full-1',resolveAnalysis.proposed_actions,{},fullSupabase),/AI_ACTION_NOT_SUPPORTED/)
+  assert.equal(tables.learning_mistakes[0].resolved,false)
 
   // 5. Activities item parsing & fallback execution
   const actActions = aiClient.buildActionFromPrompt('aktivitelere Dune filmi izlenecek olarak ekle', digest)
   assert.equal(actActions[0].module, 'activities')
   assert.equal(actActions[0].payload.type, 'movie')
   assert.equal(actActions[0].payload.status, 'want')
-  const actRun = await aiClient.executeAiActions(
-    'ws-full-1',
-    actActions,
-    { provider: 'local', model: 'gemini-2.5-flash', mode: 'ask_before_write', prompt_summary: 'movie' },
-    fullSupabase,
-  )
-  assert.equal(actRun.status, 'applied')
-  assert.equal(tables.activity_items.length, 1)
-  assert.equal(tables.activity_items[0].type, 'movie')
+  await assert.rejects(aiClient.executeAiActions('ws-full-1',actActions,{},fullSupabase),err=>err.code==='PGRST202')
+  assert.equal(tables.activity_items.length,0)
 
   // 6. Finance natural-language update & undo via table fallback
   const finUpdate = aiClient.synthesizeWorkspaceAnalysis(
@@ -1416,16 +1284,8 @@ test('aiClient covers code/learning/activities/finance/tasks generators, multili
   )
   assert.equal(finUpdate.proposed_actions[0].module, 'finance')
   assert.equal(finUpdate.proposed_actions[0].target_id, 'fin-1')
-  const finRun = await aiClient.executeAiActions(
-    'ws-full-1',
-    finUpdate.proposed_actions,
-    { provider: 'local', model: 'gemini-2.5-flash', mode: 'ask_before_write', prompt_summary: 'fin update' },
-    fullSupabase,
-  )
-  assert.equal(finRun.status, 'applied')
-  assert.equal(tables.finance_transactions[0].title, 'Su Faturası')
-  await aiClient.undoAiActionRun('ws-full-1', finRun.run_id, fullSupabase)
-  assert.equal(tables.finance_transactions[0].title, 'Elektrik Faturası')
+  await assert.rejects(aiClient.executeAiActions('ws-full-1',finUpdate.proposed_actions,{},fullSupabase),err=>err.code==='PGRST202')
+  assert.equal(tables.finance_transactions[0].title,'Elektrik Faturası')
 
   // 7. Multiline tasks checklist extraction & execution
   const taskChecklistPrompt = 'Görevlere alt maddeli yeni bir görev oluştur: Sürüm Hazırlığı\n- Migrasyon kontrolü\n- Build alma'
@@ -1433,14 +1293,8 @@ test('aiClient covers code/learning/activities/finance/tasks generators, multili
   assert.equal(taskActions[0].module, 'tasks')
   assert.equal(taskActions[0].title, 'Sürüm Hazırlığı')
   assert.deepEqual(Array.from(taskActions[0].payload.checklist), ['Migrasyon kontrolü', 'Build alma'])
-  const taskRun = await aiClient.executeAiActions(
-    'ws-full-1',
-    taskActions,
-    { provider: 'local', model: 'gemini-2.5-flash', mode: 'ask_before_write', prompt_summary: 'task checklist' },
-    fullSupabase,
-  )
-  assert.equal(taskRun.status, 'applied')
-  assert.equal(workChecklistCalls.length, 2)
+  await assert.rejects(aiClient.executeAiActions('ws-full-1',taskActions,{},fullSupabase),err=>err.code==='PGRST202')
+  assert.equal(workChecklistCalls.length,0)
 
   // 8. Multiline note-to-flashcards deck conversion
   const cardActions = aiClient.buildActionFromPrompt(
@@ -1763,6 +1617,7 @@ test('hierarchical / slash directory tree, scope enforcement, and WorkspaceAssis
     '@/features/ai/lib/aiClient': aiClient,
     '@/features/ai/components/AiActionPreviewCard.vue': { default: { render: () => vue.h('div') } },
     '@/features/ai/components/AiProviderSettings.vue': { default: { render: () => vue.h('div') } },
+    '@/features/ai/components/AiWorkspacePreferences.vue': { default: { render: () => vue.h('div') } },
   }
   const WorkspaceAssistantComp = compileComponent('src/features/ai/components/WorkspaceAssistant.vue', deps)
 
@@ -2080,18 +1935,15 @@ test('semantic reasoning, local disambiguation, multi-turn history, and interact
   assert.equal(timeQuestionSyn.proposed_actions.length, 0)
   assert.ok(timeQuestionSyn.reply.includes('Şu an saat'))
 
-  // 2. LLM-first semantic clarification + multi-turn history preservation
-  await aiClient.saveAiSettings(
-    { provider: 'gemini', model: 'gemini-2.5-flash', write_mode: 'ask_before_write', api_key: 'test-key-123456' },
-    { rpc: async () => ({ data: null, error: { code: 'PGRST202' } }) },
-  )
+  // 2. LLM-first semantic clarification and history reach the checked Edge route.
   const fallbackClient = {
-    auth: { async getUser() { return { data: { user: { id: 'u1' } }, error: null } } },
-    async rpc() { return { data: null, error: { code: 'PGRST202' } } },
-    from() {
-      const b = { select: () => b, eq: () => b, order: () => b, limit: () => b, then: r => r({ data: [], error: null }) }
-      return b
-    },
+    functions: { async invoke(_name, {body}) {
+      const res = await mockFetch('', { body: JSON.stringify({
+        contents:[{parts:[{text:JSON.stringify({conversation_history:body.history})}]}]
+      }) })
+      const data = JSON.parse((await res.json()).candidates[0].content.parts[0].text)
+      return {data:{ok:true,...data},error:null}
+    }}
   }
   const turn1 = await aiClient.invokeAiAssistant(
     { workspace_id: 'ws-sem-1', mode: 'chat', prompt: 'yarın 14:00 dişçi randevusu', history: [] },
@@ -2173,6 +2025,7 @@ test('semantic reasoning, local disambiguation, multi-turn history, and interact
     '@/features/ai/lib/aiClient': aiClient,
     '@/features/ai/components/AiActionPreviewCard.vue': { default: { render: () => vue.h('div') } },
     '@/features/ai/components/AiProviderSettings.vue': { default: { render: () => vue.h('div') } },
+    '@/features/ai/components/AiWorkspacePreferences.vue': { default: { render: () => vue.h('div') } },
   }
   const mod = { exports: {} }
   vm.runInNewContext(
@@ -2256,28 +2109,28 @@ test('agentic client surfaces Edge errors transparently, clears localStorage key
     { localStorage: storageStub },
   )
 
-  // 1. Server save clears plaintext api_keys from localStorage
+  // 1. A secret is sent only to the authenticated Edge encryption route.
   await aiClient.saveAiSettings(
-    { provider: 'gemini', model: 'gemini-2.5-flash', write_mode: 'ask_before_write', api_key: 'AIzaSecretServerOnly' },
+    { provider:'gemini',model:'gemini-2.5-flash',write_mode:'ask_before_write',api_key:'AIzaSecretServerOnly' },
     {
-      async rpc(name) {
-        if (name === 'ai_settings_save') {
-          return {
-            data: {
-              provider: 'gemini',
-              model: 'gemini-2.5-flash',
-              write_mode: 'ask_before_write',
-              configured_providers: { gemini: true, openai: false, anthropic: false },
-              key_hints: { gemini: 'AIza***Only', openai: null, anthropic: null },
-            },
-            error: null,
-          }
-        }
-        return { data: null, error: null }
-      },
+      functions:{async invoke(name,{body}){
+        assert.equal(name,'ai-assistant')
+        assert.equal(body.kind,'credential_save')
+        assert.equal(body.api_key,'AIzaSecretServerOnly')
+        return {data:{ok:true,settings:{provider:'gemini',model:'gemini-2.5-flash',write_mode:'ask_before_write',configured_providers:{gemini:true},key_hints:{gemini:'••••Only'}}},error:null}
+      }},
+      async rpc(){throw new Error('UNEXPECTED_RAW_RPC')}
     },
   )
-  const rawStored = storageStub.getItem('pomodolist_ai_settings_v1') || ''
+  storageStub.setItem('ai_assistant_local_settings_v1',JSON.stringify({api_keys:{gemini:'LEGACY_SYNTHETIC_A'}}))
+  await assert.rejects(aiClient.saveAiSettings(
+    {provider:'gemini',model:'gemini-2.5-flash',write_mode:'ask_before_write',api_key:'SYNTHETIC_FAILED_SAVE'},
+    {functions:{invoke:async()=>({data:{ok:false,error:'AI_CREDENTIAL_ENCRYPTION_REQUIRED'},error:null})},rpc:async()=>{throw new Error('UNEXPECTED_RAW_RPC')}}
+  ),/AI_CREDENTIAL_ENCRYPTION_REQUIRED/)
+  const accountB = await aiClient.fetchAiSettings({rpc:async()=>({data:{provider:'gemini',configured_providers:{gemini:false}},error:null})})
+  assert.equal(accountB.configured_providers.gemini,false)
+  const rawStored = storageStub.getItem('ai_assistant_local_settings_v1') || ''
+  assert.equal(rawStored,'')
   assert.ok(!rawStored.includes('AIzaSecretServerOnly'), 'plaintext API key must be cleared from localStorage after server save')
 
   // 2. Explicit Edge errors (401/429) must NOT be silently masked as local fallback
@@ -2324,8 +2177,9 @@ test('agentic client surfaces Edge errors transparently, clears localStorage key
   )
   assert.equal(executedCount, 0)
   assert.equal(highRiskRes.applied_run, null)
-  assert.equal(highRiskRes.proposed_actions.length, 1)
-  assert.equal(highRiskRes.proposed_actions[0].module, 'finance')
+  assert.equal(highRiskRes.proposed_actions.length, 0)
+  assert.equal(highRiskRes.clarification,null)
+  assert.match(highRiskRes.reply,/AI modeli bağlı değil/)
 
   // 4. Workspace-isolated store conversations & newConversation()
   const piniaInstance = pinia.createPinia()
@@ -2336,7 +2190,7 @@ test('agentic client surfaces Edge errors transparently, clears localStorage key
     {
       pinia,
       vue,
-      '@/stores/workspaces': { useWorkspacesStore: () => ({ activeId: activeWsId.value }) },
+      '@/stores/workspaces': { useWorkspacesStore: () => ({ activeId: activeWsId.value, userId:'account-alpha' }) },
       '@/stores/ui': { useUIStore: () => ({ addToast() {} }) },
       '@/features/ai/lib/aiClient': aiClient,
     },
@@ -2365,4 +2219,96 @@ test('agentic client surfaces Edge errors transparently, clears localStorage key
   assert.ok(convMig, '202611180001 migration must be tracked by migration-contract')
   assert.ok(migrationTransaction(convMig).includes('supabase_migrations.schema_migrations'))
   assert.ok(convMig.sql.includes('ai_conversations') && convMig.sql.includes('ai_query_metrics'))
+})
+
+
+test('late AI responses and clarification selections cannot mutate another workspace or bypass confirmation', async () => {
+  pinia.setActivePinia(pinia.createPinia())
+  const active = vue.ref('workspace-a')
+  let release
+  let calls = 0
+  let executed = 0
+  const financeAction = {module:'finance', operation:'delete', target_id:'30000000-0000-0000-0000-000000000001', expected_version:1, risk_level:'high', requires_confirmation:true, payload:{}}
+  const client = {
+    functions:{async invoke(_name,{body}) {
+      calls++
+      assert.equal(body.auto_execute,false)
+      if(calls===1) return new Promise(resolve=>{release=resolve})
+      return {data:{ok:true,reply:'Clarify',proposed_actions:[],clarification:{question:'Which record?',options:[
+        {id:'one',label:'First',action:financeAction},
+        {id:'two',label:'Second',action:{...financeAction,target_id:'30000000-0000-0000-0000-000000000002'}}
+      ]}},error:null}
+    }},
+    async rpc(name) {
+      if(name==='ai_execute_actions') {executed++;return {data:{run_id:'run-safe',status:'applied',applied_count:1,applied_changes:[]},error:null}}
+      return {data:[],error:null}
+    }
+  }
+  const aiClient = loadTs('src/features/ai/lib/aiClient.ts',{
+    '@/lib/supabase':{supabase:client},'@/lib/aiNoteFormat':aiNoteFormat,'@/lib/storage':createStorageStub(),
+  })
+  const store = loadTs('src/features/ai/stores/aiAssistant.ts',{
+    pinia,vue,'@/stores/workspaces':{useWorkspacesStore:()=>({activeId:active.value,userId:'owner',sessionKey:'owner:'+active.value+':1'})},
+    '@/stores/ui':{useUIStore:()=>({addToast(){}})},'@/features/ai/lib/aiClient':aiClient,
+  }).useAiAssistantStore()
+  store.settings.write_mode='auto_apply'
+  const oldRequest = store.sendPrompt('Old workspace','chat')
+  active.value='workspace-b'
+  await vue.nextTick()
+  await store.sendPrompt('New workspace','chat')
+  release({data:{ok:true,reply:'OLD PRIVATE RESPONSE',proposed_actions:[{module:'plans',operation:'create',payload:{title:'old'}}]},error:null})
+  assert.equal(await oldRequest,null)
+  assert.ok(!store.messages.some(m=>m.content.includes('OLD PRIVATE RESPONSE')))
+  const clarification=store.messages.find(m=>m.clarification)
+  await store.selectClarificationOption(clarification.id,'one')
+  assert.equal(executed,0,'selection is not approval')
+  assert.equal(store.pendingActions.length,1)
+  await store.approvePendingAction(store.pendingActions[0],0)
+  assert.equal(executed,1)
+  assert.equal(store.pendingActions.length,0)
+})
+
+test('approving partial updates never invents defaults that overwrite unrelated existing fields',async()=>{
+  const calls=[]
+  const mock={rpc:async(_name,args)=>{calls.push(args.actions[0]);return {data:{run_id:'ok',status:'applied',applied_count:1},error:null}}}
+  const aiClient=loadTs('src/features/ai/lib/aiClient.ts',{
+    '@/lib/supabase':{supabase:mock},'@/lib/aiNoteFormat':aiNoteFormat,'@/lib/storage':createStorageStub()
+  })
+  for (const [module,payload] of [
+    ['finance',{amount:10}],['plans',{notes:'update'}],['periodic',{notes:'update'}],
+    ['workout',{title:'new'}],['flashcards',{title:'new'}],['calendar',{title:'new'}]
+  ]) {
+    await aiClient.executeAiActions('ws',[{module,operation:'update',target_id:'30000000-0000-0000-0000-000000000001',expected_version:1,payload}],{},mock)
+    assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).payload)),payload,module)
+  }
+})
+
+test('assistant transcript is session-only and scoped; persistent preferences require explicit UI action', async()=>{
+  pinia.setActivePinia(pinia.createPinia())
+  const active=vue.ref('workspace-a'), user=vue.ref('owner'), revision=vue.ref(1), bodies=[], writes=[]
+  const client={functions:{async invoke(_name,{body}){bodies.push(body);return {data:{ok:true,reply:'Plain answer',intent:{kind:'answer'},proposed_actions:[]},error:null}}},async rpc(name,args){
+    if(name==='ai_workspace_access')return {data:{workspace:{},preferences:{report_destination:'auto',answer_style:'auto'}},error:null}
+    if(name==='ai_set_workspace_preferences'){writes.push(args);return {data:{report_destination:'detailed',answer_style:'concise'},error:null}}
+    return {data:[],error:null}
+  }}
+  const aiClient=loadTs('src/features/ai/lib/aiClient.ts',{'@/lib/supabase':{supabase:client},'@/lib/aiNoteFormat':aiNoteFormat,'@/lib/storage':createStorageStub()})
+  const store=loadTs('src/features/ai/stores/aiAssistant.ts',{pinia,vue,'@/stores/workspaces':{useWorkspacesStore:()=>({activeId:active.value,userId:user.value,sessionKey:user.value+':'+active.value+':'+revision.value})},'@/stores/ui':{useUIStore:()=>({addToast(){}})},'@/features/ai/lib/aiClient':aiClient}).useAiAssistantStore()
+  const scope={module:'plans',view:'daily',path:['plans'],labels:['Günlük']}
+  await store.sendPrompt('Remember meeting details','chat',scope)
+  await store.sendPrompt('Continue','chat',scope)
+  assert.equal(bodies.at(-1).history_context.scope_key,'plans:daily')
+  assert.equal(bodies.at(-1).history[0].content,'Remember meeting details')
+  await store.sendPrompt('Different module','chat',{module:'finance',view:'budget',path:['finance'],labels:['Bütçe']})
+  assert.equal(bodies.at(-1).history.length,0)
+  active.value='workspace-b';await store.sendPrompt('New workspace','chat',scope)
+  assert.equal(bodies.at(-1).history.length,0)
+  user.value='other-owner';active.value='workspace-a';await store.sendPrompt('New account','chat',scope)
+  assert.equal(bodies.at(-1).history.length,0)
+  assert.ok(!store.messages.some(m=>m.content==='Remember meeting details'))
+  assert.equal(writes.length,0)
+  await store.loadPreferences();await store.updatePreferences({report_destination:'detailed',answer_style:'concise'})
+  assert.equal(writes.length,1)
+  assert.equal(store.preferences.report_destination,'detailed')
+  revision.value++;await store.sendPrompt('Bindings changed','chat',scope)
+  assert.equal(bodies.at(-1).history.length,0)
 })

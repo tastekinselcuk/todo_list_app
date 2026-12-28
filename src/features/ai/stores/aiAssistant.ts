@@ -4,6 +4,12 @@ import { useWorkspacesStore } from '@/stores/workspaces'
 import { useUIStore } from '@/stores/ui'
 import {
   defaultAiSettings,
+  defaultAiWorkspacePreferences,
+  fetchAiWorkspacePreferences,
+  saveAiWorkspacePreferences,
+  aiHistoryScopeKey,
+  type AiWorkspacePreferences,
+  clearLegacyAiLocalData,
   fetchAiSettings,
   saveAiSettings,
   fetchAiWorkspaceDigest,
@@ -25,6 +31,7 @@ import {
   type AiPromptScope,
   type AiClarificationPrompt,
   type AiConversationTurn,
+  type AiAssistantResponse,
 } from '@/features/ai/lib/aiClient'
 
 export interface AiChatMessage {
@@ -33,9 +40,12 @@ export interface AiChatMessage {
   content: string
   createdAt: string
   scopeLabels?: string[]
+  scopeKey?: string
+  contextSafe?: boolean
   actions?: ProposedAiAction[]
   clarification?: AiClarificationPrompt | null
   appliedRunId?: string | null
+  workflow?: AiAssistantResponse['workflow']
 }
 
 export const useAiAssistantStore = defineStore('aiAssistant', () => {
@@ -45,6 +55,9 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
   const error = ref('')
 
   const settings = ref<AiSettingsState>(defaultAiSettings())
+  const preferences = ref<AiWorkspacePreferences>(defaultAiWorkspacePreferences())
+  const preferencesLoaded=ref(false)
+  const preferencesBusy=ref(false)
   const digest = ref<AiWorkspaceDigest | null>(null)
   const insights = ref<AiInsightItem[]>([])
   const recommendations = ref<AiRecommendationItem[]>([])
@@ -58,7 +71,20 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     Boolean(settings.value.configured_providers?.[settings.value.provider]),
   )
 
-  const CHAT_STORAGE_PREFIX = 'pomodolist_ai_chat_v1:'
+  let generation = 0
+  let pendingOrigin = ''
+  let pendingRequestId = ''
+  const clarificationOrigins = new Map<string, string>()
+  // Transcript is session-only. Keep same-account workspace history in memory;
+  // old browser caches may hold sensitive tool-derived text, so retire them.
+  const conversations=new Map<string,{conversationId:string;messages:AiChatMessage[]}>()
+  try {
+    const storage = globalThis.localStorage
+    for (const key of Object.keys(storage || {})) {
+      if (key.startsWith('pomodolist_ai_chat_v1:')||key.startsWith('pomodolist_ai_chat_v2:')) storage.removeItem(key)
+    }
+  } catch { /* storage disabled */ }
+  clearLegacyAiLocalData()
 
   function newId(prefix: string): string {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -68,97 +94,130 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
   }
 
   function activeWorkspaceId(): string {
-    const workspaces = useWorkspacesStore()
-    return workspaces.activeId || ''
+    return useWorkspacesStore().activeId || ''
   }
-
-  function persistWorkspaceSession(wid: string) {
-    if (!wid || typeof globalThis === 'undefined' || !('localStorage' in globalThis)) return
-    try {
-      globalThis.localStorage.setItem(
-        `${CHAT_STORAGE_PREFIX}${wid}`,
-        JSON.stringify({
-          conversationId: conversationId.value,
-          messages: messages.value.slice(-40),
-        }),
-      )
-    } catch {
-      // Ignore storage quota errors
-    }
+  function sessionKey(): string {
+    const ws = useWorkspacesStore()
+    return ws.sessionKey || ws.activeId || ''
   }
-
-  function restoreWorkspaceSession(wid: string) {
+  function historyKey(): string {
+    const ws = useWorkspacesStore()
+    return ws.userId && ws.activeId ? `${ws.userId}:${ws.activeId}` : ''
+  }
+  function origin(): string {
+    return `${sessionKey()}:${generation}:${conversationId.value}`
+  }
+  function persistWorkspaceSession(key: string) {
+    if (!key) return
+    // Store only user-authored turns and plain conversational answers across
+    // workspace switches. Retrieved record text and approval previews expire.
+    conversations.set(key,{conversationId:conversationId.value,messages:messages.value.slice(-40)
+      .filter(m=>m.role==='user'||m.contextSafe===true)
+      .map(({id,role,content,createdAt,scopeLabels,scopeKey,contextSafe})=>({id,role,content,createdAt,scopeLabels,scopeKey,contextSafe}))})
+    while(conversations.size>12)conversations.delete(conversations.keys().next().value!)
+  }
+  function restoreWorkspaceSession(key: string) {
     pendingActions.value = []
+    pendingOrigin = ''
+    pendingRequestId = ''
+    clarificationOrigins.clear()
     error.value = ''
-    if (!wid || typeof globalThis === 'undefined' || !('localStorage' in globalThis)) {
-      conversationId.value = newId('conv')
-      messages.value = []
-      return
-    }
-    try {
-      const raw = globalThis.localStorage.getItem(`${CHAT_STORAGE_PREFIX}${wid}`)
-      if (!raw) {
-        conversationId.value = newId('conv')
-        messages.value = []
-        return
-      }
-      const parsed = JSON.parse(raw) as { conversationId?: string; messages?: AiChatMessage[] }
-      conversationId.value = typeof parsed.conversationId === 'string' && parsed.conversationId ? parsed.conversationId : newId('conv')
-      messages.value = Array.isArray(parsed.messages) ? parsed.messages.slice(-40) : []
-    } catch {
-      conversationId.value = newId('conv')
-      messages.value = []
-    }
-  }
-
-  function newConversation() {
-    const wid = activeWorkspaceId()
     conversationId.value = newId('conv')
     messages.value = []
-    pendingActions.value = []
-    error.value = ''
-    if (wid) persistWorkspaceSession(wid)
+    const saved=conversations.get(key)
+    if(saved){conversationId.value=saved.conversationId;messages.value=saved.messages.map(m=>({...m}))}
+  }
+  function newConversation() {
+    generation += 1
+    busy.value = false
+    conversations.delete(historyKey())
+    restoreWorkspaceSession('')
   }
 
-  watch(
-    () => activeWorkspaceId(),
-    (nextWid, prevWid) => {
-      if (prevWid && prevWid !== nextWid) {
-        persistWorkspaceSession(prevWid)
-      }
-      if (nextWid && nextWid !== prevWid) {
-        restoreWorkspaceSession(nextWid)
-      }
-    },
-    { immediate: true },
-  )
+  let previousHistoryKey=''
+  let previousUser=''
+  watch(sessionKey, () => {
+    const nextKey=historyKey()
+    const nextUser=useWorkspacesStore().userId||''
+    if(previousUser!==nextUser)conversations.clear()
+    else if(previousHistoryKey&&previousHistoryKey!==nextKey)persistWorkspaceSession(previousHistoryKey)
+    else if(previousHistoryKey===nextKey)conversations.delete(nextKey) // changed bindings/revision
+    generation += 1
+    busy.value = false
+    preferencesBusy.value=false
+    preferencesLoaded.value=false
+    preferences.value=defaultAiWorkspacePreferences()
+    digest.value = null
+    insights.value = []
+    recommendations.value = []
+    actionHistory.value = []
+    lastTransformResult.value = null
+    previousHistoryKey=nextKey
+    previousUser=nextUser
+    restoreWorkspaceSession(nextKey)
+    if(isOpen.value&&activeTab.value==='settings')void loadPreferences()
+  }, { immediate: true, flush: 'sync' })
 
-  watch(
-    () => messages.value.length,
-    () => {
-      const wid = activeWorkspaceId()
-      if (wid) persistWorkspaceSession(wid)
-    },
-  )
-
+  function requiresIndividualApproval(action: ProposedAiAction): boolean {
+    return ['finance','calendar'].includes(String(action.module)) ||
+      (action.module==='workout'&&action.operation==='create') ||
+      ['card','exercise','topic','collection'].includes(action.entity||'') ||
+      (action.module==='activities'&&action.entity==='category') ||
+      /(?:^|\.)(delete|remove|archive|move|purge|restore)(?:$|\.)/.test(String(action.operation))
+  }
+  const canApproveAll = computed(() => pendingActions.value.length > 1 &&
+    !pendingActions.value.some(requiresIndividualApproval))
+  function queueActions(actions: ProposedAiAction[]) {
+    pendingActions.value = [...actions]
+    pendingOrigin = origin()
+    pendingRequestId = newId('ai-request')
+  }
   async function open(tab: 'chat' | 'insights' | 'history' | 'settings' = 'chat') {
     activeTab.value = tab
     isOpen.value = true
     error.value = ''
     const wid = activeWorkspaceId()
     if (wid && !conversationId.value) {
-      restoreWorkspaceSession(wid)
+      restoreWorkspaceSession(historyKey())
     }
-    await Promise.allSettled([loadSettings(), refreshWorkspaceAnalysis(), loadHistory()])
+    await Promise.allSettled([loadSettings(), ...(tab==='insights'?[refreshWorkspaceAnalysis()]:[]), ...(tab==='settings'?[loadPreferences()]:[]), ...(tab==='history'?[loadHistory()]:[])])
   }
 
+  watch(activeTab, tab => {
+    if(!isOpen.value)return
+    if(tab==='insights')void refreshWorkspaceAnalysis()
+    if(tab==='history')void loadHistory()
+    if(tab==='settings')void loadPreferences()
+  })
+  async function loadPreferences() {
+    const wid=activeWorkspaceId(),requestedOrigin=sessionKey()
+    if(!wid||preferencesBusy.value)return
+    preferencesBusy.value=true
+    try {
+      const value=await fetchAiWorkspacePreferences(wid)
+      if(sessionKey()===requestedOrigin){preferences.value=value;preferencesLoaded.value=true}
+    }catch{if(sessionKey()===requestedOrigin)preferencesLoaded.value=false}
+    finally{if(sessionKey()===requestedOrigin)preferencesBusy.value=false}
+  }
+  async function updatePreferences(payload:AiWorkspacePreferences) {
+    const wid=activeWorkspaceId(),requestedOrigin=sessionKey()
+    if(!wid||preferencesBusy.value||!preferencesLoaded.value)return
+    preferencesBusy.value=true
+    try {
+      const value=await saveAiWorkspacePreferences(wid,payload)
+      if(sessionKey()===requestedOrigin){preferences.value=value;useUIStore().addToast('AI tercihleri kaydedildi.','success')}
+    }catch(err:any){if(sessionKey()===requestedOrigin)error.value=String(err.message||'AI tercihleri kaydedilemedi.')}
+    finally{if(sessionKey()===requestedOrigin)preferencesBusy.value=false}
+  }
   function close() {
     isOpen.value = false
   }
 
   async function loadSettings() {
     try {
-      settings.value = await fetchAiSettings()
+      const session = sessionKey()
+      const value = await fetchAiSettings()
+      if (session === sessionKey()) settings.value = value
     } catch {
       // Keep default settings if RPC isn't reachable yet
     }
@@ -174,7 +233,10 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     busy.value = true
     error.value = ''
     try {
-      settings.value = await saveAiSettings(payload)
+      const session = sessionKey()
+      const value = await saveAiSettings(payload)
+      if (session !== sessionKey()) return value
+      settings.value = value
       const ui = useUIStore()
       ui.addToast('AI ayarları kaydedildi.', 'success')
       return settings.value
@@ -190,16 +252,25 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     const wid = activeWorkspaceId()
     if (!wid) return null
     try {
+      const requestedOrigin = origin()
       const data = await fetchAiWorkspaceDigest(wid)
+      if (origin() !== requestedOrigin) return null
       digest.value = data
       const synthesis = synthesizeWorkspaceAnalysis(data, '')
       insights.value = synthesis.insights
-      recommendations.value = synthesis.recommendations
+      recommendations.value = synthesis.recommendations.map(({ suggested_action: _suggested, ...rest }) => rest)
       return data
     } catch (err: any) {
       error.value = String(err?.message || 'Çalışma alanı analizi alınamadı.')
       return null
     }
+  }
+
+  async function invalidateWorkspaceAnalysis() {
+    digest.value = null
+    insights.value = []
+    recommendations.value = []
+    if (isOpen.value && activeTab.value === 'insights') await refreshWorkspaceAnalysis()
   }
 
   async function refreshAffectedModuleStores(modules: string[]) {
@@ -261,7 +332,9 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     const wid = activeWorkspaceId()
     if (!wid) return []
     try {
+      const requestedOrigin = origin()
       const rows = await fetchAiActionHistory(wid, 25)
+      if (origin() !== requestedOrigin) return []
       actionHistory.value = rows
       return rows
     } catch {
@@ -275,7 +348,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     scope?: AiPromptScope | null,
   ) {
     const cleanPrompt = String(promptText || '').trim()
-    if (!cleanPrompt && mode === 'chat') return null
+    if ((!cleanPrompt && mode === 'chat') || busy.value) return null
     const wid = activeWorkspaceId()
     if (!wid) {
       error.value = 'Aktif çalışma alanı bulunamadı.'
@@ -285,21 +358,21 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     busy.value = true
     error.value = ''
 
-    const conversationHistory: AiConversationTurn[] = messages.value.slice(-10).map(m => ({
-      role: m.role,
-      content: m.content,
-      ...(m.scopeLabels?.length ? { scopeLabels: m.scopeLabels } : {}),
-      ...(m.clarification?.question ? { clarificationQuestion: m.clarification.question } : {}),
-      ...(m.clarification?.options?.length
-        ? {
-            clarificationOptions: m.clarification.options.map(o => ({
-              id: o.id,
-              label: o.label,
-              module: o.action.module,
-            })),
-          }
-        : {}),
-    }))
+    const requestedOrigin = origin()
+    queueActions([])
+    clarificationOrigins.clear()
+
+    const selectedScopeKey=aiHistoryScopeKey(scope)
+    let contextBudget=6000
+    const conversationHistory: AiConversationTurn[] = []
+    for(const m of messages.value.slice(-8).reverse()){
+      if(m.scopeKey!==selectedScopeKey||(m.role==='assistant'&&m.contextSafe!==true))continue
+      const content=m.content.slice(0,Math.min(contextBudget,1500))
+      if(!content)continue
+      conversationHistory.unshift({role:m.role,content,scope_key:selectedScopeKey,context_safe:m.contextSafe===true})
+      contextBudget-=content.length
+      if(contextBudget<=0)break
+    }
 
     if (cleanPrompt) {
       messages.value.push({
@@ -308,6 +381,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         content: cleanPrompt,
         createdAt: new Date().toISOString(),
         scopeLabels: scope?.labels?.length ? [...scope.labels] : undefined,
+        scopeKey: selectedScopeKey,
       })
     }
 
@@ -318,11 +392,14 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         prompt: cleanPrompt,
         scope: scope || undefined,
         history: conversationHistory,
+        conversation_id:conversationId.value,
+        history_context:{version:1,user_id:useWorkspacesStore().userId||'',workspace_id:wid,conversation_id:conversationId.value,scope_key:selectedScopeKey},
         provider: settings.value.provider,
         model: settings.value.model,
         write_mode: settings.value.write_mode,
       })
 
+      if (origin() !== requestedOrigin) return null
       if (response.digest) {
         digest.value = response.digest
       }
@@ -332,12 +409,13 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       if (response.recommendations?.length) {
         recommendations.value = response.recommendations
       }
-      if (response.proposed_actions?.length) {
-        pendingActions.value = [...response.proposed_actions]
+      if (response.proposed_actions?.length && !response.applied_run) {
+        queueActions(response.proposed_actions)
       }
       if (response.applied_run?.run_id) {
         const touchedModules = (response.applied_run.applied_changes || []).map((c: any) => String(c?.module || ''))
         await Promise.allSettled([loadHistory(), refreshAffectedModuleStores(touchedModules)])
+        if (origin() !== requestedOrigin) return null
         window.dispatchEvent(
           new CustomEvent('workspace-ai-mutated', {
             detail: { runId: response.applied_run.run_id, changes: response.applied_run.applied_changes },
@@ -345,18 +423,26 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         )
       }
 
+      const assistantMessageId = newId('assistant')
+      if (response.clarification && !response.applied_run) clarificationOrigins.set(assistantMessageId, requestedOrigin)
       messages.value.push({
-        id: `assistant-${Date.now()}`,
+        id: assistantMessageId,
         role: 'assistant',
         content: response.reply,
+        scopeKey:selectedScopeKey,
+        // Only plain answer/draft text with no retrieval, proposals or live
+        // clarification is eligible for a later provider context.
+        contextSafe:(response.intent?.kind==='answer'||response.intent?.kind==='draft')&&!response.tool_trace?.length&&!response.proposed_actions?.length&&!response.applied_run&&!response.clarification,
         createdAt: new Date().toISOString(),
-        actions: response.proposed_actions || [],
-        clarification: response.clarification || null,
+        actions: response.applied_run ? [] : response.proposed_actions || [],
+        clarification: response.applied_run ? null : response.clarification || null,
         appliedRunId: response.applied_run?.run_id || null,
+        workflow: response.workflow,
       })
 
       return response
     } catch (err: any) {
+      if (origin() !== requestedOrigin) return null
       const code = String(err?.message || 'AI_ERROR')
       if (code === 'AI_SECURE_MODULE_FORBIDDEN') {
         const refusalMessage =
@@ -378,19 +464,28 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
           PROVIDER_UNAVAILABLE: 'AI sağlayıcısına şu anda ulaşılamıyor.',
           PROVIDER_INVALID_JSON: 'AI sağlayıcısı beklenmeyen bir yanıt formatı döndürdü.',
           AUTH_REQUIRED: 'Oturum veya MFA doğrulaması gerekli. Lütfen yeniden giriş yapın.',
+          AI_CREDENTIAL_ENCRYPTION_REQUIRED: 'AI sağlayıcı anahtarları için sunucu şifrelemesi hazırlanmalı.',
+          AI_CREDENTIAL_DECRYPTION_FAILED: 'AI anahtarı güvenli biçimde açılamadı. Ayarları yeniden yapılandırın.',
+          AI_CREDENTIAL_MIGRATION_REQUIRED: 'AI anahtarlarının güvenli depolama geçişi tamamlanmalı.',
+          AI_CREDENTIAL_MIGRATION_CONFLICT: 'AI anahtar ayarı değişti. Lütfen yeniden deneyin.',
           AI_SERVICE_UNAVAILABLE: 'Edge Function sunucu servisine veya veritabanı RPC fonksiyonlarına ulaşılamadı.',
         }
         error.value = errorMap[code] || code
       }
       return null
     } finally {
-      busy.value = false
+      if (origin() === requestedOrigin) busy.value = false
     }
   }
 
   async function approvePendingAction(action: ProposedAiAction, index?: number) {
     const wid = activeWorkspaceId()
-    if (!wid) return null
+    if (!wid || busy.value || pendingOrigin !== origin()) return null
+    const expected = typeof index === 'number' ? pendingActions.value[index] : pendingActions.value.find(a => a === action)
+    if (!expected || expected.module !== action.module || expected.operation !== action.operation ||
+        expected.target_id !== action.target_id || expected.expected_version !== action.expected_version) return null
+    const requestedOrigin = origin()
+    const approvalId = `${pendingRequestId}:${typeof index === 'number' ? index : pendingActions.value.indexOf(expected)}`
     busy.value = true
     error.value = ''
     try {
@@ -398,15 +493,19 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         provider: settings.value.provider,
         model: settings.value.model,
         mode: 'ask_before_write',
+        request_id: approvalId,
         prompt_summary: action.summary || action.title || `${action.module}:${action.operation}`,
       })
+      if (origin() !== requestedOrigin) return null
+      pendingRequestId = newId('ai-request')
       if (typeof index === 'number' && index >= 0 && index < pendingActions.value.length) {
         pendingActions.value.splice(index, 1)
       } else {
         pendingActions.value = pendingActions.value.filter(item => item !== action)
       }
       const touchedModules = [action.module, ...(result.applied_changes || []).map((c: any) => String(c?.module || ''))]
-      await Promise.allSettled([loadHistory(), refreshWorkspaceAnalysis(), refreshAffectedModuleStores(touchedModules)])
+      await Promise.allSettled([loadHistory(), invalidateWorkspaceAnalysis(), refreshAffectedModuleStores(touchedModules)])
+      if (origin() !== requestedOrigin) return null
       window.dispatchEvent(
         new CustomEvent('workspace-ai-mutated', {
           detail: { runId: result.run_id, changes: result.applied_changes },
@@ -416,16 +515,22 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       ui.addToast('AI veri girişi uygulandı.', 'success')
       return result
     } catch (err: any) {
+      if (origin() !== requestedOrigin) return null
       error.value = String(err?.message || 'Aksiyon uygulanamadı.')
       throw err
     } finally {
-      busy.value = false
+      if (origin() === requestedOrigin) busy.value = false
     }
   }
 
   async function approveAllPendingActions() {
     const wid = activeWorkspaceId()
-    if (!wid || !pendingActions.value.length) return null
+    if (!wid || busy.value || pendingOrigin !== origin() || !pendingActions.value.length) return null
+    if (pendingActions.value.some(requiresIndividualApproval)) {
+      error.value = 'Silme ve hassas finans/takvim işlemlerini ayrı ayrı onaylayın.'
+      return null
+    }
+    const requestedOrigin = origin()
     busy.value = true
     error.value = ''
     try {
@@ -434,14 +539,17 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         provider: settings.value.provider,
         model: settings.value.model,
         mode: 'ask_before_write',
+        request_id: `${pendingRequestId}:batch`,
         prompt_summary: `${actionsBatch.length} AI veri girişi onaylandı`,
       })
-      pendingActions.value = []
+      if (origin() !== requestedOrigin) return null
+      queueActions([])
       const touchedModules = [
         ...actionsBatch.map(a => a.module),
         ...(result.applied_changes || []).map((c: any) => String(c?.module || '')),
       ]
-      await Promise.allSettled([loadHistory(), refreshWorkspaceAnalysis(), refreshAffectedModuleStores(touchedModules)])
+      await Promise.allSettled([loadHistory(), invalidateWorkspaceAnalysis(), refreshAffectedModuleStores(touchedModules)])
+      if (origin() !== requestedOrigin) return null
       window.dispatchEvent(
         new CustomEvent('workspace-ai-mutated', {
           detail: { runId: result.run_id, changes: result.applied_changes },
@@ -451,10 +559,11 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       ui.addToast(`${result.applied_count} AI işlemi uygulandı.`, 'success')
       return result
     } catch (err: any) {
+      if (origin() !== requestedOrigin) return null
       error.value = String(err?.message || 'Aksiyonlar uygulanamadı.')
       throw err
     } finally {
-      busy.value = false
+      if (origin() === requestedOrigin) busy.value = false
     }
   }
 
@@ -470,7 +579,8 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
 
   async function undoActionRun(runId: string) {
     const wid = activeWorkspaceId()
-    if (!wid || !runId) return null
+    if (!wid || !runId || busy.value) return null
+    const requestedOrigin = origin()
     busy.value = true
     error.value = ''
     try {
@@ -479,7 +589,9 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         ? runEntry.applied_changes.map((c: any) => String(c?.module || ''))
         : ['plans', 'tasks', 'todos', 'periodic', 'learning', 'flashcards', 'workout', 'activities', 'finance', 'code']
       const result = await undoAiActionRun(wid, runId)
-      await Promise.allSettled([loadHistory(), refreshWorkspaceAnalysis(), refreshAffectedModuleStores(touchedModules)])
+      if (origin() !== requestedOrigin) return null
+      await Promise.allSettled([loadHistory(), invalidateWorkspaceAnalysis(), refreshAffectedModuleStores(touchedModules)])
+      if (origin() !== requestedOrigin) return null
       window.dispatchEvent(
         new CustomEvent('workspace-ai-mutated', {
           detail: { runId, undone: true },
@@ -489,10 +601,10 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       ui.addToast('AI işlemi geri alındı.', 'info')
       return result
     } catch (err: any) {
-      error.value = String(err?.message || 'Geri alma işlemi başarısız oldu.')
+      if (origin() === requestedOrigin) error.value = String(err?.message || 'Geri alma işlemi başarısız oldu.')
       throw err
     } finally {
-      busy.value = false
+      if (origin() === requestedOrigin) busy.value = false
     }
   }
 
@@ -506,6 +618,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     targetId?: string
   }) {
     const wid = activeWorkspaceId()
+    const requestedOrigin = origin()
     busy.value = true
     error.value = ''
     try {
@@ -525,6 +638,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
           section_heading: payload.sectionHeading,
         },
       })
+      if (origin() !== requestedOrigin) throw new Error('AI_WORKSPACE_CHANGED')
       const result = {
         text: response.transformed_text || payload.text,
         markdown: response.transformed_markdown || '',
@@ -533,69 +647,38 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       lastTransformResult.value = result
       return result
     } catch (err: any) {
-      error.value = String(err?.message || 'Not dönüştürülemedi.')
+      if (origin() === requestedOrigin) error.value = String(err?.message || 'Not dönüştürülemedi.')
       throw err
     } finally {
-      busy.value = false
+      if (origin() === requestedOrigin) busy.value = false
     }
   }
 
   async function selectClarificationOption(messageId: string, optionId: string) {
+    if (busy.value || clarificationOrigins.get(messageId) !== origin()) return
     const msg = messages.value.find(m => m.id === messageId)
     const clarification = msg?.clarification
     const opt = clarification?.options.find(o => o.id === optionId)
     if (!msg || !clarification || !opt || clarification.resolvedOptionId) return
 
+    clarificationOrigins.delete(messageId)
     clarification.resolvedOptionId = optionId
     messages.value.push({
-      id: `user-${Date.now()}`,
+      id: newId('user'),
       role: 'user',
       content: `Seçim: ${opt.label}`,
       createdAt: new Date().toISOString(),
     })
 
-    const wid = activeWorkspaceId()
-    if (settings.value.write_mode === 'auto_apply' && wid) {
-      busy.value = true
-      try {
-        const appliedRun = await executeAiActions(wid, [opt.action], {
-          provider: settings.value.provider,
-          model: settings.value.model,
-          mode: settings.value.write_mode,
-          prompt: opt.action.summary || opt.label,
-          prompt_summary: opt.action.summary || opt.label,
-        })
-        if (appliedRun?.run_id) {
-          const touchedModules = (appliedRun.applied_changes || []).map((c: any) => String(c?.module || ''))
-          await Promise.allSettled([loadHistory(), refreshAffectedModuleStores(touchedModules)])
-          window.dispatchEvent(
-            new CustomEvent('workspace-ai-mutated', {
-              detail: { runId: appliedRun.run_id, changes: appliedRun.applied_changes },
-            }),
-          )
-        }
-        messages.value.push({
-          id: `assistant-${Date.now()}`,
-          role: 'assistant',
-          content: `**${opt.label}** seçiminiz uygulandı.`,
-          createdAt: new Date().toISOString(),
-          appliedRunId: appliedRun?.run_id || null,
-        })
-      } catch (err: any) {
-        error.value = String(err?.message || 'Seçim uygulanamadı.')
-      } finally {
-        busy.value = false
-      }
-      return
-    }
-
-    pendingActions.value = [opt.action]
+    // A choice resolves ambiguity; it never authorizes a database write.
+    const action = { ...opt.action, requires_confirmation: true }
+    queueActions([action])
     messages.value.push({
-      id: `assistant-${Date.now()}`,
+      id: newId('assistant'),
       role: 'assistant',
       content: `Anlaşıldı, **${opt.label}** için işlem hazırlandı. Aşağıdan onaylayarak uygulayabilirsiniz.`,
       createdAt: new Date().toISOString(),
-      actions: [opt.action],
+      actions: [action],
     })
   }
 
@@ -605,12 +688,18 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     busy,
     error,
     settings,
+    preferences,
+    preferencesLoaded,
+    preferencesBusy,
+    loadPreferences,
+    updatePreferences,
     digest,
     insights,
     recommendations,
     messages,
     conversationId,
     pendingActions,
+    canApproveAll,
     actionHistory,
     lastTransformResult,
     hasActiveProviderKey,

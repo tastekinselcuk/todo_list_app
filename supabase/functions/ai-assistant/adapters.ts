@@ -90,6 +90,7 @@ export interface AdapterCallInput {
   tools?: AiToolDeclaration[]
   temperature?: number
   timeoutMs?: number
+  maxOutputTokens?: number
   forceJsonResponse?: boolean
 }
 
@@ -132,6 +133,7 @@ const geminiAdapter: AiProviderAdapter = {
     }
 
     const generationConfig: Record<string, unknown> = {}
+    if (input.maxOutputTokens) generationConfig.maxOutputTokens=input.maxOutputTokens
     if (cap.supportsTemperature && typeof input.temperature === 'number') {
       generationConfig.temperature = input.temperature
     }
@@ -257,6 +259,7 @@ const openaiAdapter: AiProviderAdapter = {
     const body: Record<string, unknown> = {
       model: input.model,
       messages,
+      ...(input.maxOutputTokens?{max_completion_tokens:input.maxOutputTokens}:{}),
     }
     if (cap.supportsTemperature && typeof input.temperature === 'number') {
       body.temperature = input.temperature
@@ -361,7 +364,7 @@ const anthropicAdapter: AiProviderAdapter = {
 
     const body: Record<string, unknown> = {
       model: input.model,
-      max_tokens: 2048,
+      max_tokens: input.maxOutputTokens ?? 2048,
       system: input.systemPrompt,
       messages,
     }

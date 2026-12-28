@@ -1,7 +1,14 @@
+import { metricRange } from './metricRange.ts'
+import { boundedData, numericSignals, publicTextSafe } from './context.ts'
+import { actionContract, proposalPayloadSchema } from './capabilities.ts'
 import {
-  AI_CAPABILITY_REGISTRY,
+  availableCapabilitySummary,
+  capabilityDetails,
+  isModuleAvailable,
   applyActionRiskPolicy,
   normalizeModuleId,
+  isActionInScope,
+  scopedModules,
 } from './registry.ts'
 import type {
   AiAssistantDependencies,
@@ -30,27 +37,32 @@ export const TOOL_DECLARATIONS: AiToolDeclaration[] = [
   },
   {
     name: 'get_workspace_capabilities',
-    description: 'Returns available Pomodolist modules, supported operations, and restrictions (never includes secure vault).',
-    parameters: { type: 'object', properties: {} },
+    description: 'Discover available modules and semantic routes; pass module/operation/entity for exact typed action contract and fields. Never includes secure vault.',
+    parameters: {type:'object',properties:{module:{type:'string'},operation:{type:'string'},entity:{type:'string'}}},
   },
   {
     name: 'get_workspace_digest',
-    description: 'Returns a compact summary of counts and recent signals across authorized workspace modules.',
-    parameters: { type: 'object', properties: {} },
+    description: 'Returns only numeric summary signals for an explicitly chosen authorized module. For exact records use search/read, and for finance/focus metrics use query_workspace_metrics.',
+    parameters: { type: 'object', properties: { module:{type:'string'} }, required:['module'] },
   },
   {
     name: 'search_workspace_records',
-    description: 'Searches authorized workspace records by keyword/phrase with optional module filter and pagination.',
+    description: 'Searches relevant authorized workspace records in one explicit module, by keyword/phrase and pagination.',
     parameters: {
       type: 'object',
       properties: {
         query: { type: 'string', description: 'Search text (1-120 chars)' },
-        module: { type: 'string', description: 'Optional module filter (plans, tasks, detailed, quick, code, learning, flashcards, workout, periodic, activities, finance)' },
+        module: { type: 'string', description: 'Required module filter (plans, tasks, detailed, quick, code, learning, flashcards, workout, periodic, activities, finance)' },
         page_size: { type: 'integer', description: 'Results per module (1-15)' },
         page_offset: { type: 'integer', description: 'Pagination offset (>= 0)' },
       },
-      required: ['query'],
+      required: ['query','module'],
     },
+  },
+  {
+    name:'find_workspace_entities',
+    description:'Find exact IDs/versions for finance position, recurring, budget category; activity collection/category; calendar block. Use before proposing edits. Budget uses budget_version. Searches names/titles only.',
+    parameters:{type:'object',properties:{module:{type:'string',enum:['finance','activities','calendar']},entity:{type:'string',enum:['position','recurring','budget','collection','category','block']},query:{type:'string'},limit:{type:'integer'}},required:['module','entity','query']},
   },
   {
     name: 'read_workspace_records',
@@ -75,7 +87,7 @@ export const TOOL_DECLARATIONS: AiToolDeclaration[] = [
   },
   {
     name: 'query_workspace_metrics',
-    description: 'Runs deterministic SQL aggregations for finance comparisons, focus/pomodoro sessions, task load, or learning stats.',
+    description: 'Reads deterministic authorized metrics. Specify this_week (Monday through today), last_week, this_month, last_month, last_n_days, or custom dates [date_from,date_to). Finance comparison uses current month through today vs full previous month; task_load is current status of due tasks in range; focus_summary counts sessions started in range; learning_summary counts current mistake state for records created in range.',
     parameters: {
       type: 'object',
       properties: {
@@ -83,7 +95,10 @@ export const TOOL_DECLARATIONS: AiToolDeclaration[] = [
           type: 'string',
           enum: ['finance_monthly_comparison', 'focus_summary', 'task_load', 'learning_summary'],
         },
-        days: { type: 'integer', description: 'Optional lookback window in days (1-365)' },
+        days: { type: 'integer', description: 'Lookback days (1-365) for last_n_days only' },
+        period:{type:'string',enum:['this_week','last_week','this_month','last_month','last_n_days','custom']},
+        date_from:{type:'string',description:'Inclusive local YYYY-MM-DD (custom)'},
+        date_to:{type:'string',description:'Exclusive local YYYY-MM-DD (custom)'},
       },
       required: ['metric'],
     },
@@ -114,7 +129,7 @@ export const TOOL_DECLARATIONS: AiToolDeclaration[] = [
   },
   {
     name: 'propose_workspace_actions',
-    description: 'Stages typed create/update/complete/delete action proposals for user review. Does NOT write to database.',
+    description: 'Stages typed actions only for a semantically intended workspace change; never for answer/read/draft/clarify. Returns exact routes to include in final intent. Does NOT write to database.',
     parameters: {
       type: 'object',
       properties: {
@@ -124,26 +139,14 @@ export const TOOL_DECLARATIONS: AiToolDeclaration[] = [
             type: 'object',
             properties: {
               module: { type: 'string' },
+              entity: { type: 'string', description: 'Operation entity returned by capability discovery' },
+              section_heading: {type:'string'},
               operation: { type: 'string' },
               target_id: { type: 'string' },
               expected_version: { type: 'integer' },
               write_mode: { type: 'string', enum: ['replace', 'append', 'prepend', 'insert_section'] },
               summary: { type: 'string' },
-              payload: {
-                type: 'object',
-                description: 'Action fields (title, notes, description, period, due_on, starts_at, ends_at, amount, kind, etc.)',
-                properties: {
-                  title: { type: 'string' },
-                  notes: { type: 'string' },
-                  description: { type: 'string' },
-                  period: { type: 'string' },
-                  due_on: { type: 'string' },
-                  starts_at: { type: 'string' },
-                  ends_at: { type: 'string' },
-                  amount: { type: 'number' },
-                  kind: { type: 'string' },
-                },
-              },
+              payload: proposalPayloadSchema(),
             },
             required: ['module', 'operation', 'payload'],
           },
@@ -161,8 +164,22 @@ export interface ToolExecutionContext {
   timeCtx: AiTimeContext
   writeMode: AiWriteMode
   scope?: AiPromptScope | null
+  activeModules?: string[]
+  writableModules?: string[]
+  mayPropose?: boolean
+  userPrompt?: string
   digestCache?: Record<string, unknown> | null
   stagedProposals: ProposedAiAction[]
+}
+
+function maySendPublicQuery(prompt: string | undefined, query: string, weather = false): boolean {
+  const fold = (value: string) => value.toLocaleLowerCase('tr').normalize('NFD').replace(/\p{M}/gu,'').replace(/ı/g,'i')
+  if(!publicTextSafe(query))return false
+  const user = fold(prompt || '')
+  if (!(weather ? /hava|meteoroloji|weather|forecast/ : /arastir|internette|internet|web|kaynak|guncel|research|search|look up/).test(user)) return false
+  const userWords = new Set(user.match(/[\p{L}\p{N}]+/gu) || [])
+  const queryWords = fold(query).match(/[\p{L}\p{N}]+/gu) || []
+  return queryWords.length > 0 && queryWords.every(word => userWords.has(word)) && user.includes(fold(query))
 }
 
 export async function executeToolCall(
@@ -176,28 +193,28 @@ export async function executeToolCall(
       return { call_id: call.id, name: call.name, ok: true, data: ctx.timeCtx }
     }
 
+    const scopeModule = ctx.scope?.module ? normalizeModuleId(ctx.scope.module) : null
+    const allowedModules = scopedModules(ctx.scope)
+    if (scopeModule === 'secure') throw new Error('AI_SECURE_MODULE_FORBIDDEN')
+
     if (call.name === 'get_workspace_capabilities') {
-      return {
-        call_id: call.id,
-        name: call.name,
-        ok: true,
-        data: {
-          modules: AI_CAPABILITY_REGISTRY.map(c => ({
-            id: c.id,
-            label: c.labelTr,
-            description: c.description,
-            operations: c.operations,
-          })),
-          excluded: ['secure'],
-        },
-      }
+      const raw=typeof args.module==='string'?args.module.trim():''
+      const module=raw==='pomodoro'?'pomodoro':raw?normalizeModuleId(raw):null
+      if(raw&&!module)return {call_id:call.id,name:call.name,ok:false,error:'INVALID_MODULE'}
+      if(module&&!isModuleAvailable(module,ctx.activeModules,ctx.scope))return {call_id:call.id,name:call.name,ok:false,error:'MODULE_UNAVAILABLE'}
+      const focus=isModuleAvailable('pomodoro',ctx.activeModules,ctx.scope)&&(!module||module==='pomodoro')
+      return {call_id:call.id,name:call.name,ok:true,data:{
+        modules:availableCapabilitySummary(ctx.activeModules,ctx.scope,ctx.writableModules).filter(c=>!module||c.id===module),
+        contracts:module?capabilityDetails(module,ctx.activeModules,ctx.scope,typeof args.operation==='string'?args.operation:undefined,typeof args.entity==='string'?args.entity:undefined,ctx.writableModules):undefined,
+        read_only:focus?[{module:'pomodoro',metric:'focus_summary'}]:[],excluded:['secure'],
+      }}
     }
 
     if (call.name === 'get_workspace_digest') {
-      if (!ctx.digestCache) {
-        ctx.digestCache = await ctx.deps.loadWorkspaceDigest(ctx.token, ctx.workspaceId)
-      }
-      return { call_id: call.id, name: call.name, ok: true, data: ctx.digestCache }
+      const module=args.module==='pomodoro'?'pomodoro':normalizeModuleId(String(args.module||''))
+      if(!module||!isModuleAvailable(module,ctx.activeModules,ctx.scope))return {call_id:call.id,name:call.name,ok:false,error:'MODULE_REQUIRED_OR_UNAVAILABLE'}
+      if(!ctx.digestCache)ctx.digestCache=await ctx.deps.loadWorkspaceDigest(ctx.token,ctx.workspaceId)
+      return {call_id:call.id,name:call.name,ok:true,data:{module,signals:numericSignals(ctx.digestCache,ctx.scope||null,ctx.activeModules,module)}}
     }
 
     if (call.name === 'search_workspace_records') {
@@ -212,18 +229,51 @@ export async function executeToolCall(
         if (norm === 'secure') {
           throw new Error('AI_SECURE_MODULE_FORBIDDEN')
         }
+        if (!norm) return { call_id: call.id, name: call.name, ok: false, error: 'INVALID_MODULE' }
         normalizedMod = norm
       }
+      if (normalizedMod && !isModuleAvailable(normalizedMod,ctx.activeModules,ctx.scope)) return { call_id: call.id, name: call.name, ok: false, error: 'SCOPE_MISMATCH' }
+      if (allowedModules && !normalizedMod) {
+        if (allowedModules.length === 1) normalizedMod = allowedModules[0]
+        else return { call_id: call.id, name: call.name, ok: false, error: 'MODULE_REQUIRED_FOR_SCOPED_SEARCH' }
+      }
+      if (!normalizedMod)return {call_id:call.id,name:call.name,ok:false,error:'MODULE_REQUIRED_FOR_SCOPED_SEARCH'}
+      if(ctx.scope?.view&&normalizedMod==='finance'&&ctx.scope.view!=='transaction')return {call_id:call.id,name:call.name,ok:false,error:'USE_FIND_WORKSPACE_ENTITIES'}
       if (ctx.scope?.module === 'secure') {
         throw new Error('AI_SECURE_MODULE_FORBIDDEN')
       }
       if (!ctx.deps.searchWorkspace) {
         return { call_id: call.id, name: call.name, ok: false, error: 'SEARCH_UNAVAILABLE' }
       }
-      const pageSize = Math.min(15, Math.max(1, Number(args.page_size || 8)))
-      const pageOffset = Math.max(0, Number(args.page_offset || 0))
-      const res = await ctx.deps.searchWorkspace(ctx.token, ctx.workspaceId, query, normalizedMod, pageSize, pageOffset)
-      return { call_id: call.id, name: call.name, ok: true, data: res }
+      const pageSize = Math.min(10, Math.max(1, Number.isFinite(Number(args.page_size))?Math.trunc(Number(args.page_size)):8))
+      const pageOffset = Math.min(10000,Math.max(0,Number.isFinite(Number(args.page_offset))?Math.trunc(Number(args.page_offset)):0))
+      const res = await ctx.deps.searchWorkspace(ctx.token, ctx.workspaceId, query, normalizedMod, pageSize, pageOffset, ctx.scope?.view||null)
+      const groups=Array.isArray(res.groups)?res.groups.flatMap(g=>{
+        if(!g||typeof g!=='object'||(g as Record<string,unknown>).module!==normalizedMod)return []
+        const group=g as Record<string,unknown>
+        if(ctx.scope?.view&&normalizedMod==='plans'){
+          const items=Array.isArray(group.items)?group.items.filter(i=>i?.meta?.period===ctx.scope?.view):[]
+          return [{module:normalizedMod,items}]
+        }
+        if(ctx.scope?.view&&normalizedMod==='learning'){
+          // Legacy unified search does not expose trustworthy topic/mistake
+          // subtype on every row. Do not leak the other view.
+          const items=Array.isArray(group.items)?group.items.filter(i=>i?.meta?.kind===(ctx.scope?.view==='mistakes'?'mistake':'subject')):[]
+          return [{module:normalizedMod,items}]
+        }
+        return [group]
+      }):[]
+      return { call_id: call.id, name: call.name, ok: true, data: boundedData({groups}) }
+    }
+
+    if(call.name==='find_workspace_entities') {
+      const module=normalizeModuleId(String(args.module||'')),entity=String(args.entity||''),query=String(args.query||'').trim()
+      const combinations:Record<string,string[]>={finance:['position','recurring','budget'],activities:['collection','category'],calendar:['block']}
+      if(!module||!combinations[module]?.includes(entity)||!query||query.length>120)return {call_id:call.id,name:call.name,ok:false,error:'INVALID_ENTITY_QUERY'}
+      if(!isModuleAvailable(module,ctx.activeModules,ctx.scope)||(ctx.scope?.module==='finance'&&ctx.scope.view&&ctx.scope.view!==entity))return {call_id:call.id,name:call.name,ok:false,error:'MODULE_UNAVAILABLE'}
+      if(!ctx.deps.findEntities)return {call_id:call.id,name:call.name,ok:false,error:'ENTITY_SEARCH_UNAVAILABLE'}
+      const limit=Math.min(15,Math.max(1,Number.isFinite(Number(args.limit))?Math.trunc(Number(args.limit)):10))
+      return {call_id:call.id,name:call.name,ok:true,data:boundedData(await ctx.deps.findEntities(ctx.token,ctx.workspaceId,module,entity,query,Math.min(limit,10)))}
     }
 
     if (call.name === 'read_workspace_records') {
@@ -235,7 +285,8 @@ export async function executeToolCall(
         const norm = normalizeModuleId(String(rec.module || ''))
         if (norm === 'secure') throw new Error('AI_SECURE_MODULE_FORBIDDEN')
         const id = String(rec.id || '').trim()
-        if (norm && UUID_RE.test(id)) {
+        if(norm==='finance'&&ctx.scope?.view&&ctx.scope.view!=='transaction')continue
+        if (norm && isModuleAvailable(norm,ctx.activeModules,ctx.scope) && UUID_RE.test(id)) {
           targets.push({ module: norm, id })
         }
       }
@@ -246,7 +297,8 @@ export async function executeToolCall(
         return { call_id: call.id, name: call.name, ok: false, error: 'READ_UNAVAILABLE' }
       }
       const res = await ctx.deps.readRecords(ctx.token, ctx.workspaceId, targets)
-      return { call_id: call.id, name: call.name, ok: true, data: res }
+      const items=Array.isArray(res.items)?res.items.filter(item=>{if(!item||typeof item!=='object')return false;const r=item as Record<string,unknown>;const module=r.module==='learning_mistake'?'learning':normalizeModuleId(String(r.module||r.source||''));return targets.some(t=>t.module===module&&t.id===r.id)&&(!(ctx.scope?.view&&module==='plans')||r.period===ctx.scope.view)&&(!(ctx.scope?.view&&module==='learning')||((r.module==='learning_mistake')===(ctx.scope.view==='mistakes')))}):[]
+      return { call_id: call.id, name: call.name, ok: true, data: boundedData({items}) }
     }
 
     if (call.name === 'query_workspace_metrics') {
@@ -254,26 +306,19 @@ export async function executeToolCall(
       if (!ALLOWED_METRICS.has(metric)) {
         return { call_id: call.id, name: call.name, ok: false, error: 'UNSUPPORTED_METRIC' }
       }
-      const days = args.days ? Math.min(365, Math.max(1, Number(args.days))) : 21
-      if (ctx.deps.queryMetrics) {
-        const res = await ctx.deps.queryMetrics(ctx.token, ctx.workspaceId, metric, { days })
-        return { call_id: call.id, name: call.name, ok: true, data: res }
+      const metricModule: Record<string, string> = {
+        finance_monthly_comparison: 'finance', focus_summary: 'pomodoro',
+        task_load: 'tasks', learning_summary: 'learning'
       }
-      // Safe deterministic fallback using digest signals if dedicated SQL RPC isn't injected in tests
-      if (!ctx.digestCache) {
-        ctx.digestCache = await ctx.deps.loadWorkspaceDigest(ctx.token, ctx.workspaceId)
-      }
-      return {
-        call_id: call.id,
-        name: call.name,
-        ok: true,
-        data: {
-          metric,
-          days,
-          source: 'digest_signals',
-          signals: (ctx.digestCache as Record<string, unknown>)?.recommendations_signals || {},
-        },
-      }
+      if (!isModuleAvailable(metricModule[metric],ctx.activeModules,ctx.scope)) return { call_id: call.id, name: call.name, ok: false, error: 'SCOPE_MISMATCH' }
+      const range=metricRange(args,ctx.timeCtx)
+      if(!range)return {call_id:call.id,name:call.name,ok:false,error:'INVALID_METRIC_RANGE'}
+      // No unrelated digest masquerading as a metric. Scope and date are
+      // part of the query and the returned evidence.
+      if(!ctx.deps.queryMetrics)return {call_id:call.id,name:call.name,ok:false,error:'METRIC_UNAVAILABLE'}
+      const res = await ctx.deps.queryMetrics(ctx.token, ctx.workspaceId, metric, range)
+      if(res.enabled===false)return {call_id:call.id,name:call.name,ok:false,error:'METRIC_UNAVAILABLE'}
+      return { call_id: call.id, name: call.name, ok: true, data: boundedData({...res,query_range:range}) }
     }
 
     if (call.name === 'get_weather_forecast') {
@@ -281,6 +326,7 @@ export async function executeToolCall(
       if (!location) {
         return { call_id: call.id, name: call.name, ok: false, error: 'INVALID_LOCATION' }
       }
+      if (!maySendPublicQuery(ctx.userPrompt,location,true)) return {call_id:call.id,name:call.name,ok:false,error:'EXTERNAL_QUERY_REQUIRES_USER_TEXT'}
       const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(location)}&count=1&language=tr&format=json`
       const geoRes = await ctx.deps.fetch(geoUrl, { signal: AbortSignal.timeout(8_000) })
       if (!geoRes.ok) {
@@ -344,6 +390,7 @@ export async function executeToolCall(
         return { call_id: call.id, name: call.name, ok: false, error: 'INVALID_QUERY' }
       }
       const lang = args.language === 'en' ? 'en' : 'tr'
+      if (!maySendPublicQuery(ctx.userPrompt,query)) return {call_id:call.id,name:call.name,ok:false,error:'EXTERNAL_QUERY_REQUIRES_USER_TEXT'}
       const wikiUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=4&format=json`
       const ddgUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`
       const [wikiRes, ddgRes] = await Promise.allSettled([
@@ -380,6 +427,7 @@ export async function executeToolCall(
     }
 
     if (call.name === 'propose_workspace_actions') {
+      if (ctx.mayPropose === false) return { call_id: call.id, name: call.name, ok: false, error: 'READ_ONLY_MODE' }
       const rawActions = Array.isArray(args.actions) ? args.actions.slice(0, 10) : []
       const staged: ProposedAiAction[] = []
       for (const item of rawActions) {
@@ -394,12 +442,14 @@ export async function executeToolCall(
             : undefined
         staged.push({
           module: norm,
-          operation: String(candidate.operation || 'create').trim(),
+          operation: String(candidate.operation || '').trim(),
+          ...(typeof candidate.entity === 'string' ? { entity: candidate.entity } : {}),
           ...(target_id ? { target_id } : {}),
           ...(typeof candidate.expected_version === 'number' ? { expected_version: candidate.expected_version } : {}),
           write_mode: (['replace', 'append', 'prepend', 'insert_section'].includes(String(candidate.write_mode))
             ? String(candidate.write_mode)
-            : 'append') as ProposedAiAction['write_mode'],
+            : 'replace') as ProposedAiAction['write_mode'],
+          ...(typeof candidate.section_heading==='string'?{section_heading:candidate.section_heading.slice(0,120)}:{}),
           ...(typeof candidate.summary === 'string' ? { summary: candidate.summary.slice(0, 240) } : {}),
           payload:
             candidate.payload && typeof candidate.payload === 'object' && !Array.isArray(candidate.payload)
@@ -407,13 +457,15 @@ export async function executeToolCall(
               : {},
         })
       }
-      const withRisk = applyActionRiskPolicy(staged, ctx.writeMode)
+      const withRisk = applyActionRiskPolicy(staged.filter(a => isActionInScope(a, ctx.scope, ctx.activeModules)&&isActionInScope(a,ctx.scope,ctx.writableModules)), ctx.writeMode)
+      if(withRisk.length!==rawActions.length)return {call_id:call.id,name:call.name,ok:false,error:'INVALID_ACTION_CONTRACT'}
       ctx.stagedProposals.push(...withRisk)
+      const routes = withRisk.map(action => ({ module: action.module, entity: actionContract(action)!.entity, operation: action.operation }))
       return {
         call_id: call.id,
         name: call.name,
         ok: true,
-        data: { staged_count: withRisk.length, actions: withRisk },
+        data: { staged_count: withRisk.length, actions: withRisk, routes },
       }
     }
 

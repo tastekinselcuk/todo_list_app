@@ -76,7 +76,7 @@
         >
           <span class="font-semibold text-foreground">Otomatik</span>
           <span class="mt-0.5 text-[10px] leading-snug text-muted-foreground">
-            Düşük riskli işlemleri uygular
+            Yalnız açık yazma isteğinde güvenli yeni kayıtları uygular
           </span>
         </button>
       </div>

@@ -75,7 +75,8 @@ const projectId=ref(props.task?.project_id||props.initialProject||''),status=ref
 const linking=ref(false),loadError=ref(false),times=ref<TimeDraft[]>([]),removed=ref<{id:string;version:number}[]>([]),expandedTime=ref('')
 const availableSubtasks=computed(()=>checklist.value.filter(item=>!item.done&&item.title.trim()))
 let originals=new Map<string,WorkBlock>(),disposed=false,linkRevision=0
-function triggerDescriptionAi(action:'summarize'|'fix_grammar'|'structure'){if(typeof window==='undefined'||!description.value.trim())return;window.dispatchEvent(new CustomEvent('workspace-ai-transform',{detail:{action,html:description.value,selectedText:'',targetFormat:'plain',apply:(next:string)=>{description.value=next}}}))}
+let descriptionAiGeneration=0
+function triggerDescriptionAi(action:'summarize'|'fix_grammar'|'structure'){if(typeof window==='undefined'||!description.value.trim())return;const snapshot=description.value;const revision=++descriptionAiGeneration;const taskId=linked.value?.id;window.dispatchEvent(new CustomEvent('workspace-ai-transform',{detail:{action,html:description.value,selectedText:'',targetFormat:'plain',apply:(next:string)=>{if(disposed||revision!==descriptionAiGeneration||linked.value?.id!==taskId||description.value!==snapshot)return false;description.value=next;return true}}}))}
 async function toggleDescription(){if(props.saving||linking.value)return;descriptionOpen.value=!descriptionOpen.value;if(descriptionOpen.value){await nextTick();if(!disposed)descriptionInput.value?.focus({preventScroll:true})}}
 function draftTime(block:Partial<WorkBlock>):TimeDraft{return{id:block.id||crypto.randomUUID(),version:block.version,title:block.title||'',starts:localInput(block.starts_at||new Date()),ends:localInput(block.ends_at||new Date(Date.now()+30*60000)),timezone:block.timezone||browserTimezone(),subtask_ids:[...(block.subtask_ids||[])]}}
 function initialize(task?:WorkTask){

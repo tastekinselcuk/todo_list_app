@@ -147,6 +147,7 @@ const aiActions=[
  {id:'to_flashcards',label:'aiToFlashcards'},
  {id:'to_task',label:'aiToTask'},
 ]
+let aiTransformGeneration=0
 function runAiAction(action:string){
  if(props.disabled || !editor.value)return
  menu.value=null
@@ -154,6 +155,7 @@ function runAiAction(action:string){
  const {from,to,empty}=current.state.selection
  const selectedText=empty?'':current.state.doc.textBetween(from,to,'\n').trim()
  const html=sanitizeNoteHtml(current.getHTML())
+ const request=++aiTransformGeneration
  emit('ai-transform',{action,html,selectedText})
  if(typeof window!=='undefined' && typeof window.dispatchEvent==='function' && typeof CustomEvent==='function'){
   window.dispatchEvent(new CustomEvent('workspace-ai-transform',{detail:{
@@ -161,9 +163,10 @@ function runAiAction(action:string){
    html,
    selectedText,
    apply:(nextHtml:string)=>{
-    if(disposed || props.disabled || !editor.value)return
+    if(disposed || props.disabled || editor.value!==current || request!==aiTransformGeneration || sanitizeNoteHtml(current.getHTML())!==html)return false
     const cleaned=sanitizeNoteHtml(nextHtml || '')
-    editor.value.commands.setContent(cleaned,{emitUpdate:true})
+    current.commands.setContent(cleaned,{emitUpdate:true})
+    return true
    },
   }}))
  }

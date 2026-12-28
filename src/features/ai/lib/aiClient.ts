@@ -32,6 +32,7 @@ export type AiTransformInstruction =
 
 export interface ProposedAiAction {
   module: string
+  entity?: string
   operation: string
   target_id?: string | null
   write_mode?: AiNoteWriteMode
@@ -156,6 +157,8 @@ export interface AiConversationTurn {
   role: 'user' | 'assistant'
   content: string
   scopeLabels?: string[]
+  scope_key?: string
+  context_safe?: boolean
   clarificationQuestion?: string
   clarificationOptions?: Array<{ id: string; label: string; module: string }>
 }
@@ -179,6 +182,7 @@ export interface AiAssistantRequest {
   prompt?: string
   scope?: AiPromptScope | null
   history?: AiConversationTurn[]
+  history_context?: {version:1;user_id:string;workspace_id:string;conversation_id:string;scope_key:string}
   timezone?: string
   locale?: string
   conversation_id?: string
@@ -211,6 +215,7 @@ export interface AiAssistantResponse {
   recommendations: AiRecommendationItem[]
   proposed_actions: ProposedAiAction[]
   clarification?: AiClarificationPrompt | null
+  intent?: { kind: 'answer' | 'read' | 'draft' | 'propose' | 'clarify'; routes: Array<{ module: string; entity: string; operation: string }>; question?: string } | null
   applied_run?: {
     run_id: string
     status: string
@@ -220,6 +225,7 @@ export interface AiAssistantResponse {
   transformed_text?: string
   transformed_markdown?: string
   digest?: AiWorkspaceDigest | null
+  workflow?: { status: 'completed' | 'review' | 'applied' | 'incomplete'; reads: Array<{ tool: string; module: string; metric?: string; status: 'pending' | 'completed' | 'failed' }>; planned_writes: number }
   tool_trace?: Array<{ step: number; tool: string; ok: boolean; duration_ms: number }>
   error_code?: string
 }
@@ -242,132 +248,11 @@ export const PROVIDER_MODELS: Record<AiProviderId, Array<{ id: string; label: st
 const AI_LOCAL_SETTINGS_KEY = 'ai_assistant_local_settings_v1'
 const AI_LOCAL_HISTORY_KEY = 'ai_assistant_local_history_v1'
 
-interface LocalSettingsRecord {
-  provider: AiProviderId
-  model: string
-  write_mode: AiWriteMode
-  api_keys: Partial<Record<AiProviderId, string>>
-}
-
-interface LocalRunSnapshot {
-  table: string
-  id: string
-  existed: boolean
-  module: string
-  row?: Record<string, unknown> | null
-}
-
-interface LocalHistoryRecord extends AiActionRunRecord {
-  workspace_id: string
-  before_snapshots?: LocalRunSnapshot[]
-}
-
-const memoryStorage = new Map<string, string>()
-
-function safeStorageGet(key: string): string | null {
-  try {
-    if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis && globalThis.localStorage) {
-      return globalThis.localStorage.getItem(key)
-    }
-  } catch {
-    // Fall back to in-memory cache when storage is restricted
+// Legacy browser storage previously held unscoped plaintext provider keys.
+export function clearLegacyAiLocalData(): void {
+  for (const key of [AI_LOCAL_SETTINGS_KEY, AI_LOCAL_HISTORY_KEY]) {
+    try { globalThis.localStorage?.removeItem(key) } catch { /* Storage may be disabled */ }
   }
-  return memoryStorage.get(key) ?? null
-}
-
-function safeStorageSet(key: string, value: string): void {
-  memoryStorage.set(key, value)
-  try {
-    if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis && globalThis.localStorage) {
-      globalThis.localStorage.setItem(key, value)
-    }
-  } catch {
-    // Ignore storage quota or sandbox errors
-  }
-}
-
-function readLocalSettings(): LocalSettingsRecord {
-  const defaults: LocalSettingsRecord = {
-    provider: 'gemini',
-    model: 'gemini-2.5-flash',
-    write_mode: 'ask_before_write',
-    api_keys: {},
-  }
-  try {
-    const raw = safeStorageGet(AI_LOCAL_SETTINGS_KEY)
-    if (!raw) return defaults
-    const parsed = JSON.parse(raw) as Partial<LocalSettingsRecord>
-    const provider: AiProviderId =
-      parsed.provider && ['gemini', 'openai', 'anthropic'].includes(parsed.provider)
-        ? parsed.provider
-        : defaults.provider
-    const write_mode: AiWriteMode =
-      parsed.write_mode === 'auto_apply' ? 'auto_apply' : 'ask_before_write'
-    const api_keys: Partial<Record<AiProviderId, string>> = {}
-    if (parsed.api_keys && typeof parsed.api_keys === 'object') {
-      for (const p of ['gemini', 'openai', 'anthropic'] as const) {
-        const val = parsed.api_keys[p]
-        if (typeof val === 'string' && val.trim().length > 0) {
-          api_keys[p] = val.trim()
-        }
-      }
-    }
-    return {
-      provider,
-      model: String(parsed.model || PROVIDER_MODELS[provider][0].id),
-      write_mode,
-      api_keys,
-    }
-  } catch {
-    return defaults
-  }
-}
-
-function writeLocalSettings(next: LocalSettingsRecord): void {
-  safeStorageSet(AI_LOCAL_SETTINGS_KEY, JSON.stringify(next))
-}
-
-function formatKeyHint(key: string | null | undefined): string | null {
-  const trimmed = String(key || '').trim()
-  if (!trimmed) return null
-  return trimmed.length >= 4 ? `••••${trimmed.slice(-4)}` : '••••'
-}
-
-function localSettingsToState(local: LocalSettingsRecord): AiSettingsState {
-  return {
-    provider: local.provider,
-    model: local.model,
-    write_mode: local.write_mode,
-    configured_providers: {
-      gemini: Boolean(local.api_keys.gemini),
-      openai: Boolean(local.api_keys.openai),
-      anthropic: Boolean(local.api_keys.anthropic),
-    },
-    key_hints: {
-      gemini: formatKeyHint(local.api_keys.gemini),
-      openai: formatKeyHint(local.api_keys.openai),
-      anthropic: formatKeyHint(local.api_keys.anthropic),
-    },
-  }
-}
-
-function readLocalHistory(workspaceId?: string): LocalHistoryRecord[] {
-  try {
-    const raw = safeStorageGet(AI_LOCAL_HISTORY_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(
-      (item): item is LocalHistoryRecord =>
-        Boolean(item && typeof item === 'object' && (!workspaceId || item.workspace_id === workspaceId)),
-    )
-  } catch {
-    return []
-  }
-}
-
-function writeLocalHistory(records: LocalHistoryRecord[]): void {
-  safeStorageSet(AI_LOCAL_HISTORY_KEY, JSON.stringify(records.slice(0, 50)))
 }
 
 export function defaultAiSettings(): AiSettingsState {
@@ -1793,129 +1678,6 @@ function extractChecklistFromPrompt(prompt: string): string[] {
     if (splitItems.length >= 2) return splitItems.slice(0, 12)
   }
   return []
-}
-
-async function callClientSideNoteTransform(
-  provider: AiProviderId,
-  model: string,
-  apiKey: string,
-  ctx: NonNullable<AiAssistantRequest['note_context']>,
-  customPrompt = '',
-): Promise<{ transformed_text: string; transformed_markdown: string; reply: string } | null> {
-  if (!apiKey || typeof globalThis.fetch !== 'function') return null
-  const sourceMd = (htmlToStructuredMarkdown(ctx.text) || String(ctx.text || '')).trim().slice(0, 12000)
-  if (!sourceMd) return null
-
-  const instructionGuide: Record<string, string> = {
-    summarize: 'Notu ana fikirleri, kararları ve kritik ayrıntıları kaybetmeden kısa, net Markdown özetine dönüştür.',
-    expand: 'Mevcut maddeleri koruyarak uygulanabilir adımlar, net alt başlıklar ve kısa örneklerle geliştir.',
-    action_items: 'Metindeki tüm aksiyonları `- [ ] Görev` formatında Markdown kontrol listesine çevir.',
-    fix_grammar: 'Yazım, noktalama ve ifade akıcılığını düzelt; özgün dilini ve anlamını koru.',
-    translate: 'Metin Türkçe ağırlıklıysa doğal İngilizceye, İngilizce ağırlıklıysa doğal Türkçeye çevir.',
-    structure: 'Metni temiz Markdown başlıkları, madde işaretleri ve okunabilir bölümlerle yeniden düzenle.',
-  }
-  const taskPrompt = instructionGuide[ctx.instruction] || instructionGuide.structure
-  const systemText = [
-    'Sen çalışma alanı not editörüsün.',
-    'Yalnızca geçerli JSON döndür: {"markdown":"...","reply":"..."}',
-    'markdown alanında düzenli ve temiz Markdown kullan; gereksiz dış kod bloğu sarmalaması ekleme.',
-    'reply alanında yapılan değişikliği Türkçe 1 kısa cümleyle özetle.',
-  ].join('\n')
-  const userText = [
-    `İşlem: ${ctx.instruction}`,
-    `Talimat: ${taskPrompt}`,
-    customPrompt.trim() ? `Ek kullanıcı isteği: ${customPrompt.trim()}` : '',
-    `Mevcut not içeriği (Markdown):\n${sourceMd}`,
-  ]
-    .filter(Boolean)
-    .join('\n\n')
-
-  try {
-    let rawText = ''
-    if (provider === 'gemini') {
-      const m = model || 'gemini-2.5-flash'
-      const res = await globalThis.fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemText }] },
-            contents: [{ role: 'user', parts: [{ text: userText }] }],
-            generationConfig: { responseMimeType: 'application/json', temperature: 0.25 },
-          }),
-        },
-      )
-      if (!res.ok) return null
-      const json = (await res.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>
-      }
-      const parts = json?.candidates?.[0]?.content?.parts || []
-      rawText = parts
-        .filter((p) => p && !p.thought && typeof p.text === 'string')
-        .map((p) => p.text)
-        .join('\n')
-    } else if (provider === 'openai') {
-      const m = model || 'gpt-4o-mini'
-      const res = await globalThis.fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({
-          model: m,
-          temperature: 0.25,
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: systemText },
-            { role: 'user', content: userText },
-          ],
-        }),
-      })
-      if (!res.ok) return null
-      const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> }
-      rawText = String(json?.choices?.[0]?.message?.content || '')
-    } else if (provider === 'anthropic') {
-      const m = model || 'claude-3-5-sonnet-latest'
-      const res = await globalThis.fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': apiKey,
-          'anthropic-version': '2023-06-01',
-        },
-        body: JSON.stringify({
-          model: m,
-          max_tokens: 2048,
-          system: systemText,
-          messages: [{ role: 'user', content: userText }],
-        }),
-      })
-      if (!res.ok) return null
-      const json = (await res.json()) as { content?: Array<{ type?: string; text?: string }> }
-      rawText = (json?.content || [])
-        .filter((b) => b?.type === 'text' && typeof b.text === 'string')
-        .map((b) => b.text)
-        .join('\n')
-    }
-
-    const parsed = parseJsonFromLlmText(rawText) as { markdown?: string; reply?: string } | null
-    const md = String(parsed?.markdown || (!parsed && rawText ? rawText.replace(/^```(?:markdown|md)?\n?/i, '').replace(/```$/i, '') : '')).trim()
-    if (!md) return null
-
-    const targetFormat = ctx.target_format || 'html'
-    const transformed_text =
-      targetFormat === 'html'
-        ? structuredMarkdownToSafeHtml(md)
-        : targetFormat === 'plain'
-          ? notePlainTextPreview(md, 0)
-          : md
-    return {
-      transformed_text,
-      transformed_markdown: md,
-      reply: String(parsed?.reply || `Not içeriği ${provider.toUpperCase()} ile dönüştürüldü.`),
-    }
-  } catch {
-    return null
-  }
 }
 
 function resolveExistingRecordMutation(
@@ -3362,32 +3124,28 @@ export function synthesizeWorkspaceAnalysis(
 }
 
 export async function fetchAiSettings(client: any = supabase): Promise<AiSettingsState> {
-  const local = readLocalSettings()
+  clearLegacyAiLocalData()
   const { data, error } = await client.rpc('ai_settings_get')
-  if (error) {
-    if (isMissingSchemaRpcError(error)) {
-      return localSettingsToState(local)
-    }
-    throw error
-  }
+  if (error) throw error
+  return serverAiSettingsState(data)
+}
+
+function serverAiSettingsState(data: any): AiSettingsState {
   const defaults = defaultAiSettings()
-  if (!data || typeof data !== 'object') return localSettingsToState(local)
-  const provider = (
-    ['gemini', 'openai', 'anthropic'].includes(data.provider) ? data.provider : defaults.provider
-  ) as AiProviderId
+  const provider = (['gemini', 'openai', 'anthropic'].includes(data?.provider) ? data.provider : defaults.provider) as AiProviderId
   return {
     provider,
-    model: String(data.model || defaults.model),
-    write_mode: (data.write_mode === 'auto_apply' ? 'auto_apply' : 'ask_before_write') as AiWriteMode,
+    model: String(data?.model || defaults.model),
+    write_mode: data?.write_mode === 'auto_apply' ? 'auto_apply' : 'ask_before_write',
     configured_providers: {
-      gemini: Boolean(data.configured_providers?.gemini || local.api_keys.gemini),
-      openai: Boolean(data.configured_providers?.openai || local.api_keys.openai),
-      anthropic: Boolean(data.configured_providers?.anthropic || local.api_keys.anthropic),
+      gemini: Boolean(data?.configured_providers?.gemini),
+      openai: Boolean(data?.configured_providers?.openai),
+      anthropic: Boolean(data?.configured_providers?.anthropic),
     },
     key_hints: {
-      gemini: data.key_hints?.gemini || formatKeyHint(local.api_keys.gemini),
-      openai: data.key_hints?.openai || formatKeyHint(local.api_keys.openai),
-      anthropic: data.key_hints?.anthropic || formatKeyHint(local.api_keys.anthropic),
+      gemini: data?.key_hints?.gemini || null,
+      openai: data?.key_hints?.openai || null,
+      anthropic: data?.key_hints?.anthropic || null,
     },
   }
 }
@@ -3402,60 +3160,27 @@ export async function saveAiSettings(
   },
   client: any = supabase,
 ): Promise<AiSettingsState> {
-  const local = readLocalSettings()
-  const trimmedKey = payload.api_key ? payload.api_key.trim() : null
-  const updatedKeys: Partial<Record<AiProviderId, string>> = { ...local.api_keys }
-  if (payload.clear_key) {
-    delete updatedKeys[payload.provider]
-  } else if (trimmedKey) {
-    updatedKeys[payload.provider] = trimmedKey
+  clearLegacyAiLocalData()
+  const key=payload.api_key?.trim()
+  if (key && !payload.clear_key) {
+    // A raw API key is sent only to the authenticated Edge encryption route.
+    // Never retry through the browser RPC or persist it locally on failure.
+    if (typeof client?.functions?.invoke !== 'function') throw new Error('AI_CREDENTIAL_ENCRYPTION_REQUIRED')
+    const {data,error}=await client.functions.invoke('ai-assistant',{body:{
+      kind:'credential_save',provider:payload.provider,model:payload.model,write_mode:payload.write_mode,api_key:key
+    }})
+    if (error || !data?.ok || !data?.settings) throw new Error(data?.error || 'AI_CREDENTIAL_ENCRYPTION_REQUIRED')
+    return serverAiSettingsState(data.settings)
   }
-  const nextLocal: LocalSettingsRecord = {
-    provider: payload.provider,
-    model: payload.model,
-    write_mode: payload.write_mode,
-    api_keys: updatedKeys,
-  }
-  writeLocalSettings(nextLocal)
-
   const { data, error } = await client.rpc('ai_settings_save', {
     provider: payload.provider,
     model: payload.model,
     write_mode: payload.write_mode,
-    api_key: trimmedKey,
+    api_key: null,
     clear_provider: payload.clear_key ? payload.provider : null,
   })
-  if (error) {
-    if (isMissingSchemaRpcError(error)) {
-      return localSettingsToState(nextLocal)
-    }
-    throw error
-  }
-  // Once server-side credentials are confirmed in private.user_ai_credentials, clear plaintext keys from localStorage.
-  if (data?.configured_providers?.[payload.provider]) {
-    writeLocalSettings({
-      provider: payload.provider,
-      model: payload.model,
-      write_mode: payload.write_mode,
-      api_keys: {},
-    })
-  }
-  const defaults = defaultAiSettings()
-  return {
-    provider: (data?.provider || payload.provider) as AiProviderId,
-    model: String(data?.model || payload.model || defaults.model),
-    write_mode: (data?.write_mode === 'auto_apply' ? 'auto_apply' : 'ask_before_write') as AiWriteMode,
-    configured_providers: {
-      gemini: Boolean(data?.configured_providers?.gemini || updatedKeys.gemini),
-      openai: Boolean(data?.configured_providers?.openai || updatedKeys.openai),
-      anthropic: Boolean(data?.configured_providers?.anthropic || updatedKeys.anthropic),
-    },
-    key_hints: {
-      gemini: data?.key_hints?.gemini || formatKeyHint(updatedKeys.gemini),
-      openai: data?.key_hints?.openai || formatKeyHint(updatedKeys.openai),
-      anthropic: data?.key_hints?.anthropic || formatKeyHint(updatedKeys.anthropic),
-    },
-  }
+  if (error) throw error
+  return serverAiSettingsState(data)
 }
 
 function normalizeDigest(raw: any, workspaceId: string): AiWorkspaceDigest {
@@ -3971,11 +3696,21 @@ export async function readAiWorkspaceRecords(
 
 function normalizeActionForSqlRpc(action: ProposedAiAction): ProposedAiAction {
   const modRaw = String(action.module || '').trim()
-  const opRaw = String(action.operation || 'create').trim()
+  const opRaw = String(action.operation || '').trim()
+  if (!opRaw) throw new Error('AI_ACTION_NOT_SUPPORTED')
   const rawPayload = { ...(action.payload || {}) }
 
   let mod = modRaw
   let op = opRaw
+  const explicitEntity=action.entity
+  // Entity-typed actions preserve precise audited contracts. Do not rewrite them
+  // into generic transaction/note operations or invent their target/version.
+  if ((mod==='finance'&&explicitEntity&&explicitEntity!=='transaction') ||
+      ['card','exercise','topic','collection'].includes(explicitEntity||'') ||
+      (mod==='activities'&&explicitEntity==='category')) {
+    delete rawPayload.write_mode;delete rawPayload.section_heading
+    return {...action,payload:rawPayload}
+  }
   if (mod === 'todos') {
     mod = 'detailed'
   }
@@ -3990,14 +3725,24 @@ function normalizeActionForSqlRpc(action: ProposedAiAction): ProposedAiAction {
     }
   }
 
-  if (op.startsWith('save_') || op.startsWith('upsert_') || op === 'create') {
+  const aliases: Record<string, string[]> = {
+    detailed: ['save_todo', 'save_note'], plans: ['save_plan', 'save_note'],
+    quick: ['save_note'], tasks: ['save_task', 'upsert_task'], calendar: ['save_event'],
+    periodic: ['save_task'], code: ['save_snippet'], learning: ['save_topic'],
+    flashcards: ['save_deck'], workout: ['save_routine'], activities: ['save_item'],
+    finance: ['save_transaction']
+  }
+  if (aliases[mod]?.includes(op)) {
     op = action.target_id ? 'update' : 'create'
   } else if (op === 'complete') {
-    op = action.target_id ? 'update' : 'create'
-    rawPayload.completed = true
-    rawPayload.status = 'done'
+    if (!action.target_id) throw new Error('AI_ACTION_TARGET_REQUIRED')
+    op = 'update'
+    if (mod === 'tasks') rawPayload.status = 'done'
+    else if (['plans','quick','detailed'].includes(mod)) rawPayload.completed = true
+    else throw new Error('AI_ACTION_NOT_SUPPORTED')
   }
 
+  const creating = ['create','subject.create','item.add','mistake.create'].includes(op)
   if (mod === 'detailed') {
     if (rawPayload.notes && !rawPayload.description) {
       rawPayload.description = rawPayload.notes
@@ -4006,35 +3751,33 @@ function normalizeActionForSqlRpc(action: ProposedAiAction): ProposedAiAction {
       rawPayload.title = action.title || 'AI Notu'
     }
   } else if (mod === 'plans') {
-    const isTimelessSource =
-      rawPayload.source_table === 'plans' || rawPayload.period === 'timeless' || modRaw === 'quick_notes'
-    const resolvedPeriod = (rawPayload.period || rawPayload.scope || (isTimelessSource ? 'timeless' : 'daily')) as string
-    const validPeriod: PlanPeriod = ['timeless', 'daily', 'weekly', 'monthly', 'yearly'].includes(resolvedPeriod)
-      ? (resolvedPeriod as PlanPeriod)
-      : 'daily'
-    rawPayload.period = validPeriod
-    rawPayload.period_date =
-      validPeriod === 'timeless'
-        ? '1970-01-01'
-        : String(rawPayload.period_date || periodStart(validPeriod, new Date()))
-    if (!rawPayload.title && !action.target_id) {
-      rawPayload.title = action.title || 'AI Planı'
+    if (creating || rawPayload.period || rawPayload.scope) {
+      const resolvedPeriod = String(rawPayload.period || rawPayload.scope || 'daily')
+      if (!['timeless', 'daily', 'weekly', 'monthly', 'yearly'].includes(resolvedPeriod)) throw new Error('AI_ACTION_NOT_SUPPORTED')
+      const period = resolvedPeriod as PlanPeriod
+      rawPayload.period = period
+      if (creating || rawPayload.period_date) {
+        rawPayload.period_date = period === 'timeless' ? '1970-01-01' : String(rawPayload.period_date || periodStart(period, new Date()))
+      }
     }
-  } else if (mod === 'periodic') {
+    if (!rawPayload.title && creating) rawPayload.title = action.title || 'AI Planı'
+  } else if (mod === 'periodic' && creating) {
     rawPayload.frequency = rawPayload.frequency || 'daily'
     rawPayload.category = rawPayload.category || 'habit'
   } else if (mod === 'finance') {
-    if (!rawPayload.title) {
-      rawPayload.title = action.title || (rawPayload.kind === 'income' ? 'AI Gelir' : 'AI Gider')
+    if (!['create', 'update', 'delete'].includes(op) || rawPayload.entity || rawPayload.position_id || rawPayload.recurring_id || rawPayload.budget_id) throw new Error('AI_ACTION_NOT_SUPPORTED')
+    delete rawPayload.write_mode;delete rawPayload.section_heading
+    if (creating) {
+      if (!rawPayload.title) rawPayload.title = action.title || (rawPayload.kind === 'income' ? 'AI Gelir' : 'AI Gider')
+      rawPayload.occurred_on = rawPayload.occurred_on || new Date().toISOString().slice(0, 10)
     }
-    rawPayload.occurred_on = rawPayload.occurred_on || new Date().toISOString().slice(0, 10)
   } else if (mod === 'activities') {
     if (op === 'create') op = 'item.add'
     else if (op === 'update' || op === 'notes') op = 'item.notes'
   } else if (mod === 'learning') {
     if (op === 'create') op = 'subject.create'
     else if (op === 'update') op = 'subject.update'
-  } else if (mod === 'workout') {
+  } else if (mod === 'workout' && creating) {
     if (!rawPayload.title) {
       rawPayload.title = action.title || 'AI Antrenman Programı'
     }
@@ -4042,7 +3785,7 @@ function normalizeActionForSqlRpc(action: ProposedAiAction): ProposedAiAction {
     if (!Array.isArray(rawPayload.exercises)) {
       rawPayload.exercises = []
     }
-  } else if (mod === 'calendar') {
+  } else if (mod === 'calendar' && creating) {
     if (!rawPayload.title) {
       rawPayload.title = action.title || 'Takvim Etkinliği'
     }
@@ -4058,7 +3801,7 @@ function normalizeActionForSqlRpc(action: ProposedAiAction): ProposedAiAction {
     rawPayload.timezone =
       rawPayload.timezone ||
       (typeof Intl !== 'undefined' && Intl.DateTimeFormat ? Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' : 'UTC')
-  } else if (mod === 'flashcards') {
+  } else if (mod === 'flashcards' && creating) {
     if (!rawPayload.title) {
       rawPayload.title = action.title || 'AI Çalışma Destesi'
     }
@@ -4070,1449 +3813,6 @@ function normalizeActionForSqlRpc(action: ProposedAiAction): ProposedAiAction {
     module: mod,
     operation: op,
     payload: rawPayload,
-  }
-}
-
-async function resolveCurrentUserId(client: any): Promise<string | null> {
-  try {
-    const res = await client?.auth?.getSession?.()
-    if (res?.data?.session?.user?.id) return String(res.data.session.user.id)
-  } catch {
-    // Ignore session lookup error
-  }
-  try {
-    const res = await client?.auth?.getUser?.()
-    if (res?.data?.user?.id) return String(res.data.user.id)
-  } catch {
-    // Ignore user lookup error
-  }
-  return null
-}
-
-async function insertWithOptionalColumnRetry(
-  client: any,
-  table: string,
-  row: Record<string, unknown>,
-  optionalColumns: string[],
-): Promise<Record<string, unknown>> {
-  const payload: Record<string, unknown> = { ...row }
-  let res = await client.from(table).insert(payload).select().single()
-
-  for (let attempt = 0; attempt < optionalColumns.length; attempt += 1) {
-    if (!res?.error || !isMissingSchemaRpcError(res.error)) break
-    const msg = String(res.error?.message || '')
-    const matched = optionalColumns.filter((col) => col in payload && msg.includes(col))
-    if (matched.length > 0) {
-      for (const col of matched) {
-        delete payload[col]
-      }
-    } else {
-      const nextCol = optionalColumns.find((col) => col in payload)
-      if (!nextCol) break
-      delete payload[nextCol]
-    }
-    res = await client.from(table).insert({ ...payload }).select().single()
-  }
-
-  if (res?.error) throw res.error
-  return (res?.data && typeof res.data === 'object' ? res.data : payload) as Record<string, unknown>
-}
-
-const TRASH_MODULE_BY_TABLE: Record<string, string> = {
-  plans: 'plans',
-  todos: 'detailed',
-  quick_notes: 'quick',
-  code_snippets: 'code',
-  flashcard_decks: 'flashcards',
-  workout_routines: 'workout',
-  periodic_tasks: 'periodic',
-  activity_items: 'activities',
-  work_tasks: 'tasks',
-  work_blocks: 'calendar',
-}
-
-const MUTABLE_UNDO_FIELDS = [
-  'title',
-  'content',
-  'notes',
-  'description',
-  'completed',
-  'priority',
-  'status',
-  'due_on',
-  'note',
-  'category',
-  'frequency',
-  'code',
-  'language',
-  'day_of_week',
-  'exercises',
-  'cards',
-  'color',
-  'starts_at',
-  'ends_at',
-  'timezone',
-  'prompt',
-  'solution',
-  'resolved',
-  'amount',
-  'kind',
-  'occurred_on',
-  'type',
-  'checklist',
-  'quantity',
-  'buy_price',
-  'purchased_on',
-  'manual_price',
-  'instrument',
-  'price_source',
-  'cadence',
-  'starts_on',
-  'active',
-  'data',
-] as const
-
-function tableCandidatesForAction(mod: string, sourceTable?: string): string[] {
-  const defaults: Record<string, string[]> = {
-    plans: ['plans', 'quick_notes'],
-    quick: ['quick_notes', 'plans'],
-    quick_notes: ['plans', 'quick_notes'],
-    detailed: ['todos'],
-    todos: ['todos'],
-    periodic: ['periodic_tasks'],
-    code: ['code_snippets'],
-    workout: ['workout_routines'],
-    flashcards: ['flashcard_decks'],
-    activities: ['activity_items'],
-    tasks: ['work_tasks'],
-    calendar: ['work_blocks'],
-    finance: ['finance_transactions', 'finance_positions', 'finance_recurring'],
-    learning: ['learning_subjects', 'learning_subjects_items', 'learning_mistakes'],
-  }
-  const base = defaults[mod] || ['plans']
-  if (sourceTable && typeof sourceTable === 'string') {
-    return Array.from(new Set([sourceTable, ...base]))
-  }
-  return base
-}
-
-async function resolveTargetTableAndRow(
-  client: any,
-  mod: string,
-  targetId: string,
-  sourceTable?: string,
-): Promise<{ targetTable: string; beforeRow: Record<string, unknown> | null }> {
-  const candidates = tableCandidatesForAction(mod, sourceTable)
-  if (!client?.from) {
-    return { targetTable: candidates[0], beforeRow: null }
-  }
-  for (const tbl of candidates) {
-    try {
-      const q = client.from(tbl).select('*').eq('id', targetId)
-      const res = typeof q?.maybeSingle === 'function' ? await q.maybeSingle() : await q
-      if (res?.error) {
-        if (isMissingSchemaRpcError(res.error)) continue
-      }
-      const row = Array.isArray(res?.data) ? res.data[0] : res?.data
-      if (row && typeof row === 'object') {
-        const snapshot = (() => {
-          try {
-            return JSON.parse(JSON.stringify(row))
-          } catch {
-            return { ...row }
-          }
-        })()
-        return { targetTable: tbl, beforeRow: snapshot as Record<string, unknown> }
-      }
-    } catch {
-      // Try next candidate table
-    }
-  }
-  return { targetTable: candidates[0], beforeRow: null }
-}
-
-async function updateTableRowWithOptionalNotesRetry(
-  client: any,
-  table: string,
-  targetId: string,
-  updates: Record<string, unknown>,
-): Promise<void> {
-  if (!Object.keys(updates).length) return
-  let res = await client.from(table).update({ ...updates }).eq('id', targetId)
-  if (res?.error && isMissingSchemaRpcError(res.error) && 'notes' in updates) {
-    const fallbackPatch = { ...updates }
-    delete fallbackPatch.notes
-    if (Object.keys(fallbackPatch).length > 0) {
-      res = await client.from(table).update(fallbackPatch).eq('id', targetId)
-    } else {
-      return
-    }
-  }
-  if (res?.error) throw res.error
-}
-
-async function executeFallbackActions(
-  workspaceId: string,
-  rawActions: ProposedAiAction[],
-  meta: Record<string, unknown>,
-  client: any,
-): Promise<{
-  run_id: string
-  status: string
-  applied_count: number
-  applied_changes: Array<Record<string, unknown>>
-}> {
-  const userId = await resolveCurrentUserId(client)
-  if (!userId) {
-    throw new Error('AI_AUTH_REQUIRED')
-  }
-
-  const runId = `local-${typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Date.now()}`
-  const appliedChanges: Array<Record<string, unknown>> = []
-  const snapshots: LocalRunSnapshot[] = []
-
-  // Resolve collection bindings when workspace sharing schema is active
-  const bindingMap = new Map<string, string>()
-  try {
-    const ctx = await client.rpc('sharing_context', { wid: workspaceId })
-    if (Array.isArray(ctx?.data)) {
-      for (const b of ctx.data) {
-        if (b?.module && b?.collection_id) {
-          bindingMap.set(String(b.module), String(b.collection_id))
-        }
-      }
-    }
-  } catch {
-    // Personal mode without sharing bindings
-  }
-
-  const today = new Date().toISOString().slice(0, 10)
-
-  for (const rawAction of rawActions) {
-    const norm = normalizeActionForSqlRpc(rawAction)
-    assertNotSecureTarget(norm.module)
-    const p = norm.payload || {}
-    const mod = norm.module
-    const rawOp = String(rawAction.operation || 'create').trim().toLowerCase()
-
-    if (rawAction.target_id) {
-      const targetId = String(rawAction.target_id)
-      const sourceTable = typeof p.source_table === 'string' ? p.source_table : undefined
-      const { targetTable, beforeRow } = await resolveTargetTableAndRow(client, mod, targetId, sourceTable)
-      const beforeVer =
-        typeof beforeRow?.version === 'number'
-          ? Number(beforeRow.version)
-          : typeof p.expected_version === 'number'
-            ? Number(p.expected_version)
-            : 1
-
-      if (rawOp === 'delete') {
-        const trashMod = TRASH_MODULE_BY_TABLE[targetTable]
-        let movedToTrash = false
-        if (trashMod) {
-          const trashRes = await client.rpc('trash_change', {
-            wid: workspaceId,
-            module_id: trashMod,
-            rid: targetId,
-            action: 'move',
-            expected_version: beforeVer,
-          })
-          if (!trashRes?.error) {
-            movedToTrash = true
-          } else if (!isMissingSchemaRpcError(trashRes.error)) {
-            throw trashRes.error
-          }
-        }
-
-        if (movedToTrash) {
-          snapshots.push({
-            table: targetTable,
-            id: targetId,
-            existed: true,
-            module: trashMod,
-            row: { ...(beforeRow || { id: targetId }), deleted_via_trash: true, deleted_version: beforeVer + 1 },
-          })
-        } else if (targetTable === 'work_tasks' || targetTable === 'work_blocks') {
-          const entity = targetTable === 'work_blocks' ? 'block' : 'task'
-          const { error } = await client.rpc('work_mutate', {
-            wid: workspaceId,
-            entity,
-            operation: 'purge',
-            rid: targetId,
-            payload: {},
-            expected_version: beforeVer,
-          })
-          if (error) throw error
-          snapshots.push({
-            table: targetTable,
-            id: targetId,
-            existed: true,
-            module: rawAction.module,
-            row: { ...(beforeRow || { id: targetId }), deleted_directly: true },
-          })
-        } else if (targetTable === 'finance_transactions') {
-          const { error } = await client.rpc('finance_mutate', {
-            wid: workspaceId,
-            entity: 'transaction',
-            operation: 'delete',
-            rid: targetId,
-            payload: {},
-            expected_version: beforeVer,
-          })
-          if (error) throw error
-          snapshots.push({
-            table: targetTable,
-            id: targetId,
-            existed: true,
-            module: rawAction.module,
-            row: { ...(beforeRow || { id: targetId }), deleted_directly: true },
-          })
-        } else {
-          const delRes = await client.from(targetTable).delete().eq('id', targetId)
-          if (delRes?.error) throw delRes.error
-          snapshots.push({
-            table: targetTable,
-            id: targetId,
-            existed: true,
-            module: rawAction.module,
-            row: { ...(beforeRow || { id: targetId }), deleted_directly: true },
-          })
-        }
-
-        appliedChanges.push({
-          module: rawAction.module,
-          operation: 'delete',
-          target_id: targetId,
-          title: String(p.title || beforeRow?.title || beforeRow?.content || rawAction.title || ''),
-        })
-        continue
-      }
-
-      // Physical update / complete
-      const isComplete =
-        rawOp === 'complete' || p.completed === true || String(p.status || '').toLowerCase() === 'done'
-      const writeMode = (rawAction.write_mode || p.write_mode || 'replace') as AiNoteWriteMode
-      const sectionHeading = rawAction.section_heading ?? undefined
-
-      if (targetTable === 'work_tasks') {
-        const nextDesc =
-          p.description !== undefined || p.notes !== undefined
-            ? applyNoteWriteMode(
-                String(beforeRow?.description || ''),
-                String(p.description ?? p.notes ?? ''),
-                writeMode,
-                'markdown',
-                sectionHeading,
-              )
-            : undefined
-        let nextChecklist: Array<{ id: string; title: string; done: boolean }> | undefined
-        if (typeof p.checklist_append === 'string' && p.checklist_append.trim()) {
-          const existingList = Array.isArray(beforeRow?.checklist) ? beforeRow.checklist : []
-          const newItemId =
-            typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `chk-${Date.now()}`
-          nextChecklist = [
-            ...existingList,
-            { id: newItemId, title: p.checklist_append.trim().slice(0, 180), done: false },
-          ]
-        } else if (Array.isArray(p.checklist)) {
-          nextChecklist = p.checklist as Array<{ id: string; title: string; done: boolean }>
-        }
-        const taskPayload: Record<string, unknown> = {
-          ...(p.title ? { title: String(p.title).trim() } : {}),
-          ...(nextDesc !== undefined ? { description: nextDesc } : {}),
-          ...(nextChecklist !== undefined ? { checklist: nextChecklist } : {}),
-          ...(isComplete ? { status: 'done' } : p.status ? { status: String(p.status) } : {}),
-          ...(p.priority ? { priority: String(p.priority) } : {}),
-          ...(p.due_on !== undefined ? { due_on: p.due_on } : {}),
-        }
-        const { error } = await client.rpc('work_mutate', {
-          wid: workspaceId,
-          entity: 'task',
-          operation: 'update',
-          rid: targetId,
-          payload: taskPayload,
-          expected_version: beforeVer,
-        })
-        if (error) throw error
-        if (p.title) {
-          try {
-            const { data: linkedBlocks } = await client
-              .from('work_blocks')
-              .select('*')
-              .eq('task_id', targetId)
-            for (const lb of Array.isArray(linkedBlocks) ? linkedBlocks : []) {
-              if (!lb || lb.deleted_at || String(lb.task_id || '') !== targetId) continue
-              if (!lb.title || !String(lb.title).trim()) continue
-              const lbId = String(lb.id)
-              snapshots.push({
-                table: 'work_blocks',
-                id: lbId,
-                existed: true,
-                module: 'calendar',
-                row: JSON.parse(JSON.stringify(lb)),
-              })
-              const lbVer = typeof lb.version === 'number' ? lb.version : 1
-              const { error: lbRpcErr } = await client.rpc('work_mutate', {
-                wid: workspaceId,
-                entity: 'block',
-                operation: 'update',
-                rid: lbId,
-                payload: { title: '' },
-                expected_version: lbVer,
-              })
-              if (lbRpcErr) {
-                await client.from('work_blocks').update({ title: '' }).eq('id', lbId)
-              }
-            }
-          } catch {
-            // ignore if work_blocks query is unavailable in mock
-          }
-        }
-      } else if (targetTable === 'work_blocks') {
-        const linkedTaskId = beforeRow?.task_id ? String(beforeRow.task_id) : ''
-        if (linkedTaskId && p.title) {
-          try {
-            const taskQ = client.from('work_tasks').select('*').eq('id', linkedTaskId)
-            const taskRes = typeof taskQ?.maybeSingle === 'function' ? await taskQ.maybeSingle() : await taskQ
-            const parentTask = Array.isArray(taskRes?.data) ? taskRes.data[0] : taskRes?.data
-            if (parentTask && typeof parentTask === 'object') {
-              snapshots.push({
-                table: 'work_tasks',
-                id: linkedTaskId,
-                existed: true,
-                module: 'tasks',
-                row: JSON.parse(JSON.stringify(parentTask)),
-              })
-              const parentVer = typeof parentTask.version === 'number' ? parentTask.version : 1
-              const { error: taskRpcErr } = await client.rpc('work_mutate', {
-                wid: workspaceId,
-                entity: 'task',
-                operation: 'update',
-                rid: linkedTaskId,
-                payload: { title: String(p.title).trim() },
-                expected_version: parentVer,
-              })
-              if (taskRpcErr) {
-                await client.from('work_tasks').update({ title: String(p.title).trim() }).eq('id', linkedTaskId)
-              }
-            }
-          } catch {
-            // ignore if work_tasks query is unavailable in mock
-          }
-        }
-        const blockPayload: Record<string, unknown> = {
-          ...(linkedTaskId ? (p.title ? { title: '' } : {}) : p.title ? { title: String(p.title).trim() } : {}),
-          ...(p.starts_at ? { starts_at: String(p.starts_at) } : {}),
-          ...(p.ends_at ? { ends_at: String(p.ends_at) } : {}),
-        }
-        const { error } = await client.rpc('work_mutate', {
-          wid: workspaceId,
-          entity: 'block',
-          operation: 'update',
-          rid: targetId,
-          payload: blockPayload,
-          expected_version: beforeVer,
-        })
-        if (error) throw error
-      } else if (targetTable === 'finance_transactions') {
-        const finPayload: Record<string, unknown> = {
-          ...(p.title ? { title: String(p.title).trim() } : {}),
-          ...(p.note !== undefined ? { note: String(p.note) } : {}),
-          ...(p.amount !== undefined ? { amount: Number(p.amount) } : {}),
-          ...(p.kind ? { kind: p.kind === 'income' ? 'income' : 'expense' } : {}),
-          ...(p.category ? { category: String(p.category) } : {}),
-          ...(p.occurred_on ? { occurred_on: String(p.occurred_on) } : {}),
-        }
-        const { error } = await client.rpc('finance_mutate', {
-          wid: workspaceId,
-          entity: 'transaction',
-          operation: 'update',
-          rid: targetId,
-          payload: finPayload,
-          expected_version: beforeVer,
-        })
-        if (error) {
-          if (isMissingSchemaRpcError(error)) {
-            await updateTableRowWithOptionalNotesRetry(client, targetTable, targetId, finPayload)
-          } else {
-            throw error
-          }
-        }
-      } else if (targetTable === 'activity_items') {
-        const actPayload: Record<string, unknown> = {
-          ...(p.title ? { title: String(p.title).trim() } : {}),
-          ...(p.notes !== undefined
-            ? {
-                notes: applyNoteWriteMode(
-                  String(beforeRow?.notes || ''),
-                  String(p.notes || ''),
-                  writeMode,
-                  'markdown',
-                  sectionHeading,
-                ),
-              }
-            : {}),
-          ...(isComplete ? { status: 'completed' } : p.status ? { status: String(p.status) } : {}),
-        }
-        const actRes = await client.rpc('activity_library_mutate', {
-          wid: workspaceId,
-          operation: 'item.notes',
-          rid: targetId,
-          payload: actPayload,
-          expected_version: beforeVer,
-        })
-        if (actRes?.error) {
-          if (isMissingSchemaRpcError(actRes.error)) {
-            await updateTableRowWithOptionalNotesRetry(client, targetTable, targetId, actPayload)
-          } else {
-            throw actRes.error
-          }
-        }
-      } else {
-        // Direct table-backed modules (plans, quick_notes, todos, periodic_tasks, code_snippets, workout_routines, flashcard_decks, learning_subjects)
-        const updates: Record<string, unknown> = {}
-        if (targetTable === 'quick_notes') {
-          const nextContent = p.text ?? p.content ?? p.title
-          if (nextContent !== undefined && String(nextContent).trim()) {
-            updates.content = String(nextContent).trim()
-          }
-        } else if (targetTable === 'todos') {
-          if (p.title !== undefined && String(p.title).trim()) {
-            updates.title = String(p.title).trim()
-          }
-          const incomingNote = p.description ?? p.notes
-          if (incomingNote !== undefined) {
-            updates.description = applyNoteWriteMode(
-              String(beforeRow?.description || ''),
-              String(incomingNote || ''),
-              writeMode,
-              'html',
-              sectionHeading,
-            )
-          }
-          if (isComplete) updates.completed = true
-          else if (typeof p.completed === 'boolean') updates.completed = p.completed
-          if (p.priority) updates.priority = String(p.priority)
-        } else if (targetTable === 'plans') {
-          if (p.title !== undefined && String(p.title).trim()) {
-            updates.title = String(p.title).trim()
-          }
-          if (p.notes !== undefined) {
-            updates.notes = applyNoteWriteMode(
-              String(beforeRow?.notes || ''),
-              String(p.notes || ''),
-              writeMode,
-              'markdown',
-              sectionHeading,
-            )
-          }
-          if (isComplete) updates.completed = true
-          else if (typeof p.completed === 'boolean') updates.completed = p.completed
-        } else if (targetTable === 'learning_mistakes') {
-          const mistakeUpdates: Record<string, unknown> = {}
-          if (p.title !== undefined && String(p.title).trim()) {
-            mistakeUpdates.title = String(p.title).trim()
-          }
-          if (p.prompt !== undefined && String(p.prompt).trim()) {
-            mistakeUpdates.prompt = String(p.prompt).trim()
-          }
-          if (p.solution !== undefined) {
-            mistakeUpdates.solution = String(p.solution || '').trim()
-          }
-          if (isComplete) {
-            mistakeUpdates.resolved = true
-          } else if (typeof p.resolved === 'boolean') {
-            mistakeUpdates.resolved = p.resolved
-          }
-          const rpcRes = await client.rpc('learning_mutate', {
-            wid: workspaceId,
-            operation: isComplete && Object.keys(mistakeUpdates).length <= 1 ? 'mistake.resolve' : 'mistake.update',
-            sid: String(beforeRow?.subject_id || p.subject_id || ''),
-            tid: beforeRow?.topic_id ? String(beforeRow.topic_id) : null,
-            payload: { id: targetId, ...mistakeUpdates },
-            expected_version: beforeVer,
-          })
-          if (rpcRes?.error) {
-            if (isMissingSchemaRpcError(rpcRes.error)) {
-              await updateTableRowWithOptionalNotesRetry(client, targetTable, targetId, mistakeUpdates)
-            } else {
-              throw rpcRes.error
-            }
-          }
-        } else if (targetTable === 'learning_subjects_items') {
-          const subjectId = String(beforeRow?.parent_id || p.subject_id || '')
-          if (isComplete || p.status) {
-            const nextStatus = isComplete ? 'done' : String(p.status || 'doing')
-            const progRes = await client.rpc('learning_mutate', {
-              wid: workspaceId,
-              operation: 'progress.update',
-              sid: subjectId,
-              tid: targetId,
-              payload: { status: nextStatus },
-              expected_version: beforeVer,
-            })
-            if (progRes?.error && !isMissingSchemaRpcError(progRes.error)) {
-              throw progRes.error
-            }
-          } else if (p.title) {
-            const topicRes = await client.rpc('learning_mutate', {
-              wid: workspaceId,
-              operation: 'topic.update',
-              sid: subjectId,
-              tid: targetId,
-              payload: { title: String(p.title).trim() },
-              expected_version: beforeVer,
-            })
-            if (topicRes?.error && isMissingSchemaRpcError(topicRes.error)) {
-              await updateTableRowWithOptionalNotesRetry(client, targetTable, targetId, {
-                data: { ...(beforeRow?.data && typeof beforeRow.data === 'object' ? beforeRow.data : {}), title: String(p.title).trim() },
-              })
-            } else if (topicRes?.error) {
-              throw topicRes.error
-            }
-          }
-        } else if (targetTable === 'finance_positions') {
-          const posUpdates: Record<string, unknown> = {}
-          if (p.title) posUpdates.title = String(p.title).trim()
-          if (p.quantity !== undefined) posUpdates.quantity = Number(p.quantity)
-          if (p.buy_price !== undefined) posUpdates.buy_price = Number(p.buy_price)
-          if (p.manual_price !== undefined) posUpdates.manual_price = Number(p.manual_price)
-          const posRes = await client.rpc('finance_mutate', {
-            wid: workspaceId,
-            entity: 'position',
-            operation: 'update',
-            rid: targetId,
-            payload: posUpdates,
-            expected_version: beforeVer,
-          })
-          if (posRes?.error) {
-            if (isMissingSchemaRpcError(posRes.error)) {
-              await updateTableRowWithOptionalNotesRetry(client, targetTable, targetId, posUpdates)
-            } else {
-              throw posRes.error
-            }
-          }
-        } else if (targetTable === 'finance_recurring') {
-          const recUpdates: Record<string, unknown> = {}
-          if (p.title) recUpdates.title = String(p.title).trim()
-          if (p.amount !== undefined) recUpdates.amount = Number(p.amount)
-          const recRes = await client.rpc('finance_schedule_mutate', {
-            wid: workspaceId,
-            operation: p.active === false ? 'pause' : p.active === true ? 'resume' : 'update',
-            rid: targetId,
-            payload: recUpdates,
-            expected_version: beforeVer,
-          })
-          if (recRes?.error) {
-            if (isMissingSchemaRpcError(recRes.error)) {
-              await updateTableRowWithOptionalNotesRetry(client, targetTable, targetId, recUpdates)
-            } else {
-              throw recRes.error
-            }
-          }
-        } else {
-          if (p.title !== undefined && String(p.title).trim()) {
-            updates.title = String(p.title).trim()
-          }
-          if (p.notes !== undefined) {
-            updates.notes = applyNoteWriteMode(
-              String(beforeRow?.notes || ''),
-              String(p.notes || ''),
-              writeMode,
-              'markdown',
-              sectionHeading,
-            )
-          }
-          if (p.code !== undefined) updates.code = String(p.code)
-          if (p.language !== undefined) updates.language = String(p.language)
-          if (Array.isArray(p.exercises)) {
-            updates.exercises = p.exercises
-          } else if (typeof p.exercise_patch === 'string' && p.exercise_patch.trim()) {
-            const existingExercises = Array.isArray(beforeRow?.exercises) ? [...beforeRow.exercises] : []
-            const patchText = p.exercise_patch.trim()
-            const srMatch = patchText.match(/(\d+)\s*[x×]\s*(\d+)/iu)
-            const sets = srMatch ? Number(srMatch[1]) : 3
-            const reps = srMatch ? srMatch[2] : '10'
-            const cleanName = patchText.replace(/\d+\s*[x×]\s*\d+/iu, '').trim() || 'Yeni Egzersiz'
-            const matchIdx = existingExercises.findIndex((ex: any) =>
-              normalizeTrSearch(String(ex?.name || '')).includes(normalizeTrSearch(cleanName)) ||
-              normalizeTrSearch(cleanName).includes(normalizeTrSearch(String(ex?.name || ''))),
-            )
-            if (matchIdx >= 0 && srMatch) {
-              existingExercises[matchIdx] = { ...existingExercises[matchIdx], sets, reps }
-            } else {
-              existingExercises.push({
-                id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `ex-${Date.now()}`,
-                name: cleanName,
-                sets,
-                reps,
-              })
-            }
-            updates.exercises = existingExercises
-          }
-          if (Array.isArray(p.cards)) {
-            updates.cards = p.cards
-          } else if (typeof p.card_patch === 'string' && p.card_patch.trim()) {
-            const existingCards = Array.isArray(beforeRow?.cards) ? [...beforeRow.cards] : []
-            const parts = p.card_patch.split(/\s*(?:->|:|=>|\|)\s*/).map(s => s.trim()).filter(Boolean)
-            const front = parts[0] || p.card_patch.trim()
-            const back = parts[1] || ''
-            const matchIdx = existingCards.findIndex((c: any) =>
-              normalizeTrSearch(String(c?.front || '')) === normalizeTrSearch(front),
-            )
-            if (matchIdx >= 0 && back) {
-              existingCards[matchIdx] = { ...existingCards[matchIdx], back }
-            } else {
-              existingCards.push({
-                id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `card-${Date.now()}`,
-                front,
-                back,
-              })
-            }
-            updates.cards = existingCards
-          }
-          if (p.day_of_week) updates.day_of_week = String(p.day_of_week)
-        }
-
-        if (
-          targetTable !== 'learning_mistakes' &&
-          targetTable !== 'learning_subjects_items' &&
-          targetTable !== 'finance_positions' &&
-          targetTable !== 'finance_recurring'
-        ) {
-          await updateTableRowWithOptionalNotesRetry(client, targetTable, targetId, updates)
-        }
-      }
-
-      snapshots.push({
-        table: targetTable,
-        id: targetId,
-        existed: true,
-        module: rawAction.module,
-        row: beforeRow || { id: targetId },
-      })
-      appliedChanges.push({
-        module: rawAction.module,
-        operation: isComplete ? 'complete' : 'update',
-        target_id: targetId,
-        title: String(p.title || p.text || beforeRow?.title || beforeRow?.content || rawAction.title || ''),
-      })
-      continue
-    }
-
-    if (mod === 'pomodoro') {
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('workspace-pomodoro-command', { detail: p }))
-      }
-      appliedChanges.push({
-        module: 'pomodoro',
-        operation: 'control',
-        title: String(rawAction.title || 'Pomodoro Kontrolü'),
-      })
-    } else if (mod === 'plans' || mod === 'quick') {
-      const rawPeriod = String(p.period || p.scope || 'timeless')
-      const period: PlanPeriod = ['timeless', 'daily', 'weekly', 'monthly', 'yearly'].includes(rawPeriod)
-        ? (rawPeriod as PlanPeriod)
-        : 'timeless'
-      const periodDate = period === 'timeless' ? '1970-01-01' : String(p.period_date || periodStart(period, new Date()))
-      const cid = bindingMap.get('plans')
-      const inserted = await insertWithOptionalColumnRetry(
-        client,
-        'plans',
-        {
-          user_id: userId,
-          workspace_id: workspaceId,
-          ...(cid ? { collection_id: cid } : {}),
-          title: String(p.title || rawAction.title || 'AI Notu').trim(),
-          period,
-          period_date: periodDate,
-          completed: false,
-          ...(p.notes ? { notes: String(p.notes) } : {}),
-        },
-        ['notes', 'collection_id'],
-      )
-      snapshots.push({ table: 'plans', id: String(inserted.id), existed: false, module: 'plans' })
-      appliedChanges.push({ module: rawAction.module, operation: 'create', target_id: inserted.id, title: inserted.title })
-    } else if (mod === 'detailed') {
-      const cid = bindingMap.get('detailed')
-      const inserted = await insertWithOptionalColumnRetry(
-        client,
-        'todos',
-        {
-          created_by: userId,
-          workspace_id: workspaceId,
-          ...(cid ? { collection_id: cid } : {}),
-          title: String(p.title || rawAction.title || 'AI Detaylı Notu').trim(),
-          description: String(p.description || p.notes || ''),
-          completed: false,
-          priority: String(p.priority || 'medium'),
-        },
-        ['collection_id'],
-      )
-      snapshots.push({ table: 'todos', id: String(inserted.id), existed: false, module: 'detailed' })
-      appliedChanges.push({ module: 'todos', operation: 'create', target_id: inserted.id, title: inserted.title })
-    } else if (mod === 'periodic') {
-      const cid = bindingMap.get('periodic')
-      const inserted = await insertWithOptionalColumnRetry(
-        client,
-        'periodic_tasks',
-        {
-          user_id: userId,
-          workspace_id: workspaceId,
-          ...(cid ? { collection_id: cid } : {}),
-          title: String(p.title || rawAction.title || 'AI Rutin').trim(),
-          category: String(p.category || 'habit'),
-          frequency: String(p.frequency || 'daily'),
-          days_of_week: [0, 1, 2, 3, 4, 5, 6],
-          notes: p.notes ? String(p.notes) : null,
-        },
-        ['collection_id'],
-      )
-      snapshots.push({ table: 'periodic_tasks', id: String(inserted.id), existed: false, module: 'periodic' })
-      appliedChanges.push({ module: 'periodic', operation: 'create', target_id: inserted.id, title: inserted.title })
-    } else if (mod === 'code') {
-      const cid = bindingMap.get('code')
-      const inserted = await insertWithOptionalColumnRetry(
-        client,
-        'code_snippets',
-        {
-          created_by: userId,
-          workspace_id: workspaceId,
-          ...(cid ? { collection_id: cid } : {}),
-          title: String(p.title || rawAction.title || 'AI Kod').trim(),
-          language: String(p.language || 'typescript'),
-          code: String(p.code || ''),
-        },
-        ['collection_id'],
-      )
-      snapshots.push({ table: 'code_snippets', id: String(inserted.id), existed: false, module: 'code' })
-      appliedChanges.push({ module: 'code', operation: 'create', target_id: inserted.id, title: inserted.title })
-    } else if (mod === 'tasks') {
-      const rid = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now())
-      const taskPayload = {
-        title: String(p.title || rawAction.title || 'AI Görevi').trim(),
-        status: String(p.status || 'todo'),
-        priority: String(p.priority || 'medium'),
-        description: String(p.description || p.notes || ''),
-        ...(p.due_on ? { due_on: String(p.due_on) } : {}),
-      }
-      const { data, error } = await client.rpc('work_mutate', {
-        wid: workspaceId,
-        entity: 'task',
-        operation: 'create',
-        rid,
-        payload: taskPayload,
-        expected_version: null,
-      })
-      let createdTask = data
-      if (error) {
-        if (!isMissingSchemaRpcError(error)) throw error
-        const inserted = await insertWithOptionalColumnRetry(
-          client,
-          'work_tasks',
-          {
-            id: rid,
-            workspace_id: workspaceId,
-            user_id: userId,
-            ...taskPayload,
-            version: 1,
-          },
-          ['user_id', 'due_on'],
-        )
-        createdTask = inserted
-      }
-      const createdId = String(createdTask?.id || rid)
-      const checklistItems = Array.isArray(p.checklist)
-        ? p.checklist.map((item: unknown) => String(item || '').trim()).filter(Boolean)
-        : []
-      if (checklistItems.length) {
-        for (const itemTitle of checklistItems) {
-          const chkId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `chk-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-          const subRes = await client.rpc('work_mutate', {
-            wid: workspaceId,
-            entity: 'checklist',
-            operation: 'checklist_add',
-            rid: chkId,
-            payload: { task_id: createdId, title: itemTitle },
-            expected_version: null,
-          })
-          if (subRes.error && isMissingSchemaRpcError(subRes.error)) {
-            await client.from('work_checklists').insert({
-              id: chkId,
-              task_id: createdId,
-              workspace_id: workspaceId,
-              title: itemTitle,
-              done: false,
-            })
-          }
-        }
-      }
-      snapshots.push({
-        table: 'work_tasks',
-        id: createdId,
-        existed: false,
-        module: 'tasks',
-        row: createdTask || { version: 1 },
-      })
-      appliedChanges.push({ module: 'tasks', operation: 'create', target_id: createdId, title: p.title || rawAction.title })
-    } else if (mod === 'calendar') {
-      const taskId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `task-${Date.now()}`
-      const blockId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `block-${Date.now()}`
-      const title = String(p.title || rawAction.title || 'Takvim Etkinliği').trim()
-      const description = String(p.description || p.notes || title)
-      const timezone = String(
-        p.timezone ||
-          (typeof Intl !== 'undefined' && Intl.DateTimeFormat ? Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' : 'UTC'),
-      )
-      const startsAt = String(p.starts_at || new Date().toISOString())
-      const endsAt = String(p.ends_at || new Date(new Date(startsAt).getTime() + 60 * 60000).toISOString())
-      const dueOn = p.due_on ? String(p.due_on) : startsAt.slice(0, 10)
-      const estimateMinutes = Number(p.estimate_minutes || 60)
-
-      const detailsRes = await client.rpc('work_save_details', {
-        wid: workspaceId,
-        tid: taskId,
-        task_payload: {
-          title,
-          description,
-          status: String(p.status || 'todo'),
-          priority: String(p.priority || 'medium'),
-          project_id: null,
-          due_on: dueOn,
-          estimate_minutes: estimateMinutes,
-          checklist: [],
-        },
-        task_version: null,
-        time_changes: [
-          {
-            id: blockId,
-            title: '',
-            starts_at: startsAt,
-            ends_at: endsAt,
-            timezone,
-            subtask_ids: [],
-          },
-        ],
-        time_removals: [],
-      })
-
-      if (!detailsRes?.error && detailsRes?.data) {
-        const createdBlock = Array.isArray(detailsRes.data.blocks) ? detailsRes.data.blocks[0] : null
-        const createdTask = detailsRes.data.task || null
-        snapshots.push({
-          table: 'work_blocks',
-          id: String(createdBlock?.id || blockId),
-          existed: false,
-          module: 'calendar',
-          row: createdBlock || { version: 1 },
-        })
-        snapshots.push({
-          table: 'work_tasks',
-          id: String(createdTask?.id || taskId),
-          existed: false,
-          module: 'tasks',
-          row: createdTask || { version: 1 },
-        })
-        appliedChanges.push({
-          module: 'calendar',
-          operation: 'create',
-          target_id: createdBlock?.id || blockId,
-          title,
-        })
-      } else {
-        if (detailsRes?.error && !isMissingSchemaRpcError(detailsRes.error)) {
-          throw detailsRes.error
-        }
-        const { data, error } = await client.rpc('work_mutate', {
-          wid: workspaceId,
-          entity: 'block',
-          operation: 'create',
-          rid: blockId,
-          payload: {
-            title,
-            starts_at: startsAt,
-            ends_at: endsAt,
-            timezone,
-          },
-          expected_version: null,
-        })
-        if (error) throw error
-        snapshots.push({
-          table: 'work_blocks',
-          id: String(data?.id || blockId),
-          existed: false,
-          module: 'calendar',
-          row: data || { version: 1 },
-        })
-        appliedChanges.push({
-          module: 'calendar',
-          operation: 'create',
-          target_id: data?.id || blockId,
-          title,
-        })
-      }
-    } else if (mod === 'workout') {
-      const cid = bindingMap.get('workout')
-      const title = String(p.title || rawAction.title || 'AI Antrenman Programı').trim().slice(0, 120)
-      const dayOfWeek = String(p.day_of_week || 'Any')
-      const rawExercises = Array.isArray(p.exercises) ? p.exercises : []
-      const normalizedExercises = rawExercises.map((ex: any, idx: number) => ({
-        id: String(ex?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `ex-${Date.now()}-${idx}`)),
-        name: String(ex?.name || 'Egzersiz').trim().slice(0, 160),
-        sets: Math.max(1, Math.min(20, Number(ex?.sets || 3))),
-        reps: String(ex?.reps || '10-12').slice(0, 40),
-        imageUrl: String(ex?.imageUrl || ''),
-        catalogId: String(ex?.catalogId || ''),
-        images: Array.isArray(ex?.images) ? ex.images : [],
-        equipment: String(ex?.equipment || ''),
-        muscles: Array.isArray(ex?.muscles) ? ex.muscles : [],
-        weightKg: ex?.weightKg ?? null,
-        restSeconds: ex?.restSeconds ?? 90,
-        tempo: String(ex?.tempo || ''),
-        alternative: String(ex?.alternative || ''),
-        notes: String(ex?.notes || ''),
-        isCompleted: false,
-      }))
-
-      const inserted = await insertWithOptionalColumnRetry(
-        client,
-        'workout_routines',
-        {
-          user_id: userId,
-          workspace_id: workspaceId,
-          ...(cid ? { collection_id: cid } : {}),
-          title,
-          day_of_week: dayOfWeek,
-          exercises: cid ? [] : normalizedExercises,
-        },
-        ['workspace_id', 'collection_id'],
-      )
-
-      if (cid && inserted.id && normalizedExercises.length > 0) {
-        let collectionItemsSaved = true
-        for (const exercise of normalizedExercises) {
-          const itemRes = await client.rpc('mutate_collection_item', {
-            cid,
-            pid: inserted.id,
-            module_id: 'workout',
-            operation: 'add',
-            item: exercise,
-            expected_version: null,
-          })
-          if (itemRes?.error) {
-            collectionItemsSaved = false
-            break
-          }
-        }
-        if (!collectionItemsSaved) {
-          await client.from('workout_routines').update({ exercises: normalizedExercises }).eq('id', inserted.id)
-        }
-      }
-
-      snapshots.push({ table: 'workout_routines', id: String(inserted.id), existed: false, module: 'workout' })
-      appliedChanges.push({ module: 'workout', operation: 'create', target_id: inserted.id, title: inserted.title || title })
-    } else if (mod === 'flashcards') {
-      const cid = bindingMap.get('flashcards')
-      const title = String(p.title || rawAction.title || 'AI Çalışma Destesi').trim()
-      const color = String(p.color || '#6366f1')
-      const rawCards = Array.isArray(p.cards) ? p.cards : []
-      const normalizedCards = rawCards.map((card: any, idx: number) => ({
-        id: String(card?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `card-${Date.now()}-${idx}`)),
-        front: String(card?.front || title),
-        back: String(card?.back || ''),
-      }))
-      const inserted = await insertWithOptionalColumnRetry(
-        client,
-        'flashcard_decks',
-        {
-          user_id: userId,
-          workspace_id: workspaceId,
-          ...(cid ? { collection_id: cid } : {}),
-          title,
-          color,
-          cards: cid ? [] : normalizedCards,
-        },
-        ['workspace_id', 'collection_id'],
-      )
-      if (cid && inserted.id && normalizedCards.length > 0) {
-        let collectionCardsSaved = true
-        for (const card of normalizedCards) {
-          const itemRes = await client.rpc('mutate_collection_item', {
-            cid,
-            pid: inserted.id,
-            module_id: 'flashcards',
-            operation: 'add',
-            item: card,
-            expected_version: null,
-          })
-          if (itemRes?.error) {
-            collectionCardsSaved = false
-            break
-          }
-        }
-        if (!collectionCardsSaved) {
-          await client.from('flashcard_decks').update({ cards: normalizedCards }).eq('id', inserted.id)
-        }
-      }
-      snapshots.push({ table: 'flashcard_decks', id: String(inserted.id), existed: false, module: 'flashcards' })
-      appliedChanges.push({ module: 'flashcards', operation: 'create', target_id: inserted.id, title })
-    } else if (mod === 'finance') {
-      const entity = String(p.entity || '')
-      if (entity === 'position' || rawOp === 'save_position') {
-        const rid = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now())
-        const posPayload = {
-          title: String(p.title || rawAction.title || 'AI Pozisyon').trim(),
-          kind: String(p.kind || 'other'),
-          instrument: String(p.instrument || ''),
-          price_source: String(p.price_source || 'manual'),
-          quantity: Number(p.quantity || 1),
-          buy_price: Number(p.buy_price || 1),
-          purchased_on: String(p.purchased_on || today),
-        }
-        const { data, error } = await client.rpc('finance_mutate', {
-          wid: workspaceId,
-          entity: 'position',
-          operation: 'create',
-          rid,
-          payload: posPayload,
-          expected_version: null,
-        })
-        let createdId = String(data?.id || rid)
-        if (error) {
-          if (!isMissingSchemaRpcError(error)) throw error
-          const insertRes = await client
-            .from('finance_positions')
-            .insert({ id: rid, workspace_id: workspaceId, user_id: userId, ...posPayload, version: 1 })
-            .select('id')
-            .single()
-          if (insertRes.error) throw insertRes.error
-          createdId = String(insertRes.data?.id || rid)
-        }
-        snapshots.push({ table: 'finance_positions', id: createdId, existed: false, module: 'finance' })
-        appliedChanges.push({ module: 'finance', operation: 'save_position', target_id: createdId, title: posPayload.title })
-      } else if (entity === 'recurring' || rawOp === 'save_recurring') {
-        const rid = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now())
-        const recPayload = {
-          title: String(p.title || rawAction.title || 'Tekrarlayan İşlem').trim(),
-          kind: p.kind === 'income' ? 'income' : 'expense',
-          amount: Number(p.amount || 100),
-          cadence: ['weekly', 'monthly', 'yearly'].includes(String(p.cadence)) ? String(p.cadence) : 'monthly',
-          starts_on: String(p.starts_on || today),
-          timezone: String(p.timezone || 'Europe/Istanbul'),
-        }
-        const { data, error } = await client.rpc('finance_schedule_mutate', {
-          wid: workspaceId,
-          operation: 'create',
-          rid,
-          payload: recPayload,
-          expected_version: null,
-        })
-        let createdId = String(data?.id || rid)
-        if (error) {
-          if (!isMissingSchemaRpcError(error)) throw error
-          const insertRes = await client
-            .from('finance_recurring')
-            .insert({ id: rid, workspace_id: workspaceId, user_id: userId, ...recPayload, version: 1 })
-            .select('id')
-            .single()
-          if (insertRes.error) throw insertRes.error
-          createdId = String(insertRes.data?.id || rid)
-        }
-        snapshots.push({ table: 'finance_recurring', id: createdId, existed: false, module: 'finance' })
-        appliedChanges.push({ module: 'finance', operation: 'save_recurring', target_id: createdId, title: recPayload.title })
-      } else if (entity === 'budget' || rawOp === 'set_budget') {
-        const catName = String(p.category || 'Genel').trim()
-        const monthStart = String(p.month || `${today.slice(0, 7)}-01`)
-        const scope = p.scope === 'forward' ? 'forward' : 'month'
-        const limitAmount = Number(p.amount || 1000)
-        const catRows = await safeSelectRows(client, 'finance_categories', workspaceId, 50)
-        let matchedCat = catRows.find((c: any) => normalizeTrSearch(String(c?.name || '')) === normalizeTrSearch(catName))
-        if (!matchedCat) {
-          const newCatId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now())
-          const catRes = await client.rpc('finance_category_mutate', {
-            wid: workspaceId,
-            operation: 'create',
-            rid: newCatId,
-            payload: { name: catName },
-            expected_version: null,
-          })
-          matchedCat = catRes?.data || { id: newCatId, name: catName, budget_version: 1 }
-        }
-        const { error } = await client.rpc('finance_budget_set', {
-          wid: workspaceId,
-          cid: matchedCat.id,
-          month_start: monthStart,
-          limit_amount: limitAmount,
-          apply_scope: scope,
-          expected_version: typeof matchedCat.budget_version === 'number' ? matchedCat.budget_version : 1,
-        })
-        if (error && !isMissingSchemaRpcError(error)) throw error
-        appliedChanges.push({ module: 'finance', operation: 'set_budget', target_id: matchedCat.id, title: `${catName} (${limitAmount})` })
-      } else {
-        const rid = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now())
-        const finPayload = {
-          title: String(p.title || rawAction.title || 'AI İşlemi').trim(),
-          kind: p.kind === 'income' ? 'income' : 'expense',
-          category: String(p.category || 'general'),
-          amount: Number(p.amount || 100),
-          occurred_on: String(p.occurred_on || today),
-          ...(p.note ? { note: String(p.note) } : {}),
-        }
-        const { data, error } = await client.rpc('finance_mutate', {
-          wid: workspaceId,
-          entity: 'transaction',
-          operation: 'create',
-          rid,
-          payload: finPayload,
-          expected_version: null,
-        })
-        let createdId = String(data?.id || rid)
-        if (error) {
-          if (!isMissingSchemaRpcError(error)) throw error
-          const insertRes = await client
-            .from('finance_transactions')
-            .insert({
-              id: rid,
-              workspace_id: workspaceId,
-              user_id: userId,
-              ...finPayload,
-              version: 1,
-            })
-            .select('id')
-            .single()
-          if (insertRes.error) throw insertRes.error
-          createdId = String(insertRes.data?.id || rid)
-        }
-        snapshots.push({ table: 'finance_transactions', id: createdId, existed: false, module: 'finance' })
-        appliedChanges.push({ module: 'finance', operation: 'create', target_id: createdId })
-      }
-    } else if (mod === 'activities') {
-      const rid = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now())
-      const actPayload = {
-        title: String(p.title || rawAction.title || 'AI Listesi').trim(),
-        type: String(p.type || 'book'),
-        status: String(p.status || 'want'),
-        notes: p.notes ? String(p.notes) : '',
-      }
-      const { data, error } = await client.rpc('activity_library_mutate', {
-        wid: workspaceId,
-        operation: 'item.add',
-        rid,
-        payload: actPayload,
-        expected_version: null,
-      })
-      let createdId = String(data?.item?.id || rid)
-      if (error) {
-        if (!isMissingSchemaRpcError(error)) throw error
-        const insertRes = await client
-          .from('activity_items')
-          .insert({
-            id: rid,
-            workspace_id: workspaceId,
-            user_id: userId,
-            ...actPayload,
-            version: 1,
-          })
-          .select('id')
-          .single()
-        if (insertRes.error) throw insertRes.error
-        createdId = String(insertRes.data?.id || rid)
-      }
-      snapshots.push({ table: 'activity_items', id: createdId, existed: false, module: 'activities' })
-      appliedChanges.push({ module: 'activities', operation: 'create', target_id: createdId })
-    } else if (mod === 'learning') {
-      const isMistakeCreate = rawAction.operation === 'mistake.create' || p.entity === 'mistake' || Boolean(p.prompt && p.solution)
-      if (isMistakeCreate) {
-        let subjectId = p.subject_id ? String(p.subject_id) : ''
-        if (!subjectId) {
-          const existingSubjects = await safeSelectRows(client, 'learning_subjects', workspaceId, 10)
-          subjectId = existingSubjects[0]?.id ? String(existingSubjects[0].id) : ''
-          if (!subjectId) {
-            subjectId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `sub-${Date.now()}`
-            const subRpc = await client.rpc('learning_mutate', {
-              wid: workspaceId,
-              operation: 'subject.create',
-              sid: subjectId,
-              tid: null,
-              payload: { title: 'Genel Öğrenme', color: '#6366f1' },
-              expected_version: null,
-            })
-            if (subRpc.error) {
-              if (!isMissingSchemaRpcError(subRpc.error)) throw subRpc.error
-              await client.from('learning_subjects').insert({
-                id: subjectId,
-                workspace_id: workspaceId,
-                user_id: userId,
-                title: 'Genel Öğrenme',
-                color: '#6366f1',
-                version: 1,
-              })
-            }
-          }
-        }
-        let topicId = p.topic_id ? String(p.topic_id) : ''
-        if (!topicId) {
-          const existingTopics = await client
-            .from('learning_subjects_items')
-            .select('id')
-            .eq('parent_id', subjectId)
-            .limit(1)
-          topicId = existingTopics.data?.[0]?.id ? String(existingTopics.data[0].id) : ''
-          if (!topicId) {
-            const topRpc = await client.rpc('learning_mutate', {
-              wid: workspaceId,
-              operation: 'topic.add',
-              sid: subjectId,
-              tid: null,
-              payload: { titles: ['Genel Hatalar'] },
-              expected_version: null,
-            })
-            if (!topRpc.error) {
-              const afterTopics = await client
-                .from('learning_subjects_items')
-                .select('id')
-                .eq('parent_id', subjectId)
-                .limit(1)
-              topicId = afterTopics.data?.[0]?.id ? String(afterTopics.data[0].id) : ''
-            } else if (!isMissingSchemaRpcError(topRpc.error)) {
-              throw topRpc.error
-            } else {
-              const tidFallback = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `top-${Date.now()}`
-              const learningCid = bindingMap.get('learning')
-              await client.from('learning_subjects_items').insert({
-                id: tidFallback,
-                parent_id: subjectId,
-                ...(learningCid ? { collection_id: learningCid } : {}),
-                data: { title: 'Genel Hatalar', learn: false, practice: false, master: false },
-                position: 1,
-              })
-              topicId = tidFallback
-            }
-          }
-        }
-        const mistakePayload = {
-          title: String(p.title || rawAction.title || 'AI Hata Notu').trim(),
-          prompt: String(p.prompt || p.title || rawAction.title || 'Hata kaydı').trim(),
-          solution: String(p.solution || 'Tekrar gözden geçirilecek').trim(),
-        }
-        const mRpc = await client.rpc('learning_mutate', {
-          wid: workspaceId,
-          operation: 'mistake.create',
-          sid: subjectId,
-          tid: topicId || null,
-          payload: mistakePayload,
-          expected_version: null,
-        })
-        let createdMistakeId = String((mRpc.data as Record<string, unknown> | null)?.id || '')
-        if (mRpc.error) {
-          if (!isMissingSchemaRpcError(mRpc.error)) throw mRpc.error
-          const mid = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `mist-${Date.now()}`
-          const mIns = await client
-            .from('learning_mistakes')
-            .insert({
-              id: mid,
-              workspace_id: workspaceId,
-              user_id: userId,
-              subject_id: subjectId,
-              ...(topicId ? { topic_id: topicId } : {}),
-              ...mistakePayload,
-              resolved: false,
-              version: 1,
-            })
-            .select('id')
-            .single()
-          if (mIns.error) throw mIns.error
-          createdMistakeId = String(mIns.data?.id || mid)
-        }
-        snapshots.push({ table: 'learning_mistakes', id: createdMistakeId || subjectId, existed: false, module: 'learning' })
-        appliedChanges.push({ module: 'learning', operation: 'mistake.create', target_id: createdMistakeId || subjectId })
-      } else {
-        const sid = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now())
-        const subPayload = {
-          title: String(p.title || rawAction.title || 'AI Konusu').trim(),
-          color: String(p.color || '#6366f1'),
-        }
-        const { error } = await client.rpc('learning_mutate', {
-          wid: workspaceId,
-          operation: 'subject.create',
-          sid,
-          tid: null,
-          payload: subPayload,
-          expected_version: null,
-        })
-        let createdSid = sid
-        if (error) {
-          if (!isMissingSchemaRpcError(error)) throw error
-          const sIns = await client
-            .from('learning_subjects')
-            .insert({
-              id: sid,
-              workspace_id: workspaceId,
-              user_id: userId,
-              ...subPayload,
-              version: 1,
-            })
-            .select('id')
-            .single()
-          if (sIns.error) throw sIns.error
-          createdSid = String(sIns.data?.id || sid)
-        }
-        const topicTitles = Array.isArray(p.topics)
-          ? p.topics.map((t: unknown) => String(t || '').trim()).filter(Boolean)
-          : []
-        if (topicTitles.length) {
-          const topRpc = await client.rpc('learning_mutate', {
-            wid: workspaceId,
-            operation: 'topic.add',
-            sid: createdSid,
-            tid: null,
-            payload: { titles: topicTitles },
-            expected_version: null,
-          })
-          if (topRpc.error) {
-            if (!isMissingSchemaRpcError(topRpc.error)) throw topRpc.error
-            const learningCid = bindingMap.get('learning')
-            let pos = 1
-            for (const title of topicTitles) {
-              const tidFallback = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `top-${Date.now()}-${pos}`
-              await client.from('learning_subjects_items').insert({
-                id: tidFallback,
-                parent_id: createdSid,
-                ...(learningCid ? { collection_id: learningCid } : {}),
-                data: { title, learn: false, practice: false, master: false },
-                position: pos++,
-              })
-            }
-          }
-        }
-        snapshots.push({ table: 'learning_subjects', id: createdSid, existed: false, module: 'learning' })
-        appliedChanges.push({ module: 'learning', operation: 'create', target_id: createdSid })
-      }
-    }
-  }
-
-  const history = readLocalHistory()
-  history.unshift({
-    id: runId,
-    workspace_id: workspaceId,
-    provider: String(meta.provider || 'gemini'),
-    model: String(meta.model || 'gemini-2.5-flash'),
-    mode: String(meta.mode || 'ask_before_write'),
-    status: 'applied',
-    prompt_summary: String(meta.prompt_summary || meta.prompt || 'AI Veri Girişi'),
-    target_modules: appliedChanges.map(c => String(c.module)),
-    applied_changes: appliedChanges,
-    created_at: new Date().toISOString(),
-    undone_at: null,
-    before_snapshots: snapshots,
-  })
-  writeLocalHistory(history)
-
-  return {
-    run_id: runId,
-    status: 'applied',
-    applied_count: appliedChanges.length,
-    applied_changes: appliedChanges,
   }
 }
 
@@ -5535,6 +3835,8 @@ export async function executeAiActions(
   const normalizedMeta = {
     ...meta,
     prompt: meta.prompt || meta.prompt_summary || '',
+    request_id: meta.request_id || (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID() : `req-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`),
   }
 
   const { data, error } = await client.rpc('ai_execute_actions', {
@@ -5542,15 +3844,11 @@ export async function executeAiActions(
     actions: normalizedActions,
     meta: normalizedMeta,
   })
-  if (error) {
-    if (isMissingSchemaRpcError(error)) {
-      return await executeFallbackActions(workspaceId, actions, normalizedMeta, client)
-    }
-    throw error
-  }
+  if (error) throw error
+  if (!data?.run_id || data.status !== 'applied') throw new Error('AI_EXECUTION_NOT_CONFIRMED')
   return {
-    run_id: data?.run_id || '',
-    status: data?.status || 'applied',
+    run_id: data.run_id,
+    status: data.status,
     applied_count: Number(data?.applied_count ?? normalizedActions.length),
     applied_changes: Array.isArray(data?.applied_changes)
       ? data.applied_changes
@@ -5569,144 +3867,13 @@ export async function undoAiActionRun(
   status: string
   restored_count: number
 }> {
-  if (String(runId).startsWith('local-')) {
-    const history = readLocalHistory()
-    const entry = history.find(item => item.id === runId && item.workspace_id === workspaceId)
-    let restoredCount = 0
-    if (entry && entry.status === 'applied' && Array.isArray(entry.before_snapshots)) {
-      for (const snap of entry.before_snapshots) {
-        if (!snap.existed) {
-          const ver = typeof (snap.row as any)?.version === 'number' ? Number((snap.row as any).version) : 1
-          if (snap.table === 'work_tasks') {
-            await client.rpc('work_mutate', { wid: workspaceId, entity: 'task', operation: 'purge', rid: snap.id, payload: {}, expected_version: ver }).catch(() => null)
-          } else if (snap.table === 'work_blocks') {
-            await client.rpc('work_mutate', { wid: workspaceId, entity: 'block', operation: 'purge', rid: snap.id, payload: {}, expected_version: ver }).catch(() => null)
-          } else if (snap.table === 'finance_transactions') {
-            await client.rpc('finance_mutate', { wid: workspaceId, entity: 'transaction', operation: 'delete', rid: snap.id, payload: {}, expected_version: ver }).catch(() => null)
-          } else if (snap.table === 'finance_positions') {
-            await client.rpc('finance_mutate', { wid: workspaceId, entity: 'position', operation: 'delete', rid: snap.id, payload: {}, expected_version: ver }).catch(() => null)
-          } else if (snap.table === 'finance_recurring') {
-            await client.rpc('finance_schedule_mutate', { wid: workspaceId, operation: 'delete', rid: snap.id, payload: {}, expected_version: ver }).catch(() => null)
-          } else if (client?.from) {
-            await client.from(snap.table).delete().eq('id', snap.id)
-          }
-          restoredCount++
-        } else if (snap.row) {
-          const row = snap.row as Record<string, unknown>
-          if (row.deleted_via_trash) {
-            const trashMod = TRASH_MODULE_BY_TABLE[snap.table] || snap.module
-            const expectedVer =
-              typeof row.deleted_version === 'number'
-                ? Number(row.deleted_version)
-                : typeof row.version === 'number'
-                  ? Number(row.version) + 1
-                  : 2
-            await client
-              .rpc('trash_change', {
-                wid: workspaceId,
-                module_id: trashMod,
-                rid: snap.id,
-                action: 'restore',
-                expected_version: expectedVer,
-              })
-              .catch(() => null)
-            restoredCount++
-          } else if (row.deleted_directly) {
-            const copy = { ...row }
-            delete copy.deleted_directly
-            delete copy.deleted_via_trash
-            delete copy.deleted_version
-            if (client?.from) {
-              await client.from(snap.table).insert(copy)
-              restoredCount++
-            }
-          } else {
-            const restorePatch: Record<string, unknown> = {}
-            for (const field of MUTABLE_UNDO_FIELDS) {
-              if (field in row && row[field] !== undefined) {
-                restorePatch[field] = row[field]
-              }
-            }
-            const nextVer = typeof row.version === 'number' ? Number(row.version) + 1 : null
-            if (snap.table === 'work_tasks') {
-              const res = await client
-                .rpc('work_mutate', {
-                  wid: workspaceId,
-                  entity: 'task',
-                  operation: 'update',
-                  rid: snap.id,
-                  payload: restorePatch,
-                  expected_version: nextVer,
-                })
-                .catch(() => null)
-              if (res?.error && isMissingSchemaRpcError(res.error) && client?.from && Object.keys(restorePatch).length > 0) {
-                await updateTableRowWithOptionalNotesRetry(client, snap.table, snap.id, restorePatch)
-              }
-              restoredCount++
-            } else if (snap.table === 'work_blocks') {
-              const res = await client
-                .rpc('work_mutate', {
-                  wid: workspaceId,
-                  entity: 'block',
-                  operation: 'update',
-                  rid: snap.id,
-                  payload: restorePatch,
-                  expected_version: nextVer,
-                })
-                .catch(() => null)
-              if (res?.error && isMissingSchemaRpcError(res.error) && client?.from && Object.keys(restorePatch).length > 0) {
-                await updateTableRowWithOptionalNotesRetry(client, snap.table, snap.id, restorePatch)
-              }
-              restoredCount++
-            } else if (snap.table === 'finance_transactions') {
-              const res = await client
-                .rpc('finance_mutate', {
-                  wid: workspaceId,
-                  entity: 'transaction',
-                  operation: 'update',
-                  rid: snap.id,
-                  payload: restorePatch,
-                  expected_version: nextVer,
-                })
-                .catch(() => null)
-              if (res?.error && isMissingSchemaRpcError(res.error) && client?.from && Object.keys(restorePatch).length > 0) {
-                await updateTableRowWithOptionalNotesRetry(client, snap.table, snap.id, restorePatch)
-              }
-              restoredCount++
-            } else if (snap.table === 'finance_positions') {
-              const res = await client
-                .rpc('finance_mutate', {
-                  wid: workspaceId,
-                  entity: 'position',
-                  operation: 'update',
-                  rid: snap.id,
-                  payload: restorePatch,
-                  expected_version: nextVer,
-                })
-                .catch(() => null)
-              if (res?.error && isMissingSchemaRpcError(res.error) && client?.from && Object.keys(restorePatch).length > 0) {
-                await updateTableRowWithOptionalNotesRetry(client, snap.table, snap.id, restorePatch)
-              }
-              restoredCount++
-            } else if (client?.from && Object.keys(restorePatch).length > 0) {
-              await updateTableRowWithOptionalNotesRetry(client, snap.table, snap.id, restorePatch)
-              restoredCount++
-            }
-          }
-        }
-      }
-      entry.status = 'undone'
-      entry.undone_at = new Date().toISOString()
-      writeLocalHistory(history)
-    }
-    return { run_id: runId, status: 'undone', restored_count: restoredCount }
-  }
-
+  if (String(runId).startsWith('local-')) throw new Error('AI_UNDO_UNSUPPORTED_LEGACY')
   const { data, error } = await client.rpc('ai_undo_action_run', {
     wid: workspaceId,
     run_id: runId,
   })
   if (error) throw error
+  if (data?.status !== 'undone' || !data?.run_id) throw new Error('AI_UNDO_NOT_CONFIRMED')
   return data
 }
 
@@ -5715,15 +3882,12 @@ export async function fetchAiActionHistory(
   limit = 20,
   client: any = supabase,
 ): Promise<AiActionRunRecord[]> {
-  const localRows = readLocalHistory(workspaceId)
+  clearLegacyAiLocalData()
   const { data, error } = await client.rpc('ai_action_history', {
     wid: workspaceId,
     lim: limit,
   })
   if (error) {
-    if (isMissingSchemaRpcError(error)) {
-      return localRows.slice(0, limit)
-    }
     throw error
   }
   const serverRows: AiActionRunRecord[] = Array.isArray(data)
@@ -5749,277 +3913,31 @@ export async function fetchAiActionHistory(
       }))
     : []
 
-  const seen = new Set(serverRows.map(r => r.id))
-  return [...serverRows, ...localRows.filter(r => !seen.has(r.id))].slice(0, limit)
+  return serverRows.slice(0, limit)
 }
 
-function parseJsonFromLlmText(text: string): Record<string, unknown> {
-  const cleaned = String(text || '')
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-  const start = cleaned.indexOf('{')
-  const end = cleaned.lastIndexOf('}')
-  const slice = start >= 0 && end > start ? cleaned.slice(start, end + 1) : cleaned
-  const parsed = JSON.parse(slice)
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('INVALID_LLM_JSON')
-  }
-  return parsed as Record<string, unknown>
+export interface AiWorkspacePreferences {
+  report_destination: 'auto' | 'detailed'
+  answer_style: 'auto' | 'concise' | 'detailed'
 }
-
-async function callClientSideProvider(
-  provider: AiProviderId,
-  model: string,
-  apiKey: string,
-  digest: AiWorkspaceDigest,
-  request: AiAssistantRequest,
-): Promise<{
-  reply: string
-  insights: AiInsightItem[]
-  recommendations: AiRecommendationItem[]
-  proposed_actions: ProposedAiAction[]
-  clarification?: AiClarificationPrompt | null
-}> {
-  const fetchFn = globalThis.fetch
-  if (typeof fetchFn !== 'function') {
-    throw new Error('FETCH_UNAVAILABLE')
-  }
-
-  const systemPrompt = [
-    'Sen kullanıcının samimi, zeki ve doğal konuşan kişisel çalışma alanı asistanısın. Daima sıcak, akıcı ve insansı bir Türkçe ile yanıt ver; asla mekanik/şablon bir bot gibi konuşma.',
-    'Güvenli Notlar / Kasa ("secure") verilerine asla erişme, okuma veya yazma.',
-    'SOHBET VE ANLAMSAL AKIL YÜRÜTME:',
-    '- Kullanıcı selam veriyorsa ("selam nasılsın"), sohbet ediyorsa, soru soruyorsa ("takvime neler ekleyebiliriz?"), fikir danışıyorsa veya "hiçbirine ekleme / vazgeç" diyorsa ASLA "clarification" üretme ve ASLA aksiyon eklemeye çalışma. Doğrudan doğal bir insan asistan gibi sohbet et, fikir ver ve çalışma alanındaki verilerden (workspace_digest) örneklerle yardımcı ol.',
-    '- Kullanıcının illa "plan", "görev", "ekle" gibi anahtar kelimeler kullanmasını bekleme. ChatGPT gibi doğal konuşma dilini, bağlamı, zaman/tutar/konu ipuçlarını ve "conversation_history" içindeki önceki konuşmaları anlamlandır.',
-    'AKSİYON VE NETLEŞTİRME AKIŞI (YALNIZCA KULLANICI VERİ KAYDETMEK / DEĞİŞTİRMEK İSTEDİĞİNDE):',
-    '1) NETLEŞTİRME (CLARIFICATION): Kullanıcı açıkça bir bilgi kaydetmek, planlamak veya düzenlemek istiyor ama hangi modüle/kayda gideceği birden fazla mantıklı seçenek arasında belirsizse (ve "/" ile kesin bir kapsam seçmemişse): "proposed_actions": [] döndür ve "clarification" alanında 2–4 somut seçenek sun. Her seçeneğin "action" objesi doğrudan uygulanabilir tam şemada olmalıdır.',
-    '2) ÇOK TURLU DEVAM: "conversation_history" içinde bir önceki turda seçenek sunduysan ve kullanıcı şimdi "1. seçenek", "takvime koy", "plan olsun" gibi yanıt verdiyse artık soru sorma, doğrudan "proposed_actions" üret ve "clarification": null döndür. Kullanıcı "hiçbirine ekleme" dediyse aksiyon üretme, doğal biçimde onaylayıp sohbete devam et.',
-    '3) GÜNCELLEME / SİLME / TAMAMLAMA: "workspace_digest" içinde ilgili kaydı ara. Eşleşen kaydın "id" değerini "target_id" olarak ve "operation": "update" | "delete" | "complete" şeklinde aksiyon üret ("payload.source_table" bilgisini koru). Birden fazla yakın eşleşme varsa "clarification" ile hangisini kastettiğini sor. Hiç eşleşme yoksa "proposed_actions": [] döndür ve kaydın bulunamadığını açıkla.',
-    '4) ARAŞTIRMA & DOĞRUDAN YAZMA: Niyet ve hedef modül netse önce "reply" alanında açıklayıcı ve doğal yanıtını yaz, sonra "proposed_actions" içinde doğru hedef modülü hedefleyen temiz başlık ve yapılandırılmış payload oluştur.',
-    'Sadece geçerli JSON döndür:',
-    '{"reply": string, "insights": [{"title": string, "detail": string, "severity": "info"|"warning"|"success", "module": string}], "recommendations": [{"title": string, "reason": string, "suggested_action": {"module": string, "operation": string, "target_id"?: string, "write_mode": "append"|"prepend"|"replace"|"insert_section", "title": string, "summary": string, "payload": object} | null}], "proposed_actions": [{"module": string, "operation": string, "target_id"?: string, "write_mode": "append"|"prepend"|"replace"|"insert_section", "title": string, "summary": string, "payload": object}], "clarification": {"question": string, "options": [{"id": string, "label": string, "description": string, "action": {"module": string, "operation": string, "target_id"?: string, "write_mode": "append"|"prepend"|"replace"|"insert_section", "title": string, "summary": string, "payload": object}}]} | null}',
-    'Desteklenen modüller ve payload formatları:',
-    '- "workout" (Antrenman Takipçisi): payload {"title": string, "day_of_week": "Any"|"Monday"|"Tuesday"|"Wednesday"|"Thursday"|"Friday"|"Saturday"|"Sunday", "exercises": [{"name": string, "sets": number, "reps": string, "restSeconds": number, "tempo": string, "notes": string}]}',
-    '- "flashcards" (Bilgi Kartları): payload {"title": string, "color": string, "cards": [{"front": string, "back": string}]} — kullanıcı 10 kelime/kart isterse 10 öğenin tamamını "cards" dizisine koy.',
-    '- "calendar" (Takvim Zaman Bloğu + Görev Notu): payload {"title": string, "description": string, "due_on": "YYYY-MM-DD", "starts_at": ISO8601, "ends_at": ISO8601, "estimate_minutes": number}',
-    '- "tasks" (Görevler): payload {"title": string, "description": string, "status": "todo"|"done", "priority": "low"|"medium"|"high", "due_on": "YYYY-MM-DD"|null}',
-    '- "plans" (Planlar): payload {"title": string, "period": "daily"|"weekly"|"monthly"|"yearly"|"timeless", "notes": string}',
-    '- "quick_notes" (Hızlı Notlar): payload {"title": string, "text": string, "period": "timeless", "source_table"?: "plans"|"quick_notes"}',
-    '- "todos" (Detaylı Notlar): payload {"title": string, "description": string, "priority": "medium"}',
-    '- "periodic", "activities", "finance", "learning", "code".',
-  ].join('\n')
-
-  const userPayload = JSON.stringify({
-    mode: request.mode,
-    target_intent: request.prompt ? classifyPromptIntent(request.prompt) : 'analyze',
-    active_scope: request.scope || null,
-    conversation_history: Array.isArray(request.history) ? request.history.slice(-10) : [],
-    now_local: new Date().toString(),
-    timezone:
-      typeof Intl !== 'undefined' && Intl.DateTimeFormat ? Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' : 'UTC',
-    prompt: request.prompt || '',
-    workspace_digest: digest,
-  })
-
-  let rawText = ''
-  if (provider === 'gemini') {
-    const candidates = Array.from(
-      new Set([model || 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash']),
-    )
-    let lastError = 'GEMINI_HTTP_ERROR'
-    let succeeded = false
-    for (const candidateModel of candidates) {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent?key=${encodeURIComponent(apiKey)}`
-      const res = await fetchFn(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: 'user', parts: [{ text: userPayload }] }],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.55,
-            maxOutputTokens: 2048,
-          },
-        }),
-      })
-      if (res.ok) {
-        const data = (await res.json()) as any
-        const parts = Array.isArray(data?.candidates?.[0]?.content?.parts)
-          ? data.candidates[0].content.parts
-          : []
-        const outputText = parts
-          .filter((part: any) => part && !part.thought && typeof part.text === 'string')
-          .map((part: any) => part.text)
-          .join('')
-        rawText = outputText || parts.find((part: any) => typeof part?.text === 'string')?.text || '{}'
-        try {
-          parseJsonFromLlmText(rawText)
-          succeeded = true
-          break
-        } catch {
-          lastError = 'INVALID_LLM_JSON'
-          continue
-        }
-      }
-      lastError = `GEMINI_HTTP_${res.status}`
-      if (res.status === 401 || res.status === 403) break
-    }
-    if (!succeeded) throw new Error(lastError)
-  } else if (provider === 'openai') {
-    const res = await fetchFn('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: model || 'gpt-4.1-mini',
-        temperature: 0.55,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPayload },
-        ],
-      }),
-    })
-    if (!res.ok) throw new Error(`OPENAI_HTTP_${res.status}`)
-    const data = (await res.json()) as any
-    rawText = data?.choices?.[0]?.message?.content || '{}'
-  } else {
-    const res = await fetchFn('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-access': 'true',
-      },
-      body: JSON.stringify({
-        model: model || 'claude-3-5-haiku-latest',
-        max_tokens: 2048,
-        temperature: 0.55,
-        system: systemPrompt,
-        messages: [{ role: 'user', content: userPayload }],
-      }),
-    })
-    if (!res.ok) throw new Error(`ANTHROPIC_HTTP_${res.status}`)
-    const data = (await res.json()) as any
-    const block = Array.isArray(data?.content) ? data.content.find((c: any) => c?.type === 'text') : null
-    rawText = block?.text || '{}'
-  }
-
-  const parsed = parseJsonFromLlmText(rawText)
-  const proposedRaw = Array.isArray(parsed.proposed_actions) ? parsed.proposed_actions : []
-  const proposed_actions: ProposedAiAction[] = []
-  for (const act of proposedRaw) {
-    if (!act || typeof act !== 'object') continue
-    const a = act as Record<string, unknown>
-    assertNotSecureTarget(String(a.module || ''))
-    proposed_actions.push({
-      module: String(a.module || 'quick_notes'),
-      operation: String(a.operation || 'create'),
-      write_mode: (['replace', 'append', 'prepend', 'insert_section'].includes(String(a.write_mode))
-        ? String(a.write_mode)
-        : 'append') as AiNoteWriteMode,
-      ...(a.target_id ? { target_id: String(a.target_id) } : {}),
-      ...(a.title ? { title: String(a.title) } : {}),
-      ...(a.summary ? { summary: String(a.summary) } : {}),
-      payload: a.payload && typeof a.payload === 'object' ? (a.payload as Record<string, unknown>) : {},
-    })
-  }
-
-  const insights: AiInsightItem[] = Array.isArray(parsed.insights)
-    ? parsed.insights.slice(0, 8).map((item: any) => ({
-        title: String(item?.title || 'Analiz'),
-        detail: String(item?.detail || item?.summary || ''),
-        severity: item?.severity === 'warning' ? 'warning' : item?.severity === 'success' || item?.severity === 'positive' ? 'success' : 'info',
-        module: String(item?.module || 'plans'),
-      }))
-    : []
-
-  const recommendations: AiRecommendationItem[] = Array.isArray(parsed.recommendations)
-    ? parsed.recommendations.slice(0, 6).map((rec: any) => ({
-        title: String(rec?.title || 'Öneri'),
-        reason: String(rec?.reason || ''),
-        suggested_action: rec?.suggested_action || rec?.action || null,
-      }))
-    : []
-
-  let clarification: AiClarificationPrompt | null = null
-  if (parsed.clarification && typeof parsed.clarification === 'object') {
-    const rawClar = parsed.clarification as Record<string, unknown>
-    const rawOpts = Array.isArray(rawClar.options) ? rawClar.options : []
-    const validOpts: AiClarificationOption[] = []
-    for (let i = 0; i < rawOpts.length && validOpts.length < 4; i += 1) {
-      const opt = rawOpts[i] as Record<string, unknown>
-      if (!opt || typeof opt !== 'object' || !opt.action || typeof opt.action !== 'object') continue
-      const act = opt.action as Record<string, unknown>
-      const mod = String(act.module || '')
-      if (!mod) continue
-      assertNotSecureTarget(mod)
-      const normalizedAct: ProposedAiAction = {
-        module: mod,
-        operation: String(act.operation || 'create'),
-        write_mode: (['replace', 'append', 'prepend', 'insert_section'].includes(String(act.write_mode))
-          ? String(act.write_mode)
-          : 'append') as AiNoteWriteMode,
-        ...(act.target_id ? { target_id: String(act.target_id) } : {}),
-        ...(act.title ? { title: String(act.title) } : {}),
-        ...(act.summary ? { summary: String(act.summary) } : {}),
-        payload: act.payload && typeof act.payload === 'object' ? (act.payload as Record<string, unknown>) : {},
-      }
-      const scopedAct = request.scope
-        ? enforceScopeOnActions([normalizedAct], request.scope, request.prompt || '')[0] || normalizedAct
-        : normalizedAct
-      validOpts.push({
-        id: String(opt.id || `opt-${i + 1}`),
-        label: String(opt.label || normalizedAct.summary || normalizedAct.title || mod),
-        ...(opt.description ? { description: String(opt.description) } : {}),
-        action: scopedAct,
-      })
-    }
-    if (validOpts.length >= 2) {
-      clarification = {
-        question:
-          typeof rawClar.question === 'string' && rawClar.question.trim()
-            ? rawClar.question.trim()
-            : 'İşlemi hangi alana uygulamamı istersiniz?',
-        options: validOpts,
-      }
-    }
-  }
-
-  return {
-    reply: typeof parsed.reply === 'string' && parsed.reply.trim() ? parsed.reply.trim() : clarification?.question || 'Analiz tamamlandı.',
-    insights,
-    recommendations,
-    proposed_actions,
-    clarification,
-  }
+export const defaultAiWorkspacePreferences = ():AiWorkspacePreferences => ({report_destination:'auto',answer_style:'auto'})
+function safeWorkspacePreferences(raw:any):AiWorkspacePreferences {
+  return {report_destination:raw?.report_destination==='detailed'?'detailed':'auto',answer_style:raw?.answer_style==='concise'||raw?.answer_style==='detailed'?raw.answer_style:'auto'}
 }
-
-const EDGE_EXPLICIT_ERROR_CODES = new Set([
-  'AI_SECURE_MODULE_FORBIDDEN',
-  'PROVIDER_AUTH',
-  'PROVIDER_RATE_LIMIT',
-  'PROVIDER_TIMEOUT',
-  'PROVIDER_UNAVAILABLE',
-  'PROVIDER_INVALID_JSON',
-  'RATE_LIMITED',
-  'AUTH_REQUIRED',
-  'AI_SERVICE_UNAVAILABLE',
-])
-
-function isHighRiskAction(action: ProposedAiAction, batchSize: number): boolean {
-  const op = String(action.operation || '').toLowerCase()
-  if (op === 'delete' || op === 'purge' || op === 'remove') return true
-  if (action.module === 'finance' || action.module === 'calendar') return true
-  if (batchSize > 1) return true
-  return false
+export async function fetchAiWorkspacePreferences(wid:string,client:any=supabase):Promise<AiWorkspacePreferences> {
+  const {data,error}=await client.rpc('ai_workspace_access',{wid})
+  if(error)throw Error(String(error.message||'AI_PREFERENCES_UNAVAILABLE'))
+  return safeWorkspacePreferences(data?.preferences)
+}
+export async function saveAiWorkspacePreferences(wid:string,prefs:AiWorkspacePreferences,client:any=supabase):Promise<AiWorkspacePreferences> {
+  const {data,error}=await client.rpc('ai_set_workspace_preferences',{wid,...prefs})
+  if(error)throw Error(String(error.message||'AI_PREFERENCES_UNAVAILABLE'))
+  return safeWorkspacePreferences(data)
+}
+export function aiHistoryScopeKey(scope?:AiPromptScope|null):string {
+  if(!scope)return 'global'
+  if(scope.module)return (scope.module==='todos'?'detailed':scope.module)+':'+(scope.view||'')
+  return (scope.path?.[0]||'')+':'
 }
 
 export async function invokeAiAssistant(
@@ -6055,7 +3973,7 @@ export async function invokeAiAssistant(
     timezone: resolvedTimezone,
     locale: request.locale || 'tr',
     request_id: generatedRequestId,
-    auto_execute: request.auto_execute ?? request.write_mode === 'auto_apply',
+    auto_execute: request.mode === 'write' && (request.auto_execute ?? request.write_mode === 'auto_apply'),
   }
 
   // Try Edge Function first when available
@@ -6065,7 +3983,11 @@ export async function invokeAiAssistant(
         body: edgePayload,
       })
       if (!error && data && typeof data === 'object' && data.ok !== false && !data.error) {
-        return data as AiAssistantResponse
+        const response = data as AiAssistantResponse
+        if (!['chat', 'write', 'plan_actions'].includes(request.mode) || response.applied_run) {
+          return { ...response, proposed_actions: [], clarification: null }
+        }
+        return response
       }
       let errBody: Record<string, unknown> | null =
         data && typeof data === 'object' ? (data as Record<string, unknown>) : null
@@ -6076,213 +3998,42 @@ export async function invokeAiAssistant(
       if (errCode.includes('AI_SECURE_MODULE_FORBIDDEN')) {
         throw new Error('AI_SECURE_MODULE_FORBIDDEN')
       }
-      if (EDGE_EXPLICIT_ERROR_CODES.has(errCode)) {
-        throw new Error(errCode)
-      }
+      throw new Error(errCode || 'AI_SERVICE_UNAVAILABLE')
     } catch (err: any) {
-      const msg = String(err?.message || '')
-      if (EDGE_EXPLICIT_ERROR_CODES.has(msg) || msg.includes('AI_SECURE_MODULE_FORBIDDEN')) {
-        throw err
-      }
-      // Otherwise fall back to direct provider BYOK / local synthesis + RPC execution
+      // An ambiguous/failed server response is never permission to retry through a different mutation route.
+      throw new Error(String(err?.message || 'AI_SERVICE_UNAVAILABLE'))
     }
   }
 
-  const localSettings = readLocalSettings()
-  const writeMode: AiWriteMode = request.write_mode || localSettings.write_mode || 'ask_before_write'
-  const provider: AiProviderId = request.provider || localSettings.provider || 'gemini'
-  const model = request.model || localSettings.model || PROVIDER_MODELS[provider][0].id
+  clearLegacyAiLocalData()
+  const defaults = defaultAiSettings()
+  const model = request.model || defaults.model
+  const writeMode: AiWriteMode = 'ask_before_write'
 
-  // Mode: transform_note
+  // A keyless/local synthesis is informational only. Do not turn keyword
+  // guesses into actionable proposals or clarification buttons. Note
+  // transformations still return editable text without writing anything.
   if (request.mode === 'transform_note' && request.note_context) {
     const ctx = request.note_context
     const targetFormat = ctx.target_format || 'html'
-    const apiKey = typeof localSettings?.api_keys?.[provider] === 'string' ? localSettings.api_keys[provider] : ''
-    let transformed: { transformed_text: string; transformed_markdown: string; reply: string } | null = null
-    if (apiKey) {
-      transformed = await callClientSideNoteTransform(provider, model, apiKey, ctx, request.prompt || '')
-    }
-    if (!transformed) {
-      transformed = transformNoteLocally(
-        ctx.text,
-        ctx.instruction,
-        targetFormat,
-        request.prompt || '',
-      )
-    }
-    const mergedText = applyNoteWriteMode(
-      ctx.text,
-      transformed.transformed_text,
-      ctx.write_mode || 'replace',
-      targetFormat,
-      ctx.section_heading,
-    )
-
+    const transformed = transformNoteLocally(ctx.text, ctx.instruction, targetFormat, request.prompt || '')
     return {
-      ok: true,
-      provider,
-      model,
-      write_mode: writeMode,
-      reply: transformed.reply,
-      insights: [],
-      recommendations: [],
-      proposed_actions: [],
-      transformed_text: mergedText,
+      ok: true, provider: 'local', model, write_mode: writeMode,
+      reply: transformed.reply, insights: [], recommendations: [], proposed_actions: [],
+      transformed_text: applyNoteWriteMode(ctx.text, transformed.transformed_text, ctx.write_mode || 'replace', targetFormat, ctx.section_heading),
       transformed_markdown: transformed.transformed_markdown,
     }
   }
-
-  if (request.scope?.module) {
-    assertNotSecureTarget(request.scope.module)
-  }
-
+  if (request.scope?.module) assertNotSecureTarget(request.scope.module)
   const digest = await fetchAiWorkspaceDigest(request.workspace_id, {}, client)
-  let synthesis = synthesizeWorkspaceAnalysis(digest, request.prompt || '', request.scope)
-  let activeProvider: string = 'local'
-
-  const clientApiKey = localSettings.api_keys[provider]
-  if (clientApiKey && !request.actions?.length) {
-    try {
-      const scopedRequest = request.scope
-        ? {
-            ...request,
-            prompt: `${scopeDirectiveFor(request.scope)}\n${request.prompt || ''}`.trim(),
-          }
-        : request
-      const llmOutput = await callClientSideProvider(provider, model, clientApiKey, digest, scopedRequest)
-      const promptIntent = request.prompt ? classifyPromptIntent(request.prompt) : 'analyze'
-      const fallbackSpecific = synthesis.proposed_actions.filter(a => a.module !== 'quick_notes')
-
-      let combinedActions: ProposedAiAction[]
-      let finalReply = llmOutput.reply
-      let finalClarification: AiClarificationPrompt | null = llmOutput.clarification || null
-
-      const isConversational = request.prompt ? isConversationalOnlyPrompt(request.prompt) : false
-
-      if (isConversational && !llmOutput.proposed_actions.length) {
-        combinedActions = []
-        finalClarification = null
-      } else if (finalClarification?.options?.length && !llmOutput.proposed_actions.length) {
-        combinedActions = []
-      } else if (promptIntent === 'update' || promptIntent === 'delete' || promptIntent === 'complete') {
-        const validLlmMutations = llmOutput.proposed_actions
-          .filter(a => Boolean(a.target_id) && String(a.operation || '').toLowerCase() !== 'create')
-          .map(act => {
-            const detMatch = synthesis.proposed_actions.find(s => s.target_id === act.target_id)
-            if (detMatch?.payload?.source_table && !act.payload?.source_table) {
-              return {
-                ...act,
-                payload: { ...(act.payload || {}), source_table: detMatch.payload.source_table },
-              }
-            }
-            return act
-          })
-        if (validLlmMutations.length > 0) {
-          combinedActions = validLlmMutations
-        } else {
-          combinedActions = synthesis.proposed_actions
-          if (synthesis.proposed_actions.length === 0 && llmOutput.proposed_actions.length > 0) {
-            finalReply = synthesis.reply
-          }
-        }
-      } else {
-        combinedActions = llmOutput.proposed_actions.length
-          ? llmOutput.proposed_actions
-          : synthesis.proposed_actions
-        if (
-          fallbackSpecific.length > 0 &&
-          (!llmOutput.proposed_actions.length ||
-            llmOutput.proposed_actions.every(a => a.module === 'quick_notes'))
-        ) {
-          combinedActions = synthesis.proposed_actions
-        } else {
-          combinedActions = combinedActions.map(act => {
-            if (
-              act.module === 'workout' &&
-              (!Array.isArray(act.payload?.exercises) || !act.payload.exercises.length)
-            ) {
-              const match = fallbackSpecific.find(f => f.module === 'workout')
-              if (match) return match
-            }
-            if (
-              act.module === 'flashcards' &&
-              (!Array.isArray(act.payload?.cards) || act.payload.cards.length < 2)
-            ) {
-              const match = fallbackSpecific.find(f => f.module === 'flashcards')
-              if (match) return match
-            }
-            if (act.module === 'calendar' && !act.payload?.starts_at) {
-              const match = fallbackSpecific.find(f => f.module === 'calendar')
-              if (match) return match
-            }
-            if (
-              act.module === 'learning' &&
-              act.operation !== 'mistake.create' &&
-              (!Array.isArray(act.payload?.topics) || !act.payload.topics.length)
-            ) {
-              const match = fallbackSpecific.find(
-                f => f.module === 'learning' && Array.isArray(f.payload?.topics) && f.payload.topics.length,
-              )
-              if (match) return match
-            }
-            return act
-          })
-        }
-      }
-
-      const scopedActions = enforceScopeOnActions(combinedActions, request.scope, request.prompt || '')
-      synthesis = {
-        reply: finalReply,
-        insights: llmOutput.insights.length ? llmOutput.insights : synthesis.insights,
-        recommendations: llmOutput.recommendations.length ? llmOutput.recommendations : synthesis.recommendations,
-        proposed_actions: scopedActions,
-        clarification: scopedActions.length ? null : finalClarification,
-      }
-      activeProvider = provider
-    } catch (err: any) {
-      if (String(err?.message || '').includes('AI_SECURE_MODULE_FORBIDDEN')) {
-        throw err
-      }
-      // Graceful fallback to deterministic workspace synthesis
-    }
-  }
-
-  const actionsToHandle = request.actions?.length ? request.actions : synthesis.proposed_actions
-  const allAutoEligible =
-    actionsToHandle.length > 0 &&
-    actionsToHandle.every(act => !isHighRiskAction(act, actionsToHandle.length))
-
-  let appliedRun: AiAssistantResponse['applied_run'] = null
-  if (
-    actionsToHandle.length > 0 &&
-    ((writeMode === 'auto_apply' && allAutoEligible) || (request.mode === 'write' && request.actions?.length))
-  ) {
-    appliedRun = await executeAiActions(
-      request.workspace_id,
-      actionsToHandle,
-      {
-        provider: activeProvider,
-        model,
-        mode: writeMode,
-        prompt: String(request.prompt || 'AI veri girişi').slice(0, 240),
-        prompt_summary: String(request.prompt || 'AI veri girişi').slice(0, 240),
-      },
-      client,
-    )
-  }
-
+  const synthesis = synthesizeWorkspaceAnalysis(digest, '', request.scope)
   return {
-    ok: true,
-    provider: activeProvider,
-    model,
-    write_mode: writeMode,
-    reply: synthesis.reply,
-    insights: synthesis.insights,
-    recommendations: synthesis.recommendations,
-    proposed_actions: appliedRun ? [] : actionsToHandle,
-    clarification: appliedRun ? null : (synthesis.clarification ?? null),
-    applied_run: appliedRun,
-    digest,
+    ok: true, provider: 'local', model, write_mode: writeMode,
+    reply: (request.locale === 'en' ? 'The AI model is unavailable. This is a local workspace summary; no actions were proposed.\n\n'
+      : 'AI modeli bağlı değil. Bu yalnızca yerel çalışma alanı özetidir; herhangi bir işlem önerilmedi.\n\n') + synthesis.reply,
+    insights: synthesis.insights, recommendations: synthesis.recommendations.map(({ suggested_action: _suggested, ...rest }) => rest),
+    proposed_actions: [], clarification: null, intent: null,
+    applied_run: null, digest,
   }
 }
 
