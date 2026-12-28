@@ -31,7 +31,7 @@ export function collectRpcNames(directory) {
   // These calls select the RPC name dynamically in the existing stores.
   for (const name of ['finance_query', 'finance_page', 'finance_category_mutate',
     'finance_budget_set', 'analytics_summary', 'analytics_report',
-    'mark_chat_conversation_seen', 'update_social_visibility']) names.add(name)
+    'mark_chat_conversation_seen', 'update_social_visibility', 'list_chat_timeline']) names.add(name)
   return [...names].sort()
 }
 

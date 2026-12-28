@@ -309,6 +309,13 @@ function formatNotification(notif: AppNotification) {
   }
   if ((notif.kind === 'chat_message' || notif.kind === 'chat_mention') && notif.payload?.unavailable === true) return t('chat.notifUnavailable')
   if (notif.kind === 'chat_message') {
+    if (notif.payload?.conversation_kind === 'team') {
+      return t('chat.notifGroupChatMessage', {
+        actor: actor || t('social.someone'),
+        group: String(notif.payload?.conversation_title || ''),
+        preview: String(notif.payload?.preview || ''),
+      })
+    }
     return t('chat.notifChatMessage', {
       actor: actor || t('social.someone'),
       preview: String(notif.payload?.preview || ''),

@@ -139,7 +139,18 @@ test('full migrations enforce private invalidations, unified chat visibility, pr
     const noticeReply=(await user(B,'select public.list_notifications() as result')).find(n=>n.payload.message_id===reply.id)
     await user(A,'select public.delete_chat_message($1) as result',[reply.id])
     assert.deepEqual((await user(B,'select public.list_notifications() as result')).find(n=>n.id===noticeReply.id).payload,{unavailable:true})
+    const dmSummary=async(uid)=>(await user(uid,'select public.list_chat_conversations() as result')).find(c=>c.id===conv)
+    assert.equal((await dmSummary(A)).can_send_message,true)
+    assert.equal((await dmSummary(B)).can_send_message,true)
     await user(B,'select public.block_user($1) as result',[A])
+    const blockedSummary=await dmSummary(A), blockerSummary=await dmSummary(B)
+    assert.equal(blockedSummary.can_send_message,false)
+    assert.equal(blockedSummary.is_peer_blocked,false,'no reverse block identity exposed')
+    assert.equal(blockerSummary.can_send_message,false)
+    assert.equal(blockerSummary.is_peer_blocked,true)
+    assert.equal(await dmSummary(CAROL),undefined,'unrelated account cannot see availability')
+    assert.equal('blocked_by_peer' in blockedSummary,false)
+    await noAccess(B,"select public.send_chat_message($1,'SHOULD_NOT_WRITE')",[conv])
     await noAccess(A,"select public.send_chat_message($1,'SHOULD_NOT_WRITE')",[conv])
     await noAccess(A,"select public.edit_chat_message($1,'SHOULD_NOT_EDIT')",[first.id])
     await noAccess(A,"select public.toggle_chat_reaction($1,'👍')",[first.id])
@@ -161,6 +172,8 @@ test('full migrations enforce private invalidations, unified chat visibility, pr
     assert.equal((await db.query('select * from realtime.messages where topic=$1',[`chat-user-v2:${A}`])).rows.length,0)
 
     await user(B,'select public.unblock_user($1) as result',[A])
+    assert.equal((await dmSummary(A)).can_send_message,true)
+    assert.equal((await dmSummary(B)).can_send_message,true)
     const group=await user(A,"select public.create_community_group('Synthetic','test','indigo','public','open','exam') as result")
     await user(CAROL,"select public.join_or_request_group($1,null,'') as result",[group.id])
     const channel=(await user(A,'select public.open_or_create_team_conversation($1) as result',[group.id])).id
@@ -264,7 +277,7 @@ test('chat and social stores consume only authorized RPC state, reject stale acc
   const rpc=async(name,args)=>{
     calls.push({uid:auth.user?.id,name,args})
     if(name==='list_chat_conversations')return {data:auth.user.id==='A'&&!revoked?[{id:'TEAM',kind:'team'},{id:'OTHER',kind:'dm'}]:[{id:'OTHER',kind:'dm'}]}
-    if(name==='list_chat_messages'){
+    if(name==='list_chat_messages'||name==='list_chat_timeline'){
       if(args.p_conversation_id==='TEAM')return revoked?{error:{code:'42501',message:'NOT_AUTHORIZED'}}:{data:[{id:'VERIFIED',conversation_id:'TEAM',body:'SYNTHETIC_VERIFIED'}]}
       return {data:[]}
     }
@@ -376,4 +389,106 @@ test('online presence and focus store never publish user identity; response is s
     assert.equal(focus.activeRoom,null)
     assert.equal(focus.onlineUserIds.length,0)
   } finally {presence.stop();focus.resetAll()}
+})
+
+test('ordinary group notifications respect membership, mute, mention deduplication and revoked history while unread stays independent', async () => {
+  const {db, owner:A, guest:B, as, rpc}=await createFullFixture()
+  const D='40000000-0000-4000-8000-000000000004'
+  const user=async(uid,sql,args=[])=>{await as(uid);return rpc(sql,args)}
+  const admin=async(sql,args=[])=>{await db.exec('reset role');return (await db.query(sql,args)).rows}
+  const notices=async(uid,id)=>(await user(uid,'select public.list_notifications() as result')).filter(n=>n.payload.message_id===id)
+  try {
+    await admin("insert into auth.users(id,email,email_confirmed_at) values($1,'third@test.invalid',now()),($2,'fourth@test.invalid',now())",[CAROL,D])
+    for(const [uid,name] of [[A,'group.alice'],[B,'group.bob'],[CAROL,'group.carol'],[D,'group.unrelated']])
+      await user(uid,'select public.claim_or_update_username($1) as result',[name])
+    const group=await user(A,"select public.create_community_group('Synthetic Study','fixture','indigo','public','open','exam') as result")
+    await user(B,"select public.join_or_request_group($1,null,'') as result",[group.id])
+    await user(CAROL,"select public.join_or_request_group($1,null,'') as result",[group.id])
+    const conv=(await user(A,'select public.open_or_create_team_conversation($1) as result',[group.id])).id
+    const dm=(await user(B,'select public.open_or_create_dm_conversation($1) as result',[D])).id
+    await user(B,'select public.list_chat_messages($1) as result',[dm])
+    await user(CAROL,'select public.update_chat_conversation_state($1,true) as result',[conv])
+    const sent=await user(A,"select public.send_chat_message($1,'SYNTHETIC_GROUP') as result",[conv])
+    const inbox=await notices(B,sent.id)
+    assert.equal(inbox.length,1)
+    assert.equal(inbox[0].kind,'chat_message')
+    assert.equal(inbox[0].actor_id,A)
+    assert.equal(inbox[0].payload.actor_username,'group.alice')
+    assert.equal(inbox[0].payload.team_id,group.id)
+    assert.equal(inbox[0].payload.conversation_id,conv)
+    assert.equal(inbox[0].payload.conversation_title,'Synthetic Study')
+    assert.equal(inbox[0].payload.preview,'SYNTHETIC_GROUP')
+    assert.equal(inbox[0].read_at,null)
+    assert.equal((await notices(A,sent.id)).length,0)
+    assert.equal((await notices(CAROL,sent.id)).length,0)
+    assert.equal((await notices(D,sent.id)).length,0)
+    assert.equal((await user(CAROL,'select public.list_chat_conversations() as result')).find(c=>c.id===conv).unread_count,1)
+    assert.deepEqual((await admin('select payload from public.notifications where id=$1',[inbox[0].id]))[0].payload,{conversation_id:conv,message_id:sent.id})
+    await user(B,'select public.list_chat_messages($1) as result',[conv])
+    assert.equal((await notices(B,sent.id))[0].read_at,null,'fetch alone does not mark read')
+    await user(B,'select public.mark_chat_conversation_seen($1,$2) as result',[conv,sent.id])
+    assert.ok((await notices(B,sent.id))[0].read_at)
+    await user(A,"select public.edit_chat_message($1,'SYNTHETIC_EDITED') as result",[sent.id])
+    assert.equal((await notices(B,sent.id))[0].payload.preview,'SYNTHETIC_EDITED')
+    const mention=await user(A,"select public.send_chat_message($1,'@group.bob @group.bob @group.carol SYNTHETIC_MENTION') as result",[conv])
+    assert.equal((await notices(B,mention.id)).length,1)
+    assert.equal((await notices(B,mention.id))[0].kind,'chat_mention')
+    assert.equal((await notices(CAROL,mention.id)).length,0,'mute also preserves existing mention behavior')
+    await user(CAROL,'select public.update_chat_conversation_state($1,false) as result',[conv])
+    const unmuted=await user(A,"select public.send_chat_message($1,'SYNTHETIC_UNMUTED') as result",[conv])
+    assert.equal((await notices(CAROL,unmuted.id)).length,1)
+    await user(A,'select public.delete_chat_message($1) as result',[sent.id])
+    assert.deepEqual((await user(B,'select public.list_notifications() as result')).find(n=>n.id===inbox[0].id).payload,{unavailable:true})
+    await user(B,'select public.leave_community_group($1) as result',[group.id])
+    assert.equal((await notices(B,unmuted.id)).length,0)
+    const after=await user(A,"select public.send_chat_message($1,'SYNTHETIC_AFTER_LEAVE') as result",[conv])
+    assert.equal((await admin("select count(*)::int count from public.notifications where user_id=$1 and payload->>'message_id'=$2",[B,after.id]))[0].count,0)
+    const direct=await user(D,"select public.send_chat_message($1,'SYNTHETIC_DIRECT') as result",[dm])
+    assert.equal((await notices(B,direct.id)).length,1)
+    assert.equal((await notices(B,direct.id))[0].payload.conversation_kind,'dm')
+  } finally {await db.close()}
+})
+
+test('DM composer availability follows authorized summaries and invalidation; blocked sends never reach RPC',async()=>{
+  const auth=vue.reactive({user:{id:'A'}})
+  let available=true, own=false, sends=0, rejectNext=false
+  const rpc=async(name,args)=>{
+    if(name==='list_chat_conversations')return{data:[{id:'DM',kind:'dm',is_peer_blocked:own,can_send_message:available},{id:'GROUP',kind:'team',can_send_message:true}]}
+    if(name==='list_chat_messages')return{data:[]}
+    if(name==='send_chat_message'){
+      sends++
+      if(rejectNext){available=false;return{error:{code:'42501',message:'USER_BLOCKED'}}}
+      return{data:{id:'synthetic-message',conversation_id:args.p_conversation_id,body:args.p_body}}
+    }
+    return{data:[]}
+  }
+  const {supabase,channels}=fakeTransport(rpc)
+  pinia.setActivePinia(pinia.createPinia())
+  const chat=sourceModule('src/stores/chat.ts',storeDeps(auth,supabase)).useChatStore()
+  try {
+    await chat.loadConversations()
+    await chat.selectConversation('DM')
+    assert.equal(chat.selectedConversation.can_send_message,true)
+    const event=channels.find(c=>c.topic==='chat-user-v2:A').handlers[0].cb
+    available=false;own=true;event({payload:{}});await delay()
+    assert.equal(chat.selectedConversation.is_peer_blocked,true)
+    assert.equal(chat.selectedConversation.can_send_message,false)
+    assert.equal((await chat.sendMessage({conversationId:'DM',body:'synthetic draft'})).success,false)
+    assert.equal(sends,0)
+    assert.equal((await chat.sendMessage({conversationId:'GROUP',body:'synthetic group'})).success,true)
+    assert.equal(sends,1)
+    available=true;own=false;event({payload:{}});await delay()
+    assert.equal(chat.selectedConversation.can_send_message,true)
+    rejectNext=true
+    assert.equal((await chat.sendMessage({conversationId:'DM',body:'synthetic race'})).success,false)
+    assert.equal(chat.selectedConversation.can_send_message,false)
+    assert.equal(chat.selectedConversation.is_peer_blocked,false)
+    assert.equal(sends,2)
+    assert.equal((await chat.sendMessage({conversationId:'DM',body:'synthetic retry'})).success,false)
+    assert.equal(sends,2)
+    rejectNext=false;available=true
+    event({payload:{}});await delay()
+    assert.equal((await chat.sendMessage({conversationId:'DM',body:'synthetic restored'})).success,true)
+    assert.equal(sends,3)
+  }finally{chat.reset()}
 })

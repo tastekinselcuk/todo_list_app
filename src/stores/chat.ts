@@ -94,12 +94,14 @@ export interface ChatConversation {
   cleared_at: string | null
   deleted_at: string | null
   is_peer_blocked: boolean
+  can_send_message: boolean
   custom_list_ids: string[]
   created_at: string
 }
 
 export interface ChatMessage {
   id: string
+  system_event?: 'member_joined'
   conversation_id: string
   sender_id: string
   sender_username: string | null
@@ -196,6 +198,7 @@ function normalizeConversation(raw: Record<string, unknown>): ChatConversation {
     cleared_at: typeof raw.cleared_at === 'string' ? raw.cleared_at : null,
     deleted_at: typeof raw.deleted_at === 'string' ? raw.deleted_at : null,
     is_peer_blocked: Boolean(raw.is_peer_blocked),
+    can_send_message: raw.can_send_message !== false && !Boolean(raw.is_peer_blocked),
     custom_list_ids: Array.isArray(raw.custom_list_ids)
       ? raw.custom_list_ids.filter((item): item is string => typeof item === 'string' && item.length > 0)
       : [],
@@ -241,6 +244,7 @@ function normalizeMessage(raw: Record<string, unknown>): ChatMessage {
 
   return {
     id: String(raw.id || ''),
+    system_event: raw.system_event === 'member_joined' ? 'member_joined' : undefined,
     conversation_id: String(raw.conversation_id || ''),
     sender_id: String(raw.sender_id || ''),
     sender_username: typeof raw.sender_username === 'string' && raw.sender_username ? raw.sender_username : null,
@@ -579,11 +583,11 @@ export const useChatStore = defineStore('chat', () => {
     if (!options.silent) messagesBusy.value = true
     error.value = ''
     try {
-      const data = await callRpc<Array<Record<string, unknown>>>('list_chat_messages', {
-        p_conversation_id: conversationId,
-        p_limit: 80,
-        p_search: search,
-      })
+      const conversation = conversations.value.find(c => c.id === conversationId)
+      const params = { p_conversation_id: conversationId, p_limit: 80, p_search: search }
+      const data = await callRpc<Array<Record<string, unknown>>>(
+        conversation?.kind === 'team' ? 'list_chat_timeline' : 'list_chat_messages', params,
+      )
       if (reqGen !== msgGeneration || auth.user?.id !== uid || selectedConversationId.value !== conversationId) {
         return
       }
@@ -597,8 +601,10 @@ export const useChatStore = defineStore('chat', () => {
       unavailable.value = false
 
       const newLastId = nextMessages[nextMessages.length - 1]?.id
-      if (newLastId && !search && isViewVisible() && lastSeen.get(conversationId) !== newLastId) {
-        void markSeen(conversationId, newLastId)
+      // System activity IDs are not message IDs and do not produce read receipts.
+      const lastMessageId = nextMessages.slice().reverse().find(m => !m.system_event)?.id
+      if (lastMessageId && !search && isViewVisible() && lastSeen.get(conversationId) !== lastMessageId) {
+        void markSeen(conversationId, lastMessageId)
       }
       if (options.silent && newLastId && newLastId !== prevLastId) {
         dispatchChatDomEvent('chat-realtime-message', { conversationId })
@@ -677,6 +683,10 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function sendMessage(input: SendChatMessageInput) {
+    const conversation = conversations.value.find(c => c.id === input.conversationId)
+    if (conversation?.kind === 'dm' && (conversation.is_peer_blocked || conversation.can_send_message === false)) {
+      return { success: false, code: 'USER_BLOCKED', message: null }
+    }
     const generation = sessionGeneration
     sending.value = true
     error.value = ''
@@ -711,6 +721,11 @@ export const useChatStore = defineStore('chat', () => {
       if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
       const code = extractCode(err)
       error.value = code
+      if (code === 'USER_BLOCKED') {
+        const current = conversations.value.find(c => c.id === input.conversationId)
+        if (current?.kind === 'dm') current.can_send_message = false
+        void loadConversations(searchQuery.value, filter.value, { silent: true })
+      }
       return { success: false, code, message: null }
     } finally {
       if (generation === sessionGeneration) sending.value = false
