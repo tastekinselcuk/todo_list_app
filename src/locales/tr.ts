@@ -1812,6 +1812,7 @@ dashboard: {
     noQuickContacts: 'Henüz bağlantın veya ortak grup üyen yok. Yukarıdan kullanıcı adıyla arayabilirsin.',
     notifUnavailable: 'Mesaj artık mevcut değil.',
     notifChatMessage: '{actor} sana doğrudan mesaj gönderdi: “{preview}”',
+    notifGroupChatMessage: '{actor}, “{group}” grubunda mesaj gönderdi: “{preview}”',
     notifChatMention: '{actor} seni “{group}” sohbetinde etiketledi: “{preview}”',
     errors: {
       DM_NOT_ALLOWED: 'Bu kullanıcının gizlilik ayarları nedeniyle doğrudan mesaj başlatılamıyor.',

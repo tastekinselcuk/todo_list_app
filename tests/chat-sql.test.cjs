@@ -585,6 +585,8 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
         pinned: false,
         favorited: false,
         archived: false,
+        is_peer_blocked: false,
+        can_send_message: true,
         custom_list_ids: [],
         created_at: new Date().toISOString(),
       },
@@ -607,6 +609,8 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
     unavailable: false,
     error: '',
     loadCalls: [],
+    sendCalls: [],
+    unblockCalls: [],
     async loadConversations(search = '', filter = 'all') {
       this.searchQuery = search
       this.filter = filter
@@ -617,7 +621,7 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
     },
     async loadMessages() {},
     async openDirectMessage() { return { success: true } },
-    async sendMessage() { return { success: true } },
+    async sendMessage(input) { this.sendCalls.push(input); return { success: true } },
     async editMessage() { return { success: true } },
     async deleteMessage() { return { success: true } },
     async toggleReaction() { return { success: true } },
@@ -655,7 +659,12 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
             '@/stores/profile': {
               useProfileStore: () => ({
                 async blockUser() { return { success: true, code: '' } },
-                async unblockUser() { return { success: true, code: '' } },
+                async unblockUser(uid) {
+                  chatStoreStub.unblockCalls.push(uid)
+                  chatStoreStub.conversations[0].is_peer_blocked = false
+                  chatStoreStub.conversations[0].can_send_message = true
+                  return { success: true, code: '' }
+                },
               }),
             },
             '@/stores/presence': { usePresenceStore: () => ({ isOnline: () => false, start() {}, stop() {} }) },
@@ -717,9 +726,53 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
     await vue.nextTick()
     assert.ok(doc.querySelector('[data-chat-filter-overflow-menu] [data-chat-filter="team"]'))
 
+    chatStoreStub.selectedConversationId = 'conv-1'
+    await vue.nextTick()
+    const conv = chatStoreStub.conversations[0]
+    const composer = () => doc.querySelector('[data-chat-composer]')
+    assert.ok(composer())
+    assert.equal(composer().disabled,false)
+    conv.is_peer_blocked = true
+    conv.can_send_message = false
+    await vue.nextTick()
+    assert.equal(composer().disabled,true)
+    assert.match(doc.querySelector('[data-chat-composer-unavailable]').textContent,/Bu kullanıcıyı engelledin/)
+    composer().dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Enter',bubbles:true}))
+    assert.equal(chatStoreStub.sendCalls.length,0)
+    doc.querySelector('[data-chat-composer-unblock]').click()
+    await new Promise(setImmediate)
+    await vue.nextTick()
+    assert.deepEqual(chatStoreStub.unblockCalls,[BOB])
+    assert.equal(composer().disabled,false)
+    conv.can_send_message = false
+    await vue.nextTick()
+    assert.equal(composer().disabled,true)
+    assert.match(doc.querySelector('[data-chat-composer-unavailable]').textContent,/Bu sohbette şu anda mesaj gönderilemiyor/)
+    assert.equal(doc.querySelector('[data-chat-composer-unblock]'),null)
+    conv.can_send_message = true
+    await vue.nextTick()
+    assert.equal(composer().disabled,false)
     i18n.global.locale.value = 'en'
     await vue.nextTick()
     assert.equal(doc.querySelector('h1')?.textContent, 'Chat & Channels')
+
+    // The authoritative activity projection appears as an informational
+    // timeline pill, never as an actionable, editable chat message.
+    chatStoreStub.conversations[0].kind = 'team'
+    chatStoreStub.conversations[0].team_id = 'synthetic-team'
+    chatStoreStub.selectedConversationId = 'conv-1'
+    chatStoreStub.messages = [{
+      id: 'synthetic-activity', conversation_id: 'conv-1', system_event: 'member_joined',
+      sender_id: '', sender_username: 'chat.test.one', sender_display_name: 'Chat Test One',
+      body: '', mentions: [], reactions: [], seen_by: [], created_at: new Date().toISOString(),
+    }]
+    await vue.nextTick()
+    assert.match(doc.querySelector('[data-chat-system-event="member_joined"]')?.textContent || '', /Chat Test One joined the group/)
+    assert.equal(doc.querySelector('[data-message-id="synthetic-activity"]'), null)
+    i18n.global.locale.value = 'tr'
+    await vue.nextTick()
+    assert.match(doc.querySelector('[data-chat-system-event="member_joined"]')?.textContent || '', /Chat Test One gruba katıldı/)
+    assert.deepEqual(errors, [])
   } finally {
     app.unmount()
     dom.window.close()

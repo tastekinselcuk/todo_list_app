@@ -1808,6 +1808,7 @@ dashboard: {
     noQuickContacts: 'No connections or teammates yet. Search by username above.',
     notifUnavailable: 'This message is no longer available.',
     notifChatMessage: '{actor} sent you a direct message: “{preview}”',
+    notifGroupChatMessage: '{actor} in “{group}”: “{preview}”',
     notifChatMention: '{actor} mentioned you in “{group}”: “{preview}”',
     errors: {
       DM_NOT_ALLOWED: 'This user’s privacy settings do not allow starting a direct message.',
