@@ -126,12 +126,14 @@ export interface AiAdapterMessage {
   content?: string
   toolCalls?: AiToolCall[]
   toolResults?: AiToolResult[]
+  geminiParts?: Array<Record<string, unknown>>
 }
 
 export interface AiAdapterResult {
   rawText: string
   parsed: Record<string, unknown> | null
   toolCalls: AiToolCall[]
+  geminiParts?: Array<Record<string, unknown>>
   usage?: {
     input_tokens?: number
     output_tokens?: number
@@ -148,6 +150,7 @@ export class AiProviderError extends Error {
     | 'PROVIDER_TIMEOUT'
   provider: AiProviderId
   status?: number
+  upstreamCode?: string
 
   constructor(
     code: AiProviderError['code'],

@@ -3,6 +3,7 @@ import { isCreate, actionContract } from './capabilities.ts'
 import { SEMANTIC_INTENT_INSTRUCTIONS, parseSemanticIntent, routesMatchActions, routeAllowsOption, explicitNoWrite, type AiSemanticIntent } from './intent.ts'
 import { WORKFLOW_INSTRUCTIONS, workflowReady } from './workflow.ts'
 import { runAgentLoop } from './agentLoop.ts'
+import { normalizeProviderModel, diagnosticModel } from './adapters.ts'
 import { applyActionRiskPolicy, buildApplicationContextSummary, normalizeModuleId, isActionInScope, scopedModules, isModuleAvailable } from './registry.ts'
 import { resolveAuthoritativeTime } from './time.ts'
 import {
@@ -459,10 +460,10 @@ export function aiAssistantHandler(deps: AiAssistantDependencies) {
         typeof body.provider === 'string' && ALLOWED_PROVIDERS.has(body.provider as AiProviderId)
           ? (body.provider as AiProviderId)
           : creds.provider || 'gemini'
-      const requestedModel =
+      const requestedModel = normalizeProviderModel(requestedProvider,
         typeof body.model === 'string' && body.model.trim().length > 0
           ? body.model.trim().slice(0, 120)
-          : creds.model || 'gemini-2.5-flash'
+          : requestedProvider === creds.provider ? creds.model : undefined)
       const writeMode: AiWriteMode = creds.write_mode === 'auto_apply' ? 'auto_apply' : 'ask_before_write'
 
       const apiKey =
@@ -634,14 +635,17 @@ export function aiAssistantHandler(deps: AiAssistantDependencies) {
                   : pErr.code === 'PROVIDER_TIMEOUT'
                     ? 504
                     : 502
+            console.warn('AI_PROVIDER_FAILURE', { provider: requestedProvider, model: diagnosticModel(requestedProvider, requestedModel), code: pErr.code, status: pErr.status ?? null, upstream_code: pErr.upstreamCode ?? null })
             return response(status, {
               ok: false,
               error: pErr.code,
               provider: requestedProvider,
               model: requestedModel,
-              message: pErr.message,
+              provider_status: pErr.status ?? null,
+              provider_code: pErr.upstreamCode ?? null,
             })
           }
+          console.warn('AI_PROVIDER_FAILURE', { provider: requestedProvider, model: diagnosticModel(requestedProvider, requestedModel), code: 'PROVIDER_UNAVAILABLE', status: null })
           return response(502, {
             ok: false,
             error: 'PROVIDER_UNAVAILABLE',

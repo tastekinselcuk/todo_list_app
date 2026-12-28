@@ -59,7 +59,7 @@ interface CredentialRow {
 export async function resolveProtectedRuntimeCredentials(uid: string, secret: string | undefined, rpc: Rpc): Promise<AiRuntimeCredentials> {
   for(let attempt=0;attempt<3;attempt++){
     const row=(await rpc('ai_resolve_runtime_credentials',{uid}) || {
-      provider:'gemini',model:'gemini-2.5-flash',write_mode:'ask_before_write'
+      provider:'gemini',model:'gemini-3.5-flash-lite',write_mode:'ask_before_write'
     }) as CredentialRow
     const keys: Partial<Record<AiProviderId,string>> = {}
     const ciphertexts: Partial<Record<AiProviderId,string>> = {}

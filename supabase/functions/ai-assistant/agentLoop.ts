@@ -104,11 +104,12 @@ export async function runAgentLoop(input: AgentLoopInput): Promise<AgentLoopOutp
       }
     }
 
-    if (result.toolCalls.length>16 || JSON.stringify(result.toolCalls).length>32_000) return stopped('budget')
+    if (result.toolCalls.length>16 || JSON.stringify(result.toolCalls).length>32_000 || JSON.stringify(result.geminiParts||[]).length>120_000) return stopped('budget')
     messages.push({
       role: 'assistant',
       content: result.rawText || undefined,
       toolCalls: result.toolCalls,
+      ...(result.geminiParts ? { geminiParts: result.geminiParts } : {}),
     })
 
     const toolResults = []

@@ -232,8 +232,8 @@ export interface AiAssistantResponse {
 
 export const PROVIDER_MODELS: Record<AiProviderId, Array<{ id: string; label: string }>> = {
   gemini: [
-    { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Hızlı & Dengeli)' },
-    { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Derin Analiz)' },
+    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Hızlı & Verimli)' },
+    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Kapsamlı Analiz)' },
   ],
   openai: [
     { id: 'gpt-4.1-mini', label: 'GPT-4.1 Mini (Hızlı & Verimli)' },
@@ -258,7 +258,7 @@ export function clearLegacyAiLocalData(): void {
 export function defaultAiSettings(): AiSettingsState {
   return {
     provider: 'gemini',
-    model: 'gemini-2.5-flash',
+    model: PROVIDER_MODELS.gemini[0].id,
     write_mode: 'ask_before_write',
     configured_providers: {
       gemini: false,
@@ -3130,12 +3130,22 @@ export async function fetchAiSettings(client: any = supabase): Promise<AiSetting
   return serverAiSettingsState(data)
 }
 
+// Keep old saved model IDs usable without saving or rotating the credential.
+export function normalizeAiSettingsModel(provider: AiProviderId, model?: string): string {
+  const value = model?.trim() || PROVIDER_MODELS[provider][0].id
+  if (provider !== 'gemini') return value
+  const id = value.replace(/^models\//, '')
+  if (['gemini-2.5-flash','gemini-2.0-flash','gemini-2.0-flash-001','gemini-2.0-flash-lite','gemini-2.0-flash-lite-001'].includes(id)) return 'gemini-3.5-flash-lite'
+  if (id === 'gemini-2.5-pro') return 'gemini-3.8-flash'
+  return id
+}
+
 function serverAiSettingsState(data: any): AiSettingsState {
   const defaults = defaultAiSettings()
   const provider = (['gemini', 'openai', 'anthropic'].includes(data?.provider) ? data.provider : defaults.provider) as AiProviderId
   return {
     provider,
-    model: String(data?.model || defaults.model),
+    model: normalizeAiSettingsModel(provider, typeof data?.model === 'string' ? data.model : undefined),
     write_mode: data?.write_mode === 'auto_apply' ? 'auto_apply' : 'ask_before_write',
     configured_providers: {
       gemini: Boolean(data?.configured_providers?.gemini),
@@ -3167,14 +3177,14 @@ export async function saveAiSettings(
     // Never retry through the browser RPC or persist it locally on failure.
     if (typeof client?.functions?.invoke !== 'function') throw new Error('AI_CREDENTIAL_ENCRYPTION_REQUIRED')
     const {data,error}=await client.functions.invoke('ai-assistant',{body:{
-      kind:'credential_save',provider:payload.provider,model:payload.model,write_mode:payload.write_mode,api_key:key
+      kind:'credential_save',provider:payload.provider,model:normalizeAiSettingsModel(payload.provider,payload.model),write_mode:payload.write_mode,api_key:key
     }})
     if (error || !data?.ok || !data?.settings) throw new Error(data?.error || 'AI_CREDENTIAL_ENCRYPTION_REQUIRED')
     return serverAiSettingsState(data.settings)
   }
   const { data, error } = await client.rpc('ai_settings_save', {
     provider: payload.provider,
-    model: payload.model,
+    model: normalizeAiSettingsModel(payload.provider,payload.model),
     write_mode: payload.write_mode,
     api_key: null,
     clear_provider: payload.clear_key ? payload.provider : null,

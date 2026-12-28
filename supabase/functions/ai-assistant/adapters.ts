@@ -9,9 +9,8 @@ import {
 } from './types.ts'
 
 export const AI_MODEL_CATALOG: AiModelCapability[] = [
-  { id: 'gemini-2.5-flash', provider: 'gemini', label: 'Gemini 2.5 Flash', supportsTools: true, supportsJsonMode: true, supportsTemperature: true },
-  { id: 'gemini-2.5-pro', provider: 'gemini', label: 'Gemini 2.5 Pro', supportsTools: true, supportsJsonMode: true, supportsTemperature: true },
-  { id: 'gemini-2.0-flash', provider: 'gemini', label: 'Gemini 2.0 Flash', supportsTools: true, supportsJsonMode: true, supportsTemperature: true },
+  { id: 'gemini-3.5-flash-lite', provider: 'gemini', label: 'Gemini 3.5 Flash-Lite', supportsTools: true, supportsJsonMode: true, supportsTemperature: false },
+  { id: 'gemini-3.8-flash', provider: 'gemini', label: 'Gemini 3.8 Flash', supportsTools: true, supportsJsonMode: true, supportsTemperature: false },
   { id: 'gpt-4.1-mini', provider: 'openai', label: 'GPT-4.1 Mini', supportsTools: true, supportsJsonMode: true, supportsTemperature: true },
   { id: 'gpt-4.1', provider: 'openai', label: 'GPT-4.1', supportsTools: true, supportsJsonMode: true, supportsTemperature: true },
   { id: 'gpt-4o-mini', provider: 'openai', label: 'GPT-4o Mini', supportsTools: true, supportsJsonMode: true, supportsTemperature: true },
@@ -20,7 +19,21 @@ export const AI_MODEL_CATALOG: AiModelCapability[] = [
   { id: 'claude-3-5-sonnet-latest', provider: 'anthropic', label: 'Claude 3.5 Sonnet', supportsTools: true, supportsJsonMode: false, supportsTemperature: true },
 ]
 
+/** Translate retired Gemini IDs at runtime; never change a user's provider or key. */
+export function normalizeProviderModel(provider: AiProviderId, model?: string): string {
+  const fallback = AI_MODEL_CATALOG.find(m => m.provider === provider)?.id || 'gemini-3.5-flash-lite'
+  const value = model?.trim() || fallback
+  if (provider !== 'gemini') return value
+  const id = value.replace(/^models\//, '')
+  if (['gemini-2.5-flash','gemini-2.0-flash','gemini-2.0-flash-001','gemini-2.0-flash-lite','gemini-2.0-flash-lite-001'].includes(id)) return 'gemini-3.5-flash-lite'
+  if (id === 'gemini-2.5-pro') return 'gemini-3.8-flash'
+  return id
+}
+export function diagnosticModel(provider: AiProviderId, model: string): string {
+  return AI_MODEL_CATALOG.some(m => m.provider === provider && m.id === model) ? model : 'custom'
+}
 export function getModelCapability(provider: AiProviderId, model: string): AiModelCapability {
+  model = normalizeProviderModel(provider, model)
   const found = AI_MODEL_CATALOG.find(m => m.provider === provider && m.id === model)
   if (found) return found
   const isReasoningOnly = /^(o1|o3|o4|gpt-5)/i.test(model)
@@ -30,7 +43,7 @@ export function getModelCapability(provider: AiProviderId, model: string): AiMod
     label: model,
     supportsTools: true,
     supportsJsonMode: provider !== 'anthropic',
-    supportsTemperature: !isReasoningOnly,
+    supportsTemperature: provider !== 'gemini' && !isReasoningOnly,
   }
 }
 
@@ -110,7 +123,8 @@ const geminiAdapter: AiProviderAdapter = {
       if (msg.role === 'user') {
         contents.push({ role: 'user', parts: [{ text: msg.content || '' }] })
       } else if (msg.role === 'assistant') {
-        const parts: Array<Record<string, unknown>> = []
+        const parts: Array<Record<string, unknown>> = msg.geminiParts || []
+        if (msg.geminiParts?.length) { contents.push({ role: 'model', parts }); continue }
         if (msg.content) parts.push({ text: msg.content })
         for (const tc of msg.toolCalls || []) {
           parts.push({
@@ -125,6 +139,7 @@ const geminiAdapter: AiProviderAdapter = {
           parts: msg.toolResults.map(r => ({
             functionResponse: {
               name: r.name,
+              ...(r.call_id.startsWith('gem-native:') ? { id: r.call_id.slice(11) } : {}),
               response: r.ok ? { result: r.data ?? null } : { error: r.error || 'TOOL_ERROR' },
             },
           })),
@@ -134,9 +149,7 @@ const geminiAdapter: AiProviderAdapter = {
 
     const generationConfig: Record<string, unknown> = {}
     if (input.maxOutputTokens) generationConfig.maxOutputTokens=input.maxOutputTokens
-    if (cap.supportsTemperature && typeof input.temperature === 'number') {
-      generationConfig.temperature = input.temperature
-    }
+    // Gemini 3.5+ retires sampling parameters; use model defaults.
     if (input.forceJsonResponse && cap.supportsJsonMode && !input.tools?.length) {
       generationConfig.responseMimeType = 'application/json'
     }
@@ -155,7 +168,7 @@ const geminiAdapter: AiProviderAdapter = {
             return {
               name: t.name,
               description: t.description,
-              ...(hasProps ? { parameters: t.parameters } : {}),
+              ...(hasProps ? { parametersJsonSchema: t.parameters } : {}),
             }
           }),
         },
@@ -164,7 +177,7 @@ const geminiAdapter: AiProviderAdapter = {
 
     try {
       const res = await fetchFn(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(input.model)}:generateContent`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cap.id)}:generateContent`,
         {
           method: 'POST',
           signal,
@@ -175,7 +188,15 @@ const geminiAdapter: AiProviderAdapter = {
           body: JSON.stringify(body),
         },
       )
-      if (!res.ok) throw mapHttpError('gemini', res.status, await readHttpErrorDetail(res))
+      if (!res.ok) {
+        const err = mapHttpError('gemini', res.status)
+        // Google's structured canonical code is useful diagnostically. Never retain its raw message.
+        try {
+          const upstream = (await res.json())?.error?.status
+          if (typeof upstream === 'string' && ['INVALID_ARGUMENT','NOT_FOUND','PERMISSION_DENIED','UNAUTHENTICATED','RESOURCE_EXHAUSTED','FAILED_PRECONDITION','UNAVAILABLE','INTERNAL','DEADLINE_EXCEEDED','CANCELLED','ABORTED'].includes(upstream)) err.upstreamCode = upstream
+        } catch { /* Some upstream errors contain no JSON. */ }
+        throw err
+      }
       const data = await res.json()
       const parts = Array.isArray(data?.candidates?.[0]?.content?.parts) ? data.candidates[0].content.parts : []
       const toolCalls: AiToolCall[] = []
@@ -187,7 +208,7 @@ const geminiAdapter: AiProviderAdapter = {
         if (part.functionCall && typeof part.functionCall.name === 'string') {
           idx += 1
           toolCalls.push({
-            id: `gem-call-${idx}`,
+            id: typeof part.functionCall.id === 'string' && part.functionCall.id ? 'gem-native:' + part.functionCall.id : `gem-call-${idx}`,
             name: part.functionCall.name,
             args:
               part.functionCall.args && typeof part.functionCall.args === 'object'
@@ -208,6 +229,8 @@ const geminiAdapter: AiProviderAdapter = {
         rawText,
         parsed,
         toolCalls,
+        // Provider continuation only: preserve ordered parts/signatures exactly, never expose in user output.
+        ...(toolCalls.length ? { geminiParts: parts } : {}),
         usage: data?.usageMetadata
           ? {
               input_tokens: data.usageMetadata.promptTokenCount,
