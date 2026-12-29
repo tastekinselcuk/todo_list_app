@@ -14,7 +14,7 @@
       class="grid h-full min-h-0 w-full flex-1 grid-cols-1 gap-2 overflow-hidden lg:gap-3 lg:grid-cols-[350px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)]"
     >
       <!-- LEFT MASTER PANE: TITLE, SEARCH, SEGMENTED TABS & CONVERSATIONS -->
-      <aside class="min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border/60 bg-card/80" :class="activeMainTab === 'communities' && selectedCommunityId ? 'hidden lg:flex' : 'flex'">
+      <aside class="min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border/60 bg-card/80" :class="selectedConv ? 'hidden lg:flex' : 'flex'">
         <!-- Integrated Header inside Left Pane (no wasted vertical page title above) -->
         <div class="shrink-0 space-y-3 border-b border-border/45 px-4 pb-3 pt-4">
           <div class="flex items-center justify-between gap-2">
@@ -34,63 +34,29 @@
                 class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-40"
                 :title="t('community.refresh')"
                 :aria-label="t('community.refresh')"
-                 :disabled="chatStore.busy || teamsStore.busy || teamsStore.detailBusy"
+                 :disabled="chatStore.busy || teamsStore.busy"
                 @click="refreshActiveTab"
               >
-                <RefreshCw class="h-3.5 w-3.5" :class="(chatStore.busy || teamsStore.busy || teamsStore.detailBusy) && 'animate-spin motion-reduce:animate-none'" />
+                <RefreshCw class="h-3.5 w-3.5" :class="(chatStore.busy || teamsStore.busy) && 'animate-spin motion-reduce:animate-none'" />
               </button>
 
               <button
                 type="button"
                 data-new-chat-btn
                 class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-medium text-primary-foreground shadow-xs transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-45"
-                @click="activeMainTab === 'communities' ? openCreateCommunityModal() : openNewDmModal()"
+                @click="openNewDmModal()"
               >
-                <Plus v-if="activeMainTab === 'communities'" class="h-3.5 w-3.5" />
-                <MessageSquarePlus v-else class="h-3.5 w-3.5" />
-                <span>{{ activeMainTab === 'communities' ? uiCopy.newCommunityBtn : t('chat.newDirectMessage') }}</span>
+                <MessageSquarePlus class="h-3.5 w-3.5" />
+                <span>{{ t('chat.newDirectMessage') }}</span>
               </button>
             </div>
           </div>
 
-          <!-- Main Mode Switcher: Sohbetler vs Topluluklar (Tandem & WhatsApp Kanallar Standard) -->
-          <div class="grid grid-cols-2 gap-1 rounded-xl border border-border/50 bg-muted/40 p-1">
-            <button
-              type="button"
-              class="flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition-all"
-              :class="
-                activeMainTab === 'chats'
-                  ? 'border border-border/40 bg-card text-foreground shadow-2xs'
-                  : 'text-muted-foreground hover:text-foreground'
-              "
-              @click="activeMainTab = 'chats'"
-            >
-              <MessagesSquare class="h-3.5 w-3.5" />
-              <span>{{ uiCopy.chatsTabTitle }}</span>
-              <span
-                v-if="chatStore.totalUnreadCount > 0"
-                class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary/15 px-1 text-[10px] font-bold text-primary"
-              >
-                {{ chatStore.totalUnreadCount }}
-              </span>
-            </button>
-            <button
-              type="button"
-              class="flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition-all"
-              :class="
-                activeMainTab === 'communities'
-                  ? 'border border-border/40 bg-card text-foreground shadow-2xs'
-                  : 'text-muted-foreground hover:text-foreground'
-              "
-              @click="switchToCommunities"
-            >
-              <Users class="h-3.5 w-3.5" />
-              <span>{{ uiCopy.communitiesTabTitle }}</span>
-            </button>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" data-new-group-btn class="rounded-lg border border-border/60 px-3 py-1.5 text-xs font-medium hover:bg-muted" @click="openCreateGroupModal">{{ groupText.newGroup }}</button>
+            <button type="button" data-join-group-btn class="rounded-lg border border-border/60 px-3 py-1.5 text-xs font-medium hover:bg-muted" @click="joinGroupModalOpen = true">{{ groupText.join }}</button>
           </div>
-
-          <!-- Chat Search & Filters (Shown when activeMainTab === 'chats') -->
-          <template v-if="activeMainTab === 'chats'">
+          <!-- Chat Search & Filters -->
             <!-- Search Input -->
             <div
               class="flex h-9 items-center gap-2 rounded-xl border border-transparent bg-muted/45 px-3 transition-colors focus-within:border-primary/35 focus-within:bg-background focus-within:ring-2 focus-within:ring-primary/10"
@@ -245,41 +211,11 @@
                 </div>
               </div>
             </div>
-          </template>
-
-          <!-- Communities Search & Filters (Shown when activeMainTab === 'communities') -->
-          <template v-else>
-            <div
-              class="flex h-9 items-center gap-2 rounded-xl border border-transparent bg-muted/45 px-3 transition-colors focus-within:border-primary/35 focus-within:bg-background focus-within:ring-2 focus-within:ring-primary/10"
-            >
-              <Search class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              <input
-                v-model="communitySearchInput"
-                type="text"
-                inputmode="search"
-                autocomplete="off"
-                spellcheck="false"
-                class="min-w-0 flex-1 border-0 bg-transparent text-xs text-foreground !outline-none focus:ring-0 placeholder:text-muted-foreground/70 [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
-                :placeholder="uiCopy.communitySearchPlaceholder"
-                :aria-label="uiCopy.communitySearchPlaceholder"
-              />
-              <button
-                v-if="communitySearchInput"
-                type="button"
-                class="rounded p-0.5 text-muted-foreground hover:text-foreground"
-                :aria-label="t('common.close')"
-                @click="communitySearchInput = ''"
-              >
-                <X class="h-3 w-3" />
-              </button>
-            </div>
-          </template>
         </div>
 
-        <!-- Left Pane Body: Conversation Roster OR Community Sidebar Roster -->
+        <!-- Left Pane Body: Conversation Roster -->
         <div class="min-h-0 flex-1 overflow-y-auto px-2 py-2">
           <!-- CHATS ROSTER -->
-          <template v-if="activeMainTab === 'chats'">
           <div v-if="chatStore.conversations.length" class="space-y-0.5">
             <div
               v-for="conv in chatStore.conversations"
@@ -582,131 +518,13 @@
             <p class="text-xs font-medium text-foreground">{{ t('chat.noConversations') }}</p>
             <p class="mt-1 text-[11px] leading-relaxed text-muted-foreground">{{ t('chat.noConversationsHint') }}</p>
           </div>
-          </template>
-
-          <!-- COMMUNITY SIDEBAR ROSTER (WhatsApp Kanallar Style) -->
-          <template v-else>
-            <div class="space-y-4">
-              <!-- SECTION 1: Katıldığım Topluluklar -->
-              <div v-if="joinedCommunityTeams.length" class="space-y-1">
-                <div class="flex items-center justify-between px-2 py-1">
-                  <span class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    {{ uiCopy.joinedCommunitiesTitle(joinedCommunityTeams.length) }}
-                  </span>
-                </div>
-
-                <div
-                  v-for="team in joinedCommunityTeams"
-                  :key="team.id"
-                  role="button"
-                  tabindex="0"
-                  class="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors"
-                  :class="selectedCommunityId === team.id ? 'bg-primary/10 text-primary ring-1 ring-primary/25 font-semibold' : 'hover:bg-muted/45'"
-                  @click="selectCommunity(team.id)"
-                  @keydown.enter.self.prevent="selectCommunity(team.id)"
-                  @keydown.space.self.prevent="selectCommunity(team.id)"
-                >
-                  <div class="flex min-w-0 items-center gap-3">
-                    <div class="relative shrink-0">
-                      <GroupAvatar
-                        :name="team.name"
-                        :tone="team.avatar_tone"
-                        :url="team.avatar_url"
-                        size="md"
-                        class="!h-11 !w-11 !rounded-2xl"
-                      />
-                    </div>
-                    <div class="min-w-0 flex-1">
-                      <p class="truncate text-[13px] font-semibold leading-5 tracking-tight text-foreground">{{ team.name }}</p>
-                      <p class="truncate text-xs leading-5 text-muted-foreground">
-                        {{ t('community.memberCountShort', { count: team.member_count }) }}
-                      </p>
-                    </div>
-                  </div>
-
-                  <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" />
-                </div>
-              </div>
-
-              <!-- SECTION 2: Önerilen Topluluklar (WhatsApp Channels Style with Standard Button) -->
-              <div v-if="displayedDiscoverCommunityGroups.length" class="space-y-1">
-                <div class="flex items-center justify-between px-2 py-1">
-                  <span class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    {{ uiCopy.suggestedCommunitiesTitle }}
-                  </span>
-                </div>
-
-                <div
-                  v-for="grp in displayedDiscoverCommunityGroups"
-                  :key="grp.id"
-                  role="button"
-                  tabindex="0"
-                  class="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors"
-                  :class="selectedCommunityId === grp.id ? 'bg-primary/10 text-primary ring-1 ring-primary/25 font-semibold' : 'hover:bg-muted/45'"
-                  @click="selectCommunity(grp.id)"
-                  @keydown.enter.self.prevent="selectCommunity(grp.id)"
-                  @keydown.space.self.prevent="selectCommunity(grp.id)"
-                >
-                  <div class="flex min-w-0 items-center gap-3">
-                    <GroupAvatar
-                      :name="grp.name"
-                      :tone="grp.avatar_tone"
-                      :url="grp.avatar_url"
-                      size="md"
-                      class="!h-11 !w-11 !rounded-2xl shrink-0"
-                    />
-                    <div class="min-w-0 flex-1">
-                      <p class="truncate text-[13px] font-semibold leading-5 tracking-tight text-foreground">{{ grp.name }}</p>
-                      <p class="truncate text-xs leading-5 text-muted-foreground">
-                        {{ t(`community.categories.${grp.category}`) }} · {{ t('community.memberCountShort', { count: grp.member_count }) }}
-                      </p>
-                    </div>
-                  </div>
-
-                  <span v-if="grp.has_pending_request" class="shrink-0 rounded-lg bg-amber-500/10 px-2 py-1 text-[10px] text-amber-700 dark:text-amber-300">{{ t('community.pendingApproval') }}</span>
-                  <ChevronRight v-else class="h-4 w-4 shrink-0 text-muted-foreground" />
-                </div>
-              </div>
-
-              <details class="px-2 py-2 text-xs">
-                <summary class="cursor-pointer text-muted-foreground hover:text-foreground">{{ t('community.joinByCodeToggle') }}</summary>
-                <form class="mt-2 flex items-center gap-2" @submit.prevent="joinByCommunityCode">
-                  <input v-model="communityCode" maxlength="24" class="h-8 min-w-0 flex-1 rounded-lg border border-border/60 bg-background px-2 text-xs" :aria-label="t('community.joinByCodePlaceholder')" :placeholder="t('community.joinByCodePlaceholder')" />
-                  <button type="submit" class="rounded-lg bg-primary px-2.5 py-1.5 text-xs text-primary-foreground disabled:opacity-50" :disabled="teamsStore.busy || !communityCode.trim()">{{ t('community.joinByCodeButton') }}</button>
-                </form>
-              </details>
-
-              <!-- Empty state if search yields nothing -->
-              <div
-                v-if="!joinedCommunityTeams.length && !discoverCommunityGroups.length"
-                class="flex flex-col items-center justify-center px-4 py-8 text-center"
-              >
-                <Compass class="mb-2 h-6 w-6 text-muted-foreground/35" />
-                <p class="text-xs font-medium text-foreground">{{ uiCopy.noMatchingCommunities }}</p>
-                <p class="mt-1 text-[11px] text-muted-foreground">{{ uiCopy.noMatchingCommunitiesHint }}</p>
-              </div>
-
-              <!-- Bottom "Daha Fazlasını Keşfet" (WhatsApp Channels Style) -->
-              <div v-if="hasMoreDiscoverCommunities" class="pt-2 px-1">
-                <button
-                  type="button"
-                  class="flex w-full items-center justify-center gap-2 rounded-xl border border-border/60 bg-card/60 py-2.5 text-xs font-semibold text-foreground transition-all hover:bg-muted/60 active:scale-[0.98]"
-                  @click="loadMoreDiscoverCommunities"
-                >
-                  <Compass class="h-3.5 w-3.5 text-primary" />
-                  <span>{{ uiCopy.loadMoreCommunities }}</span>
-                </button>
-              </div>
-            </div>
-          </template>
         </div>
       </aside>
 
-      <!-- RIGHT DETAIL PANE: HEADER + CHAT CANVAS + SLIM COMPOSER BAR (OR COMMUNITY HUB) -->
+      <!-- RIGHT DETAIL PANE: HEADER + CHAT CANVAS + SLIM COMPOSER BAR -->
       <main class="min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border/60 bg-card/60"
-        :class="(activeMainTab === 'chats' && !selectedConv) || (activeMainTab === 'communities' && !selectedCommunityId) ? 'hidden lg:flex' : 'flex'">
+        :class="!selectedConv ? 'hidden lg:flex' : 'flex'">
         <!-- CHAT DETAIL CANVAS -->
-        <template v-if="activeMainTab === 'chats'">
           <div
             v-if="!selectedConv"
             class="chat-canvas flex flex-1 flex-col items-center justify-center p-8 text-center"
@@ -838,16 +656,6 @@
                 @click="messageSearchOpen ? closeMessageSearch() : openMessageSearch()"
               >
                 <Search class="h-4 w-4" />
-              </button>
-
-              <button
-                v-if="selectedConv.kind === 'team' && selectedConv.team_id"
-                type="button"
-                class="ml-1 inline-flex h-8 items-center gap-1.5 rounded-xl border border-border/55 bg-background/70 px-3 text-xs font-medium text-foreground transition-colors hover:border-primary/40 hover:text-primary"
-                @click="openGroupWorkspace(selectedConv.team_id)"
-              >
-                <span>{{ t('chat.openGroupWorkspace') }}</span>
-                <ArrowUpRight class="h-3.5 w-3.5" />
               </button>
 
               <!-- Active Chat Header More Actions Menu Trigger -->
@@ -1097,7 +905,7 @@
                   </span>
                 </div>
 
-                <!-- Read-only, server-verified community event, not a user message. -->
+                <!-- Read-only, server-verified group membership event, not a user message. -->
                 <div v-if="msg.system_event === 'member_joined'" data-chat-system-event="member_joined" class="my-2 flex justify-center">
                   <span class="rounded-full bg-card/80 px-3 py-1 text-center text-[11px] text-muted-foreground">
                     {{ t('community.activity.member_joined', { actor: msg.sender_display_name || (msg.sender_username ? '@' + msg.sender_username : t('social.someone')) }) }}
@@ -1897,132 +1705,42 @@
         </aside>
       </div>
     </template>
-  </template>
-
-  <!-- The same community detail is used from the roster, notifications and group-chat info. -->
-  <template v-else>
-    <div class="min-h-0 flex-1 overflow-y-auto">
-      <CommunityGroupsView
-        v-if="selectedCommunityId"
-        :key="selectedCommunityId"
-        embedded
-        :team-id="selectedCommunityId"
-        @close="selectedCommunityId = null"
-        @open-chat="jumpToGroupChat"
-      />
-      <div v-else class="flex h-full min-h-[300px] flex-col items-center justify-center p-5 text-center">
-        <Compass class="mb-2 h-7 w-7 text-muted-foreground/50" />
-        <h2 class="text-sm font-semibold">{{ t('community.selectCommunityTitle') }}</h2>
-        <p class="mt-1 text-xs text-muted-foreground">{{ t('community.selectCommunityDesc') }}</p>
-      </div>
-    </div>
-  </template>
       </main>
     </section>
 
-    <!-- CREATE COMMUNITY MODAL -->
-    <div
-      v-if="newCommunityModalOpen"
-      class="fixed inset-0 z-[90] flex items-center justify-center bg-background/60 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      :aria-label="uiCopy.createCommunityModalTitle"
-      @click.self="newCommunityModalOpen = false"
-    >
-      <div class="w-full max-w-md space-y-4 rounded-2xl border border-border/65 bg-card/95 p-5 shadow-2xl backdrop-blur-xl">
-        <header class="flex items-center justify-between border-b border-border/40 pb-3">
-          <div class="flex items-center gap-2">
-            <Users class="h-4 w-4 text-primary" />
-            <h2 class="text-sm font-semibold tracking-tight text-foreground">{{ uiCopy.createCommunityModalTitle }}</h2>
-          </div>
-          <button
-            type="button"
-            class="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-            :aria-label="t('common.close')"
-            @click="newCommunityModalOpen = false"
-          >
-            <X class="h-4 w-4" />
-          </button>
-        </header>
-
-        <form class="space-y-3.5" @submit.prevent="submitCreateCommunity">
-          <div class="space-y-1.5">
-            <label class="block text-xs font-medium text-foreground">{{ t('community.createModal.nameLabel') }}</label>
-            <input
-              v-model="newCommunityForm.name"
-              maxlength="80"
-              type="text"
-              required
-              class="w-full rounded-xl border border-border/60 bg-background/80 px-3 py-2 text-xs text-foreground outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/10"
-              :placeholder="t('community.createModal.namePlaceholder')"
-            />
-          </div>
-
-          <div class="space-y-1.5">
-            <label class="block text-xs font-medium text-foreground">{{ t('community.createModal.descriptionLabel') }}</label>
-            <textarea
-              v-model="newCommunityForm.description"
-              maxlength="240"
-              rows="2"
-              class="w-full rounded-xl border border-border/60 bg-background/80 px-3 py-2 text-xs text-foreground outline-none focus:border-primary/60"
-              :placeholder="t('community.createModal.descriptionPlaceholder')"
-            />
-          </div>
-
-          <div class="grid grid-cols-2 gap-3">
-            <div class="space-y-1.5">
-              <label class="block text-xs font-medium text-foreground">{{ t('community.createModal.categoryLabel') }}</label>
-              <select
-                v-model="newCommunityForm.category"
-                class="w-full rounded-xl border border-border/60 bg-background/80 px-3 py-2 text-xs text-foreground outline-none focus:border-primary/60"
-              >
-                <option value="exam">{{ t('community.categories.exam') }}</option>
-                <option value="coding">{{ t('community.categories.coding') }}</option>
-                <option value="language">{{ t('community.categories.language') }}</option>
-                <option value="academic">{{ t('community.categories.academic') }}</option>
-                <option value="business">{{ t('community.categories.business') }}</option>
-                <option value="design">{{ t('community.categories.design') }}</option>
-                <option value="general">{{ t('community.categories.general') }}</option>
-              </select>
-            </div>
-
-            <div class="space-y-1.5">
-              <label class="block text-xs font-medium text-foreground" for="community-visibility">{{ t('community.manage.visibilityLabel') }}</label>
-              <select id="community-visibility" v-model="newCommunityForm.visibility" class="w-full rounded-xl border border-border/60 bg-background/80 px-3 py-2 text-xs text-foreground">
-                <option v-for="visibility in communityVisibilities" :key="visibility" :value="visibility">{{ t(`community.visibility.${visibility}`) }}</option>
-              </select>
-            </div>
-            <div class="space-y-1.5">
-              <label class="block text-xs font-medium text-foreground" for="community-join-policy">{{ t('community.createModal.joinPolicyLabel') }}</label>
-              <select
-                id="community-join-policy" v-model="newCommunityForm.joinPolicy" :disabled="newCommunityForm.visibility === 'private'"
-                class="w-full rounded-xl border border-border/60 bg-background/80 px-3 py-2 text-xs text-foreground outline-none focus:border-primary/60"
-              >
-                <option value="open">{{ t('community.joinPolicy.open') }}</option>
-                <option value="approval">{{ t('community.joinPolicy.approval') }}</option>
-                <option value="invite_only">{{ t('community.joinPolicy.invite_only') }}</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="flex items-center justify-end gap-2 pt-2 border-t border-border/40">
-            <button
-              type="button"
-              class="rounded-xl border border-border/60 px-4 py-2 text-xs font-medium text-muted-foreground hover:bg-muted/50"
-              @click="newCommunityModalOpen = false"
-            >
-              {{ t('common.cancel') }}
-            </button>
-            <button
-              type="submit"
-              class="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-2xs transition-all hover:opacity-90 disabled:opacity-45"
-              :disabled="teamsStore.busy || !newCommunityForm.name.trim()"
-            >
-              <Plus class="h-3.5 w-3.5" />
-              <span>{{ t('community.createModal.submitButton') }}</span>
-            </button>
-          </div>
+    <!-- Private group chat creation / legacy group-code joining / management -->
+    <div v-if="newGroupModalOpen || joinGroupModalOpen || groupInfoId" class="fixed inset-0 z-[90] flex items-center justify-center bg-background/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" :aria-label="newGroupModalOpen ? groupText.newGroup : joinGroupModalOpen ? groupText.join : groupText.info">
+      <div class="max-h-[85vh] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl border border-border/65 bg-card p-5 shadow-xl">
+        <header class="flex items-center justify-between"><h2 class="text-sm font-semibold">{{ newGroupModalOpen ? groupText.newGroup : joinGroupModalOpen ? groupText.join : groupText.info }}</h2><button type="button" :aria-label="t('common.close')" @click="closeGroupModal"><X class="h-4 w-4" /></button></header>
+        <form v-if="newGroupModalOpen" class="space-y-3" @submit.prevent="submitCreateGroup">
+          <input v-model="newGroupName" :aria-label="groupText.name" :placeholder="groupText.name" required maxlength="80" class="w-full rounded-xl border border-border/60 bg-background px-3 py-2 text-xs" />
+          <button type="submit" class="rounded-xl bg-primary px-4 py-2 text-xs text-primary-foreground" :disabled="!newGroupName.trim() || teamsStore.busy">{{ groupText.create }}</button>
         </form>
+        <form v-else-if="joinGroupModalOpen" class="space-y-3" @submit.prevent="joinByGroupCode">
+          <input v-model="groupCode" :aria-label="groupText.code" :placeholder="groupText.code" maxlength="24" class="w-full rounded-xl border border-border/60 bg-background px-3 py-2 text-xs" />
+          <button type="submit" :disabled="!groupCode.trim() || teamsStore.busy" class="rounded-xl bg-primary px-4 py-2 text-xs text-primary-foreground">{{ groupText.join }}</button>
+        </form>
+        <template v-else-if="groupInfo">
+          <h3 class="text-sm font-semibold">{{ groupInfo.name }}</h3>
+          <p v-if="groupInfo.description" class="text-xs text-muted-foreground">{{ groupInfo.description }}</p>
+          <p v-if="groupInfo.group_code && groupInfo.visibility !== 'private'" class="rounded-lg bg-muted/50 px-2 py-1 text-xs">{{ groupText.code }}: {{ groupInfo.group_code }}</p>
+          <form v-if="canManageGroup" class="space-y-2" @submit.prevent="saveGroupInfo">
+            <input v-model="editGroupName" :aria-label="groupText.name" maxlength="80" required class="w-full rounded-xl border border-border/60 bg-background px-3 py-2 text-xs" />
+            <textarea v-model="editGroupDescription" :aria-label="groupText.description" maxlength="240" class="w-full rounded-xl border border-border/60 bg-background px-3 py-2 text-xs" />
+            <button type="submit" :disabled="teamsStore.busy || !editGroupName.trim()" class="rounded-lg border px-3 py-1 text-xs">{{ groupText.save }}</button>
+          </form>
+          <div v-for="req in (canManageGroup ? teamsStore.joinRequests.filter(req => req.team_id === groupInfoId && req.status === 'pending') : [])" :key="req.id" class="flex gap-2 text-xs">
+            <span>{{ req.display_name || req.username }}</span><button type="button" @click="respondGroupRequest(req.id,'approved')">{{ groupText.approve }}</button><button type="button" @click="respondGroupRequest(req.id,'declined')">{{ groupText.decline }}</button>
+          </div>
+          <UserSearchPicker v-if="canManageGroup" :placeholder="t('teams.inviteMemberPlaceholder')" :action-label="t('social.sendInvite')" :exclude-ids="groupInfo.members.map(m=>m.user_id)" :disabled="teamsStore.busy" @select="inviteGroupMember" />
+          <ul class="divide-y divide-border/50">
+            <li v-for="member in groupInfo.members" :key="member.user_id" class="flex items-center justify-between gap-2 py-2 text-xs">
+              <span>{{ member.display_name || member.username }}</span><span>{{ t('teams.roles.'+member.role) }}</span>
+              <button v-if="canManageGroup && member.role !== 'owner' && member.user_id !== auth.user?.id" type="button" class="text-destructive" :disabled="teamsStore.busy" @click="removeGroupMember(member.user_id)">{{ t('sharing.removeMember') }}</button>
+            </li>
+          </ul>
+        </template>
+        <p v-else class="text-xs text-muted-foreground">{{ t('app.loading') }}</p>
       </div>
     </div>
 
@@ -2310,7 +2028,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Archive,
   ArrowUpRight,
@@ -2324,7 +2042,6 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronRight,
-  Compass,
   Copy,
   CornerUpLeft,
   Eye,
@@ -2371,18 +2088,13 @@ import { usePresenceStore } from '@/stores/presence'
 import { useSocialStore } from '@/stores/social'
 import {
   useTeamsStore,
-  type GroupCategory,
-  type GroupJoinPolicy,
-  type GroupVisibility,
 } from '@/stores/teams'
 import { useUIStore } from '@/stores/ui'
 import { accountInitials, avatarClasses, openProfilePhotoPreview, type AvatarTone } from '@/lib/accountProfile'
 import { openPublicProfile } from '@/lib/publicProfile'
 import GroupAvatar from '@/components/ui/GroupAvatar.vue'
 import UserSearchPicker from '@/components/ui/UserSearchPicker.vue'
-import CommunityGroupsView from './CommunityGroupsView.vue'
 
-const props = defineProps<{ communityRequest?: { teamId: string; revision: number } | null; chatRequest?: number }>()
 defineEmits<{ 'enter-workspace': [module: string] }>()
 
 const { t, locale } = useI18n()
@@ -2462,40 +2174,33 @@ const newDmModalOpen = ref(false)
 const forwardModalMessage = ref<ChatMessage | null>(null)
 const forwardSearchInput = ref('')
 
-// Community Tab Integration State
-const activeMainTab = ref<'chats' | 'communities'>('chats')
-const communitySearchInput = ref('')
-const communityCode = ref('')
-
-const newCommunityModalOpen = ref(false)
-const newCommunityForm = reactive({
-  name: '',
-  description: '',
-  category: 'exam' as GroupCategory,
-  visibility: 'public' as GroupVisibility,
-  joinPolicy: 'open' as GroupJoinPolicy,
-})
-
-const communityVisibilities: GroupVisibility[] = ['public', 'unlisted', 'private']
-watch(() => newCommunityForm.visibility, visibility => {
-  if (visibility === 'private') newCommunityForm.joinPolicy = 'invite_only'
-})
-
+const newGroupModalOpen = ref(false)
+const joinGroupModalOpen = ref(false)
+const groupInfoId = ref<string | null>(null)
+const newGroupName = ref('')
+const editGroupName = ref('')
+const editGroupDescription = ref('')
+const groupCode = ref('')
+const groupText = computed(() => locale.value === 'tr'
+  ? {newGroup:'Yeni grup',join:'Gruba katıl',name:'Grup adı',code:'Grup kodu',create:'Oluştur',info:'Grup bilgisi',description:'Açıklama',save:'Kaydet',approve:'Onayla',decline:'Reddet'}
+  : {newGroup:'New group',join:'Join group',name:'Group name',code:'Group code',create:'Create',info:'Group info',description:'Description',save:'Save',approve:'Approve',decline:'Decline'})
+const groupInfo = computed(() => teamsStore.teams.find(team => team.id === groupInfoId.value))
+const canManageGroup = computed(() => groupInfo.value?.my_role === 'owner' || groupInfo.value?.my_role === 'admin')
 let convSearchTimer: ReturnType<typeof setTimeout> | undefined
 let highlightTimer: ReturnType<typeof setTimeout> | undefined
 
 const uiCopy = computed(() =>
   locale.value === 'tr'
     ? {
-        chatsTabTitle: 'Sohbetler',
-        communitiesTabTitle: 'Topluluklar',
-        communitySearchPlaceholder: 'Topluluk veya konu ara...',
-        joinedCommunitiesTitle: (count: number) => `Katıldığım Topluluklar (${count})`,
-        suggestedCommunitiesTitle: 'Önerilen Topluluklar',
-        newCommunityBtn: 'Yeni Topluluk',
-        createCommunityModalTitle: 'Yeni Topluluk Oluştur',
-        noMatchingCommunities: 'Eşleşen topluluk veya oda bulunamadı.',
-        noMatchingCommunitiesHint: 'Farklı bir arama terimi deneyebilir veya yeni bir topluluk kurabilirsiniz.',
+
+
+
+
+
+
+
+
+
         noMessagesPreview: 'Henüz mesaj yok',
         directChannelLabel: 'Doğrudan mesaj',
         today: 'Bugün',
@@ -2551,7 +2256,7 @@ const uiCopy = computed(() =>
         blockPeerConfirmTitle: 'Kullanıcıyı engelle',
         blockPeerConfirmBody: 'Bu kullanıcıyı engellediğinizde birbirinize doğrudan mesaj gönderemezsiniz. Engellemek istiyor musunuz?',
         leaveGroupConfirmTitle: 'Gruptan çık',
-        leaveGroupConfirmBody: 'Bu çalışma grubundan ve grup sohbetinden ayrılmak istediğinize emin misiniz?',
+        leaveGroupConfirmBody: 'Bu grup sohbetinden ayrılmak istediğinize emin misiniz?',
         deleteGroupConfirmTitle: 'Grubu sil',
         deleteGroupConfirmBody: 'Bu grup; sohbeti, üyelikleri ve paylaşılan grup verileriyle birlikte kalıcı olarak silinecek. Bu işlem geri alınamaz.',
         moreFiltersTitle: 'Diğer listeler ve filtreler',
@@ -2559,7 +2264,7 @@ const uiCopy = computed(() =>
         newListAction: 'Yeni liste',
         newListModalTitle: 'Yeni liste oluştur',
         listNameLabel: 'Liste adı',
-        listNamePlaceholder: 'Örn. İş, Aile, Çalışma Grubu...',
+        listNamePlaceholder: 'Örn. İş, Aile, Arkadaşlar...',
         listNameHint: 'Oluşturduğunuz her liste, Sohbetler sekmesinin üst kısmında bir filtre haline gelir.',
         selectChatsForListLabel: 'Dahil edilen sohbetler',
         selectedChatsSuffix: 'sohbet seçildi',
@@ -2586,18 +2291,18 @@ const uiCopy = computed(() =>
         searchInMessagesHint: 'Sohbet içindeki mesajları aramak için yukarıya yazın',
         noMessagesFound: 'Eşleşen mesaj bulunamadı',
         searchByDateTitle: 'Tarihe göre ara',
-        loadMoreCommunities: 'Daha Fazlasını Keşfet',
+
       }
     : {
-        chatsTabTitle: 'Chats',
-        communitiesTabTitle: 'Communities',
-        communitySearchPlaceholder: 'Search community, room or topic...',
-        joinedCommunitiesTitle: (count: number) => `Joined Communities (${count})`,
-        suggestedCommunitiesTitle: 'Suggested Communities',
-        newCommunityBtn: 'New Community',
-        createCommunityModalTitle: 'Create New Community',
-        noMatchingCommunities: 'No matching community or room found.',
-        noMatchingCommunitiesHint: 'Try a different search query or create a new community.',
+
+
+
+
+
+
+
+
+
         noMessagesPreview: 'No messages yet',
         directChannelLabel: 'Direct message',
         today: 'Today',
@@ -2653,7 +2358,7 @@ const uiCopy = computed(() =>
         blockPeerConfirmTitle: 'Block user',
         blockPeerConfirmBody: 'Blocked users will no longer be able to send you direct messages. Block this user?',
         leaveGroupConfirmTitle: 'Exit group',
-        leaveGroupConfirmBody: 'Are you sure you want to leave this study group and its group chat?',
+        leaveGroupConfirmBody: 'Are you sure you want to leave this group chat?',
         deleteGroupConfirmTitle: 'Delete group',
         deleteGroupConfirmBody: 'This group, its chat, memberships, and shared group data will be permanently deleted. This action cannot be undone.',
         moreFiltersTitle: 'More lists & filters',
@@ -2688,7 +2393,7 @@ const uiCopy = computed(() =>
         searchInMessagesHint: 'Type above to search messages in this chat',
         noMessagesFound: 'No matching messages found',
         searchByDateTitle: 'Search by date',
-        loadMoreCommunities: 'Explore More',
+
       },
 )
 
@@ -2738,7 +2443,7 @@ const latestPinnedPreview = computed(() => {
 
 const groupMemberSummary = computed(() => {
   const conv = selectedConv.value
-  const detail = teamsStore.selectedGroupDetail
+  const detail = teamsStore.teams.find(team => team.id === conv?.team_id)
   if (!conv || conv.kind !== 'team' || !detail || detail.id !== conv.team_id) return ''
   const names = detail.members
     .slice(0, 3)
@@ -2751,7 +2456,7 @@ const groupMemberSummary = computed(() => {
 
 const groupMentionCandidates = computed(() => {
   const conv = selectedConv.value
-  const detail = teamsStore.selectedGroupDetail
+  const detail = teamsStore.teams.find(team => team.id === conv?.team_id)
   if (!conv || conv.kind !== 'team' || !detail || detail.id !== conv.team_id) return []
   return detail.members
     .filter((m) => Boolean(m.username) && m.user_id !== auth.user?.id)
@@ -2782,51 +2487,6 @@ const quickContacts = computed(() => {
   }
   return list
 })
-
-const joinedCommunityTeams = computed(() => {
-  const q = communitySearchInput.value.trim().toLowerCase()
-  const teams = teamsStore.teams || []
-  if (!q) return teams
-  return teams.filter(
-    (t) => t.name.toLowerCase().includes(q) || t.description.toLowerCase().includes(q),
-  )
-})
-
-const discoverCommunityGroups = computed(() => {
-  const q = communitySearchInput.value.trim().toLowerCase()
-  const unjoined = (teamsStore.discoverGroups || []).filter((g) => !g.is_member)
-  if (!q) return unjoined
-  return unjoined.filter(
-    (g) =>
-      g.name.toLowerCase().includes(q) ||
-      g.description.toLowerCase().includes(q) ||
-      g.category?.toLowerCase().includes(q),
-  )
-})
-
-const visibleDiscoverLimit = ref(6)
-const hasMoreDiscoverCommunities = computed(() => discoverCommunityGroups.value.length > visibleDiscoverLimit.value)
-const displayedDiscoverCommunityGroups = computed(() =>
-  discoverCommunityGroups.value.slice(0, visibleDiscoverLimit.value),
-)
-
-function loadMoreDiscoverCommunities() {
-  visibleDiscoverLimit.value += 6
-}
-
-const selectedCommunityId = ref<string | null>(null)
-async function selectCommunity(id: string) {
-  selectedCommunityId.value = id
-  await teamsStore.loadGroupDetail(id, 'week')
-}
-
-watch(() => props.communityRequest, request => {
-  if (!request) return
-  activeMainTab.value = 'communities'
-  if (request.teamId) void selectCommunity(request.teamId)
-  else selectedCommunityId.value = null
-}, { immediate: true })
-watch(() => props.chatRequest, () => { if (!props.communityRequest) activeMainTab.value = 'chats' })
 
 interface BodySegment {
   text: string
@@ -2933,8 +2593,8 @@ async function handleSelectConversation(conv: ChatConversation) {
   messageSearchOpen.value = false
   const activeQuery = conversationSearchInput.value.trim().toLowerCase()
   await chatStore.selectConversation(conv.id)
-  if (activeMainTab.value === 'chats' && conv.kind === 'team' && conv.team_id) {
-    void teamsStore.loadGroupDetail(conv.team_id)
+  if (conv.kind === 'team' && conv.team_id) {
+    void teamsStore.loadTeams()
   }
   await nextTick()
   if (activeQuery) {
@@ -3331,8 +2991,7 @@ async function runConvAction(action: ConversationMenuAction, conv: ChatConversat
     }
   } else if (action === 'group-info') {
     if (conv.team_id) {
-      activeMainTab.value = 'communities'
-      await selectCommunity(conv.team_id)
+      await openGroupInfo(conv.team_id)
     }
   } else if (action === 'block') {
     if (conv.kind !== 'dm' || !conv.peer_user_id) return
@@ -3514,7 +3173,7 @@ function toggleMentionPicker() {
 
 function unseenMembersFor(msg: ChatMessage) {
   const conv = selectedConv.value
-  const detail = teamsStore.selectedGroupDetail
+  const detail = teamsStore.teams.find(team => team.id === conv?.team_id)
   if (!conv || conv.kind !== 'team' || !detail || detail.id !== conv.team_id) return []
   const seenIds = new Set(msg.seen_by.map((s) => s.user_id))
   return detail.members.filter((m) => m.user_id !== msg.sender_id && !seenIds.has(m.user_id))
@@ -3574,8 +3233,8 @@ async function submitEditMessage(messageId: string) {
 function canDeleteMessage(msg: ChatMessage): boolean {
   if (msg.sender_id === auth.user?.id) return true
   const conv = selectedConv.value
-  if (conv?.kind === 'team' && teamsStore.selectedGroupDetail?.id === conv.team_id) {
-    const role = teamsStore.selectedGroupDetail.my_role
+  if (conv?.kind === 'team' && teamsStore.teams.some(team => team.id === conv.team_id)) {
+    const role = teamsStore.teams.find(team => team.id === conv.team_id)?.my_role
     return role === 'owner' || role === 'admin'
   }
   return false
@@ -3669,12 +3328,6 @@ async function toggleSpecificConversationPin(conv: ChatConversation) {
   if (!res.success) showErrorToast(res.code)
 }
 
-function openGroupWorkspace(teamId: string) {
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('workspace-open-community', { detail: { teamId } }))
-  }
-}
-
 function openMessageContext(msg: ChatMessage) {
   if (typeof window === 'undefined') return
   if (msg.context_module) {
@@ -3687,9 +3340,6 @@ function openMessageContext(msg: ChatMessage) {
       }),
     )
     return
-  }
-  if (selectedConv.value?.team_id) {
-    openGroupWorkspace(selectedConv.value.team_id)
   }
 }
 
@@ -3713,95 +3363,66 @@ async function startDmWithUser(user: ProfileSearchHit) {
   await startDmById(user.id)
 }
 
-async function switchToCommunities() {
-  activeMainTab.value = 'communities'
-  await Promise.all([
-    teamsStore.loadTeams?.() || Promise.resolve(),
-    teamsStore.loadDiscoverGroups?.() || Promise.resolve(),
-    selectedCommunityId.value ? teamsStore.loadGroupDetail(selectedCommunityId.value) : Promise.resolve(),
-  ])
+async function refreshActiveTab() { await refreshConversations() }
+function closeGroupModal() { newGroupModalOpen.value = false; joinGroupModalOpen.value = false; groupInfoId.value = null }
+function openCreateGroupModal() { closeGroupModal(); newGroupName.value = ''; newGroupModalOpen.value = true }
+async function submitCreateGroup() {
+  if (!newGroupName.value.trim() || teamsStore.busy) return
+  const res = await teamsStore.createTeam(newGroupName.value.trim())
+  if (!res.success || !res.id) { showErrorToast(res.code); return }
+  closeGroupModal()
+  await jumpToGroupChat(res.id)
+  await openGroupInfo(res.id)
 }
-
-async function refreshActiveTab() {
-  if (activeMainTab.value === 'communities') {
-    await Promise.all([
-      teamsStore.loadTeams?.() || Promise.resolve(),
-      teamsStore.loadDiscoverGroups?.() || Promise.resolve(),
-      selectedCommunityId.value ? teamsStore.loadGroupDetail(selectedCommunityId.value) : Promise.resolve(),
-    ])
-  } else {
-    await refreshConversations()
-  }
-}
-
-function openCreateCommunityModal() {
-  newCommunityForm.name = ''
-  newCommunityForm.description = ''
-  newCommunityForm.category = 'exam'
-  newCommunityForm.visibility = 'public'
-  newCommunityForm.joinPolicy = 'open'
-  newCommunityModalOpen.value = true
-}
-
-async function submitCreateCommunity() {
-  if (!newCommunityForm.name.trim()) return
-  if (!teamsStore.createCommunityGroup) return
-  const res = await teamsStore.createCommunityGroup({
-    name: newCommunityForm.name.trim(),
-    description: newCommunityForm.description.trim(),
-    category: newCommunityForm.category,
-    visibility: newCommunityForm.visibility,
-    joinPolicy: newCommunityForm.joinPolicy,
-    avatarTone: 'indigo',
-    weeklyFocusGoalMinutes: 0,
-  })
-  if (res.success && res.id) {
-    newCommunityModalOpen.value = false
-    await Promise.all([
-      teamsStore.loadTeams?.() || Promise.resolve(),
-      teamsStore.loadDiscoverGroups?.() || Promise.resolve(),
-      chatStore.loadConversations(),
-    ])
-    await selectCommunity(res.id)
-    ui.addToast(t('community.createModal.createdToast', { code: res.groupCode || '' }), 'success')
-  } else {
-    ui.addToast(t(`community.errors.${res.code}`, t('sharing.errors.SAVE_FAILED')), 'error')
-  }
-}
-
-async function joinByCommunityCode() {
-  const code = communityCode.value.trim().replace(/^#/, '')
+async function joinByGroupCode() {
+  const code = groupCode.value.trim().replace(/^#/, '')
   if (!code || teamsStore.busy) return
-  const result = await teamsStore.joinOrRequestGroup({ groupCode: code })
-  if (!result.success) {
-    ui.addToast(t(`community.errors.${result.code}`, t('sharing.errors.SAVE_FAILED')), 'error')
-    return
-  }
-  communityCode.value = ''
-  if (result.teamId) await selectCommunity(result.teamId)
-  ui.addToast(t(result.status === 'pending' ? 'community.requestSentToast' : 'community.joinedToast'), 'success')
+  const res = await teamsStore.joinOrRequestGroup({groupCode:code})
+  if (!res.success) { showErrorToast(res.code); return }
+  closeGroupModal(); groupCode.value = ''
+  if (res.teamId && res.status !== 'pending') await jumpToGroupChat(res.teamId)
+  ui.addToast(t(res.status === 'pending' ? 'community.requestSentToast' : 'community.joinedToast'), 'success')
 }
-
 async function jumpToGroupChat(teamId: string) {
-  const previousTab = activeMainTab.value
-  activeMainTab.value = 'chats'
   const conv = chatStore.conversations.find(c => c.team_id === teamId)
-  if (conv) {
-    await handleSelectConversation(conv)
-    return
-  }
+  if (conv) { await handleSelectConversation(conv); return }
   const res = await chatStore.openTeamChat(teamId)
-  if (!res.success) {
-    activeMainTab.value = previousTab
-    showErrorToast(res.code)
-    return
-  }
+  if (!res.success) { showErrorToast(res.code); return }
   if (res.conversation) await handleSelectConversation(res.conversation)
 }
-
-watch(activeMainTab, tab => {
-  chatStore.setViewActive?.(tab === 'chats')
-})
+async function openGroupInfo(teamId: string) {
+  groupInfoId.value = teamId
+  teamsStore.selectedTeamId = teamId
+  await teamsStore.loadTeams()
+  if (groupInfoId.value !== teamId || !groupInfo.value) return
+  editGroupName.value = groupInfo.value.name
+  editGroupDescription.value = groupInfo.value.description
+  if (canManageGroup.value) await teamsStore.loadJoinRequests(teamId)
+}
+async function saveGroupInfo() {
+  if (!groupInfo.value || !canManageGroup.value) return
+  const res = await teamsStore.renameGroup(groupInfo.value.id, editGroupName.value.trim(), editGroupDescription.value.trim())
+  if (!res.success) showErrorToast(res.code)
+  else await refreshConversations()
+}
+async function respondGroupRequest(id: string, decision: 'approved'|'declined') {
+  if (!canManageGroup.value) return
+  const res = await teamsStore.respondJoinRequest(id, decision)
+  if (!res.success) showErrorToast(res.code)
+}
+async function inviteGroupMember(user: ProfileSearchHit) {
+  if (!groupInfo.value || !canManageGroup.value) return
+  const res = await teamsStore.inviteMember(groupInfo.value.id, user.id)
+  if (!res.success) showErrorToast(res.code)
+  else ui.addToast(t('social.inviteSentTo', {handle:'@'+user.username}), 'success')
+}
+async function removeGroupMember(userId: string) {
+  if (!groupInfo.value || !canManageGroup.value) return
+  const teamId = groupInfo.value.id
+  if (!await ui.showConfirm(t('sharing.removeMember'), t('sharing.removeMember'), t('sharing.removeMember'), t('common.cancel'))) return
+  const res = await teamsStore.removeMember(teamId, userId)
+  if (!res.success) showErrorToast(res.code)
+}
 
 watch(composerUnavailable, unavailable => {
   if (!unavailable) return
@@ -3814,8 +3435,8 @@ watch(
   () => chatStore.selectedConversationId,
   (id) => {
     const conv = chatStore.conversations.find((c) => c.id === id)
-    if (activeMainTab.value === 'chats' && conv?.kind === 'team' && conv.team_id && teamsStore.selectedGroupDetail?.id !== conv.team_id) {
-      void teamsStore.loadGroupDetail(conv.team_id)
+    if (conv?.kind === 'team' && conv.team_id && !teamsStore.teams.some(team => team.id === conv.team_id)) {
+      void teamsStore.loadTeams()
     }
   },
 )
@@ -3839,7 +3460,7 @@ watch(() => chatStore.conversations.map(c => c.peer_user_id).filter((id): id is 
   ids => presenceStore.setTargets?.('chat', ids), { immediate: true })
 
 onMounted(async () => {
-  chatStore.setViewActive?.(activeMainTab.value === 'chats')
+  chatStore.setViewActive?.(true)
   loadStarredMessages()
   if (typeof document !== 'undefined') {
     document.addEventListener('pointerdown', onDocumentPointerDown)
@@ -3853,9 +3474,8 @@ onMounted(async () => {
     chatStore.loadCustomLists?.() || Promise.resolve(),
     socialStore.load(),
     teamsStore.loadTeams?.() || Promise.resolve(),
-    teamsStore.loadDiscoverGroups?.() || Promise.resolve(),
   ])
-  if (activeMainTab.value === 'chats' && !chatStore.selectedConversationId && chatStore.conversations.length > 0) {
+  if (!chatStore.selectedConversationId && chatStore.conversations.length > 0) {
     await handleSelectConversation(chatStore.conversations[0]!)
   }
 })

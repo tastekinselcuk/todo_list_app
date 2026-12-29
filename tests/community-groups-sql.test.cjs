@@ -375,138 +375,43 @@ test('community study/work groups migration handles discovery, open & approval j
   }
 })
 
-test('useTeamsStore and CommunityGroupsView / WorkspaceRail compile cleanly and expose left-sidebar navigation + community actions', async () => {
+test('group chat store uses existing private team and membership APIs without community discovery', async () => {
   pinia.setActivePinia(pinia.createPinia())
-  const rpcCalls = []
+  const calls = []
   const groupId = '77777777-7777-4777-8777-777777777777'
-  const supabaseStub = {
-    async rpc(name, args) {
-      rpcCalls.push({ name, args })
-      if (name === 'list_my_teams') return { data: [], error: null }
-      if (name === 'discover_public_groups') {
-        return {
-          data: [
-            {
-              id: groupId,
-              name: 'KPSS Tarih & Coğrafya',
-              description: 'Günlük ortak odak',
-              avatar_tone: 'indigo',
-              visibility: 'public',
-              join_policy: 'open',
-              group_code: '5544Q9',
-              category: 'exam',
-              tags: ['kpss'],
-              max_members: 100,
-              member_count: 14,
-              total_focus_seconds: 72000,
-              weekly_focus_goal_minutes: 600,
-              pinned_announcement: '',
-              is_member: false,
-              has_pending_request: false,
-              live_focus_count: 3,
-              owner: { username: 'ali', display_name: 'Ali', avatar_tone: 'indigo' },
-              created_at: new Date().toISOString(),
-            },
-          ],
-          error: null,
-        }
-      }
-      if (name === 'join_or_request_group') return { data: { status: 'joined', team_id: groupId }, error: null }
-      if (name === 'get_community_group_detail') {
-        return {
-          data: {
-            id: groupId,
-            name: 'KPSS Tarih & Coğrafya',
-            description: 'Günlük ortak odak',
-            avatar_tone: 'indigo',
-            owner_id: ALICE,
-            visibility: 'public',
-            join_policy: 'open',
-            group_code: '5544Q9',
-            category: 'exam',
-            tags: ['kpss'],
-            max_members: 100,
-            member_count: 15,
-            total_focus_seconds: 72000,
-            weekly_focus_goal_minutes: 600,
-            weekly_team_focus_seconds: 3600,
-            pinned_announcement: 'Hoş geldiniz',
-            default_focus_room_id: null,
-            my_role: 'member',
-            is_member: true,
-            has_pending_request: false,
-            pending_requests_count: 0,
-            created_at: new Date().toISOString(),
-            members: [],
-            leaderboard: [],
-            projects: [],
-            shared_resources: [],
-            activity_events: [],
-          },
-          error: null,
-        }
-      }
-      return { data: {}, error: null }
-    },
-  }
-
-  function loadTs(filePath, deps = {}) {
-    const code = ts.transpileModule(fs.readFileSync(filePath, 'utf8'), {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-    }).outputText
-    const exports = {}
-    vm.runInNewContext(code, {
-      exports,
-      console,
-      require: (id) => (id in deps ? deps[id] : require(id)),
+  const stub = { async rpc(name,args) {
+    calls.push({name,args})
+    if (name === 'create_team') return { data: {id:groupId}, error:null }
+    if (name === 'list_my_teams') return { data:[{id:groupId,name:'QA group',my_role:'owner'}],error:null }
+    if (name === 'list_team_tasks') return { data:[],error:null }
+    if (name === 'join_or_request_group') return {data:{status:'joined',team_id:groupId},error:null}
+    if (name === 'delete_community_group') return {data:{deleted:true},error:null}
+    return {data:{},error:null}
+  }}
+  function loadTs(filePath,deps={}) {
+    const exports={}
+    vm.runInNewContext(ts.transpileModule(fs.readFileSync(filePath,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{
+      exports,console,require:id=>id in deps ? deps[id] : require(id)
     })
     return exports
   }
-
-  const accountProfile = loadTs('src/lib/accountProfile.ts')
-  const teamsModule = loadTs('src/stores/teams.ts', {
-    vue,
-    pinia,
-    '@/lib/supabase': { supabase: supabaseStub },
-    './auth': { useAuthStore: () => ({ user: { id: ALICE } }) },
-    '@/lib/accountProfile': accountProfile,
-  })
-  const store = teamsModule.useTeamsStore()
-  await store.loadDiscoverGroups('kpss', 'exam', 'popular')
-  assert.equal(store.discoverGroups.length, 1)
-  assert.equal(store.discoverGroups[0].group_code, '5544Q9')
-
-  const joinRes = await store.joinOrRequestGroup({ teamId: groupId })
-  assert.equal(joinRes.success, true)
-  assert.equal(joinRes.status, 'joined')
-  assert.equal(store.selectedGroupDetail.id, groupId)
-  assert.ok(rpcCalls.some((c) => c.name === 'get_community_group_detail'))
-
-  const deleteRes = await store.deleteGroup(groupId)
-  assert.equal(deleteRes.success, true)
-  assert.ok(rpcCalls.some((c) => c.name === 'delete_community_group' && c.args.p_team_id === groupId))
-
-  // Verify CommunityGroupsView.vue, GroupAvatar.vue, GroupImagePicker.vue compile cleanly with vue/compiler-sfc
-  const communityDesc = parse(fs.readFileSync('src/views/CommunityGroupsView.vue', 'utf8')).descriptor
-  const communityCompiled = compileScript(communityDesc, { id: 'community-test', inlineTemplate: true })
-  assert.ok(communityCompiled.content.includes('joinOrRequestGroup'))
-  assert.ok(communityCompiled.content.includes('openGroupFocusRoom'))
-  assert.ok(communityCompiled.content.includes('data-back-to-groups'))
-  assert.equal(communityCompiled.content.includes('toggleDeskPresence'), false)
-  assert.ok(communityCompiled.content.includes('focusRooms.openRoom'))
-  assert.ok(communityCompiled.content.includes('confirmDeleteGroup'))
-
-  const avatarDesc = parse(fs.readFileSync('src/components/ui/GroupAvatar.vue', 'utf8')).descriptor
-  assert.ok(compileScript(avatarDesc, { id: 'group-avatar-test', inlineTemplate: true }).content.includes('showImage'))
-
-  const pickerDesc = parse(fs.readFileSync('src/components/ui/GroupImagePicker.vue', 'utf8')).descriptor
-  assert.ok(compileScript(pickerDesc, { id: 'group-image-picker-test', inlineTemplate: true }).content.includes('compressGroupAvatarImage'))
-
-  // Verify WorkspaceRail.vue exposes community action
-  const railDesc = parse(fs.readFileSync('src/components/ui/WorkspaceRail.vue', 'utf8')).descriptor
-  const railCompiled = compileScript(railDesc, { id: 'rail-community-test', inlineTemplate: true })
-  assert.ok(railCompiled.content.includes('data-rail-community'))
-  assert.ok(railCompiled.content.includes('data-drawer-community'))
+  const store=loadTs('src/stores/teams.ts',{vue,pinia,'@/lib/supabase':{supabase:stub},'./auth':{useAuthStore:()=>({user:{id:ALICE}})},'@/lib/accountProfile':loadTs('src/lib/accountProfile.ts')}).useTeamsStore()
+  assert.equal((await store.createTeam('QA group')).id,groupId)
+  assert.equal((await store.joinOrRequestGroup({groupCode:'5544Q9'})).status,'joined')
+  assert.equal((await store.renameGroup(groupId,'Renamed','')).success,true)
+  assert.equal((await store.inviteMember(groupId,BOB)).success,true)
+  assert.equal((await store.removeMember(groupId,BOB)).success,true)
+  assert.equal((await store.deleteGroup(groupId)).success,true)
+  assert.ok(calls.some(c=>c.name==='create_team'))
+  assert.ok(calls.some(c=>c.name==='join_or_request_group'))
+  assert.ok(calls.some(c=>c.name==='invite_user_to_team'))
+  assert.ok(calls.some(c=>c.name==='remove_team_member'))
+  assert.ok(!calls.some(c=>c.name==='discover_public_groups'||c.name==='get_community_group_detail'))
+  assert.equal(store.loadDiscoverGroups,undefined)
+  for (const path of ['src/views/VoiceRoomsView.vue','src/views/ChatView.vue','src/components/ui/WorkspaceRail.vue']) {
+    const compiled=compileScript(parse(fs.readFileSync(path,'utf8')).descriptor,{id:path,inlineTemplate:true})
+    assert.ok(compiled.content.length>0)
+  }
 })
 
 test('seed_community_groups.sql populates 12 rich groups with SVG cover images idempotently', async () => {

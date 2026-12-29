@@ -12,10 +12,10 @@
         <button
           type="button"
           class="inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/15"
-          @click="openCommunityHub"
+          @click="openGroupChat"
         >
           <Users class="h-3.5 w-3.5" />
-          {{ t('community.openHub') }}
+          {{ t('chat.openGroupChat') }}
         </button>
         <button
           type="button"
@@ -154,9 +154,9 @@ function openTasksWorkspace() {
   }
 }
 
-function openCommunityHub() {
+function openGroupChat() {
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('workspace-open-community', { detail: { teamId: selectedTeam.value?.id } }))
+    window.dispatchEvent(new CustomEvent('workspace-open-chat', { detail: { teamId: selectedTeam.value?.id } }))
   }
 }
 

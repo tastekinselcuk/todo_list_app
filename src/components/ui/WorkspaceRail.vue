@@ -7,8 +7,8 @@ import { useWorkspaceTabsStore, workspaceTab, type TabSection } from '@/stores/w
 import { useWorkspaceDraft } from '@/lib/workspaceScope'
 import WorkspacePicker from './WorkspacePicker.vue'
 
-const props = withDefaults(defineProps<{ modelValue: string; activeView?: string; enabled?: string[]; workspaceName?: string; activePage?: 'workspace' | 'community' | 'chat' | 'analytics' | 'settings' | 'profile'; chatUnreadCount?: number }>(),{enabled:()=>[], activePage:'workspace', chatUnreadCount:0})
-const emit = defineEmits<{ 'update:modelValue': [id: string, view?: string]; search: []; manage: []; trash: []; community: []; chat: []; analytics: []; settings: [] }>()
+const props = withDefaults(defineProps<{ modelValue: string; activeView?: string; enabled?: string[]; workspaceName?: string; activePage?: 'workspace' | 'voice' | 'chat' | 'analytics' | 'settings' | 'profile'; chatUnreadCount?: number }>(),{enabled:()=>[], activePage:'workspace', chatUnreadCount:0})
+const emit = defineEmits<{ 'update:modelValue': [id: string, view?: string]; search: []; manage: []; trash: []; voice: []; chat: []; analytics: []; settings: [] }>()
 const { t } = useI18n()
 const layout = useWorkspaceTabsStore()
 const sections = computed(() => layout.sections(props.enabled).filter(section => layout.dragging || section.tabs.length))
@@ -113,14 +113,14 @@ function closeMobile() {
   mobileOpen.value = false; drawer.value?.close(); restoreScroll()
   if (!disposed) (previousFocus?.isConnected ? previousFocus : mobileTrigger.value)?.focus({ preventScroll: true })
 }
-function action(name: 'search' | 'manage' | 'trash' | 'community' | 'chat' | 'analytics' | 'settings') {
+function action(name: 'search' | 'manage' | 'trash' | 'voice' | 'chat' | 'analytics' | 'settings') {
   closeMobile()
-  if (name === 'community' || name === 'chat' || name === 'analytics' || name === 'settings') desktopPicker.value?.close()
+  if (name === 'voice' || name === 'chat' || name === 'analytics' || name === 'settings') desktopPicker.value?.close()
   else closeDesktop()
   if (name === 'search') emit('search')
   else if (name === 'manage') emit('manage')
   else if (name === 'trash') emit('trash')
-  else if (name === 'community') emit('community')
+  else if (name === 'voice') emit('voice')
   else if (name === 'chat') emit('chat')
   else if (name === 'analytics') emit('analytics')
   else emit('settings')
@@ -162,27 +162,27 @@ onBeforeUnmount(() => {
           <span class="rail-category-icon"><component :is="icons[section.icon]" :size="20" :stroke-width="1.65" /></span><span class="rail-category-label">{{ t(`workspaceNav.sections.${section.id}`) }}</span>
         </button>
       </nav>
-      <div class="rail-community">
+      <div class="rail-social">
         <button
           type="button"
-          data-rail-community
-          class="rail-community-btn"
-          :class="{ 'is-active': activePage === 'community' }"
-          :aria-current="activePage === 'community' ? 'page' : undefined"
-          :aria-label="t('community.navTitle')"
-          @click="action('community')"
-          @pointerenter="showTooltip($event, t('community.navTitle'))"
+          data-rail-voice
+          class="rail-social-btn"
+          :class="{ 'is-active': activePage === 'voice' }"
+          :aria-current="activePage === 'voice' ? 'page' : undefined"
+          :aria-label="t('voiceRooms.title')"
+          @click="action('voice')"
+          @pointerenter="showTooltip($event, t('voiceRooms.title'))"
           @pointerleave="hideTooltip"
-          @focusin="focusTooltip($event, t('community.navTitle'))"
+          @focusin="focusTooltip($event, t('voiceRooms.title'))"
           @focusout="hideTooltip"
         >
           <span class="rail-category-icon"><Radio :size="20" :stroke-width="1.65" /></span>
-          <span class="rail-category-label">{{ t('community.navTitle') }}</span>
+          <span class="rail-category-label">{{ t('voiceRooms.title') }}</span>
         </button>
         <button
           type="button"
           data-rail-chat
-          class="rail-community-btn relative"
+          class="rail-social-btn relative"
           :class="{ 'is-active': activePage === 'chat' }"
           :aria-current="activePage === 'chat' ? 'page' : undefined"
           :aria-label="t('chat.navTitle')"
@@ -233,8 +233,8 @@ onBeforeUnmount(() => {
         <nav class="drawer-sections" :aria-label="t('workspaceNav.sectionsLabel')">
           <button v-for="section in sections" :key="section.id" type="button" class="rail-module" :data-section="section.id" :class="{'is-active':activeSection===section.id}" :aria-current="activeSection===section.id?'page':undefined" @click="selectSection(section)"><component :is="icons[section.icon]" :size="19" :stroke-width="1.65" /><span>{{ t(`workspaceNav.sections.${section.id}`) }}</span></button>
         </nav>
-        <div class="drawer-community">
-          <button type="button" data-drawer-community class="rail-module" :class="{ 'is-active': activePage === 'community' }" :aria-current="activePage === 'community' ? 'page' : undefined" @click="action('community')"><Radio :size="19" :stroke-width="1.65" /><span>{{ t('community.navTitle') }}</span></button>
+        <div class="drawer-social">
+          <button type="button" data-drawer-voice class="rail-module" :class="{ 'is-active': activePage === 'voice' }" :aria-current="activePage === 'voice' ? 'page' : undefined" @click="action('voice')"><Radio :size="19" :stroke-width="1.65" /><span>{{ t('voiceRooms.title') }}</span></button>
           <button type="button" data-drawer-chat class="rail-module" :class="{ 'is-active': activePage === 'chat' }" :aria-current="activePage === 'chat' ? 'page' : undefined" @click="action('chat')"><MessageSquare :size="19" :stroke-width="1.65" /><span>{{ t('chat.navTitle') }}</span><span v-if="chatUnreadCount > 0" class="rounded-full bg-primary px-1.5 py-0.2 text-[10px] font-semibold text-primary-foreground">{{ chatUnreadCount > 99 ? '99+' : chatUnreadCount }}</span></button>
         </div>
         <footer class="drawer-footer"><button type="button" @click="action('search')"><Search :size="18" />{{ t('workspaceNav.search') }}</button><button type="button" @click="action('trash')"><Trash2 :size="18" />{{ t('workspaceNav.trash') }}</button><button type="button" :class="{ 'is-active': activePage === 'analytics' }" :aria-current="activePage === 'analytics' ? 'page' : undefined" @click="action('analytics')"><BarChart3 :size="18" />{{ t('app.analytics') }}</button><button type="button" :class="{ 'is-active': activePage === 'settings' }" :aria-current="activePage === 'settings' ? 'page' : undefined" @click="action('settings')"><Settings2 :size="18" />{{ t('app.settings') }}</button></footer>
@@ -258,11 +258,11 @@ onBeforeUnmount(() => {
 .rail-categories{display:flex;flex-direction:column;gap:5px;padding:3px 8px 10px}
 .workspace-rail .rail-content{padding-block:24px 16px}
 .workspace-rail .rail-categories{gap:6px;padding-block:4px}
-.rail-community{padding:10px 8px 0;margin-top:8px;border-top:1px solid hsl(var(--border)/.45);display:flex;flex-direction:column;gap:4px}
-.rail-category,.rail-community-btn{height:43px;min-height:43px;display:flex;align-items:center;gap:12px;padding:0 3px;width:100%;position:relative;border:1px solid transparent;border-radius:12px;color:hsl(var(--muted-foreground));white-space:nowrap;text-align:left;transition:background 150ms,color 150ms,border-color 150ms}
+.rail-social{padding:10px 8px 0;margin-top:8px;border-top:1px solid hsl(var(--border)/.45);display:flex;flex-direction:column;gap:4px}
+.rail-category,.rail-social-btn{height:43px;min-height:43px;display:flex;align-items:center;gap:12px;padding:0 3px;width:100%;position:relative;border:1px solid transparent;border-radius:12px;color:hsl(var(--muted-foreground));white-space:nowrap;text-align:left;transition:background 150ms,color 150ms,border-color 150ms}
 .rail-category-icon{flex:0 0 36px;display:flex;align-items:center;justify-content:center;height:36px}
-.rail-category:hover,.rail-community-btn:hover{background:hsl(var(--secondary)/.7);color:hsl(var(--foreground))}
-.rail-category.is-active,.rail-community-btn.is-active{color:hsl(var(--primary));background:hsl(var(--primary)/.09);border-color:hsl(var(--primary)/.1)}
+.rail-category:hover,.rail-social-btn:hover{background:hsl(var(--secondary)/.7);color:hsl(var(--foreground))}
+.rail-category.is-active,.rail-social-btn.is-active{color:hsl(var(--primary));background:hsl(var(--primary)/.09);border-color:hsl(var(--primary)/.1)}
 .rail-category.is-drop-target{outline:2px solid hsl(var(--primary)/.55);outline-offset:-2px;background:hsl(var(--primary)/.12)}
 .rail-category-label{font-size:12px;font-weight:550;flex:1;opacity:0;transition:opacity 130ms ease}
 .is-expanded .rail-category-label{opacity:1}
@@ -280,7 +280,7 @@ onBeforeUnmount(() => {
 .rail-action.is-active,.rail-action.is-active:hover,.drawer-footer button.is-active,.drawer-footer button.is-active:hover{background:hsl(var(--primary)/.09);color:hsl(var(--primary))}
 .rail-action:hover{background:hsl(var(--secondary)/.65);color:hsl(var(--foreground))}
 .is-expanded .rail-action>span,.is-expanded .rail-action>kbd{opacity:1;transition:opacity 130ms ease}
-.rail-mark:focus-visible,.rail-category:focus-visible,.rail-community-btn:focus-visible,.rail-module:focus-visible,.rail-action:focus-visible,.rail-mobile-trigger:focus-visible,.drawer-close:focus-visible,.drawer-footer button:focus-visible{outline:2px solid hsl(var(--ring)/.65);outline-offset:2px}
+.rail-mark:focus-visible,.rail-category:focus-visible,.rail-social-btn:focus-visible,.rail-module:focus-visible,.rail-action:focus-visible,.rail-mobile-trigger:focus-visible,.drawer-close:focus-visible,.drawer-footer button:focus-visible{outline:2px solid hsl(var(--ring)/.65);outline-offset:2px}
 .rail-mark:hover{background:hsl(var(--muted)/.55);color:hsl(var(--foreground));border-color:hsl(var(--border))}
 .rail-mobile-trigger{position:fixed;z-index:65;top:10px;left:10px;display:none;align-items:center;justify-content:center;width:38px;height:38px;border:1px solid hsl(var(--border)/.65);border-radius:13px;padding:0;background:hsl(var(--card)/.75);color:hsl(var(--muted-foreground));font-size:11px;line-height:16px;white-space:nowrap;transition:background 150ms,color 150ms}
 .rail-mobile-trigger:hover{background:hsl(var(--secondary));color:hsl(var(--foreground))}
@@ -293,8 +293,8 @@ onBeforeUnmount(() => {
 .drawer-close{display:flex;align-items:center;justify-content:center;border-radius:9px;width:32px;height:32px;flex-shrink:0;color:hsl(var(--muted-foreground))}.drawer-close:hover{background:hsl(var(--secondary))}
 .drawer-sections{flex:1;min-height:0;overflow-y:auto;padding:15px 14px;overscroll-behavior:contain;scrollbar-width:thin}
 .drawer-sections .rail-module{min-height:44px;font-size:12px;margin-top:3px}
-.drawer-community{padding:8px 14px 10px;border-top:1px solid hsl(var(--border)/.45)}
-.drawer-community .rail-module{min-height:44px;font-size:12px}
+.drawer-social{padding:8px 14px 10px;border-top:1px solid hsl(var(--border)/.45)}
+.drawer-social .rail-module{min-height:44px;font-size:12px}
 .drawer-footer{display:flex;gap:2px;padding:10px 12px max(12px,env(safe-area-inset-bottom));border-top:1px solid hsl(var(--border)/.65)}
 .drawer-footer button{display:flex;flex:1;align-items:center;justify-content:center;flex-direction:column;gap:7px;padding:9px 3px;border-radius:10px;font-size:10px;color:hsl(var(--muted-foreground))}.drawer-footer button:hover{background:hsl(var(--secondary));color:hsl(var(--foreground))}
 .rail-tooltip-enter-active,.rail-tooltip-leave-active{transition:opacity 120ms ease,transform 120ms ease}
