@@ -14,7 +14,7 @@
       class="grid h-full min-h-0 w-full flex-1 grid-cols-1 gap-2 overflow-hidden lg:gap-3 lg:grid-cols-[350px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)]"
     >
       <!-- LEFT MASTER PANE: TITLE, SEARCH, SEGMENTED TABS & CONVERSATIONS -->
-      <aside class="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border/60 bg-card/80">
+      <aside class="min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border/60 bg-card/80" :class="activeMainTab === 'communities' && selectedCommunityId ? 'hidden lg:flex' : 'flex'">
         <!-- Integrated Header inside Left Pane (no wasted vertical page title above) -->
         <div class="shrink-0 space-y-3 border-b border-border/45 px-4 pb-3 pt-4">
           <div class="flex items-center justify-between gap-2">
@@ -34,10 +34,10 @@
                 class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-40"
                 :title="t('community.refresh')"
                 :aria-label="t('community.refresh')"
-                :disabled="chatStore.busy || teamsStore.busy"
+                 :disabled="chatStore.busy || teamsStore.busy || teamsStore.detailBusy"
                 @click="refreshActiveTab"
               >
-                <RefreshCw class="h-3.5 w-3.5" :class="(chatStore.busy || teamsStore.busy) && 'animate-spin motion-reduce:animate-none'" />
+                <RefreshCw class="h-3.5 w-3.5" :class="(chatStore.busy || teamsStore.busy || teamsStore.detailBusy) && 'animate-spin motion-reduce:animate-none'" />
               </button>
 
               <button
@@ -86,10 +86,6 @@
             >
               <Users class="h-3.5 w-3.5" />
               <span>{{ uiCopy.communitiesTabTitle }}</span>
-              <span
-                v-if="communityLiveCount > 0"
-                class="inline-flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none"
-              />
             </button>
           </div>
 
@@ -607,6 +603,8 @@
                   class="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors"
                   :class="selectedCommunityId === team.id ? 'bg-primary/10 text-primary ring-1 ring-primary/25 font-semibold' : 'hover:bg-muted/45'"
                   @click="selectCommunity(team.id)"
+                  @keydown.enter.self.prevent="selectCommunity(team.id)"
+                  @keydown.space.self.prevent="selectCommunity(team.id)"
                 >
                   <div class="flex min-w-0 items-center gap-3">
                     <div class="relative shrink-0">
@@ -617,32 +615,16 @@
                         size="md"
                         class="!h-11 !w-11 !rounded-2xl"
                       />
-                      <span
-                        v-if="team.live_focus_count > 0"
-                        class="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-card bg-emerald-500"
-                      />
                     </div>
                     <div class="min-w-0 flex-1">
                       <p class="truncate text-[13px] font-semibold leading-5 tracking-tight text-foreground">{{ team.name }}</p>
                       <p class="truncate text-xs leading-5 text-muted-foreground">
-                        <span v-if="team.live_focus_count > 0" class="text-emerald-600 dark:text-emerald-400 font-medium">
-                          {{ team.live_focus_count }} çevrimiçi •
-                        </span>
-                        {{ team.member_count }} üye
+                        {{ t('community.memberCountShort', { count: team.member_count }) }}
                       </p>
                     </div>
                   </div>
 
-                  <div class="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      class="rounded-lg p-1.5 text-muted-foreground hover:bg-background hover:text-foreground transition-all"
-                      title="Sohbet"
-                      @click.stop="jumpToGroupChat(team.id)"
-                    >
-                      <MessageSquare class="h-3.5 w-3.5 text-primary" />
-                    </button>
-                  </div>
+                  <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" />
                 </div>
               </div>
 
@@ -662,6 +644,8 @@
                   class="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors"
                   :class="selectedCommunityId === grp.id ? 'bg-primary/10 text-primary ring-1 ring-primary/25 font-semibold' : 'hover:bg-muted/45'"
                   @click="selectCommunity(grp.id)"
+                  @keydown.enter.self.prevent="selectCommunity(grp.id)"
+                  @keydown.space.self.prevent="selectCommunity(grp.id)"
                 >
                   <div class="flex min-w-0 items-center gap-3">
                     <GroupAvatar
@@ -674,32 +658,23 @@
                     <div class="min-w-0 flex-1">
                       <p class="truncate text-[13px] font-semibold leading-5 tracking-tight text-foreground">{{ grp.name }}</p>
                       <p class="truncate text-xs leading-5 text-muted-foreground">
-                        {{ t(`community.categories.${grp.category}`) }} • {{ grp.member_count }} üye
+                        {{ t(`community.categories.${grp.category}`) }} · {{ t('community.memberCountShort', { count: grp.member_count }) }}
                       </p>
                     </div>
                   </div>
 
-                  <!-- Direct WhatsApp-style Katıl button -->
-                  <button
-                    v-if="grp.join_policy === 'open'"
-                    type="button"
-                    class="shrink-0 inline-flex h-7 items-center justify-center rounded-xl bg-primary/10 px-3 text-xs font-semibold text-primary transition-all hover:bg-primary hover:text-primary-foreground disabled:opacity-40"
-                    :disabled="teamsStore.busy"
-                    @click.stop="handleJoinGroup(grp.id)"
-                  >
-                    {{ t('community.joinOpen') }}
-                  </button>
-                  <button
-                    v-else-if="grp.join_policy === 'approval'"
-                    type="button"
-                    class="shrink-0 inline-flex h-7 items-center justify-center rounded-xl border border-border/70 bg-card px-2.5 text-xs font-medium text-foreground transition-all hover:border-primary/50 hover:text-primary disabled:opacity-40"
-                    :disabled="teamsStore.busy"
-                    @click.stop="openRequestModal(grp.id, grp.name)"
-                  >
-                    {{ t('community.requestJoin') }}
-                  </button>
+                  <span v-if="grp.has_pending_request" class="shrink-0 rounded-lg bg-amber-500/10 px-2 py-1 text-[10px] text-amber-700 dark:text-amber-300">{{ t('community.pendingApproval') }}</span>
+                  <ChevronRight v-else class="h-4 w-4 shrink-0 text-muted-foreground" />
                 </div>
               </div>
+
+              <details class="px-2 py-2 text-xs">
+                <summary class="cursor-pointer text-muted-foreground hover:text-foreground">{{ t('community.joinByCodeToggle') }}</summary>
+                <form class="mt-2 flex items-center gap-2" @submit.prevent="joinByCommunityCode">
+                  <input v-model="communityCode" maxlength="24" class="h-8 min-w-0 flex-1 rounded-lg border border-border/60 bg-background px-2 text-xs" :aria-label="t('community.joinByCodePlaceholder')" :placeholder="t('community.joinByCodePlaceholder')" />
+                  <button type="submit" class="rounded-lg bg-primary px-2.5 py-1.5 text-xs text-primary-foreground disabled:opacity-50" :disabled="teamsStore.busy || !communityCode.trim()">{{ t('community.joinByCodeButton') }}</button>
+                </form>
+              </details>
 
               <!-- Empty state if search yields nothing -->
               <div
@@ -729,7 +704,7 @@
 
       <!-- RIGHT DETAIL PANE: HEADER + CHAT CANVAS + SLIM COMPOSER BAR (OR COMMUNITY HUB) -->
       <main class="min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border/60 bg-card/60"
-        :class="activeMainTab === 'chats' && !selectedConv ? 'hidden lg:flex' : 'flex'">
+        :class="(activeMainTab === 'chats' && !selectedConv) || (activeMainTab === 'communities' && !selectedCommunityId) ? 'hidden lg:flex' : 'flex'">
         <!-- CHAT DETAIL CANVAS -->
         <template v-if="activeMainTab === 'chats'">
           <div
@@ -1924,685 +1899,26 @@
     </template>
   </template>
 
-  <!-- COMMUNITY MAIN HUB VIEW (When activeMainTab === 'communities') -->
+  <!-- The same community detail is used from the roster, notifications and group-chat info. -->
   <template v-else>
-    <div class="relative flex min-h-0 flex-1 flex-col">
-      <!-- Fixed Sticky Header: Never moves when scrolling content below -->
-      <header class="chat-detail-header flex min-h-[64px] shrink-0 items-center justify-between gap-3 border-b border-border/50 bg-card/95 px-5 py-3 backdrop-blur-md">
-        <div class="flex min-w-0 items-center gap-3">
-          <template v-if="selectedCommunityDetail">
-            <button
-              type="button"
-              class="shrink-0 outline-none transition-transform"
-              :class="selectedCommunityDetail.avatar_url ? 'cursor-zoom-in hover:scale-105' : 'cursor-default'"
-              :title="selectedCommunityDetail.avatar_url ? 'Fotoğrafı büyüt' : undefined"
-              @click="selectedCommunityDetail.avatar_url && openProfilePhotoPreview({ url: selectedCommunityDetail.avatar_url, name: selectedCommunityDetail.name, subtitle: selectedCommunityDetail.group_code ? `#${selectedCommunityDetail.group_code}` : '' })"
-            >
-              <GroupAvatar
-                :name="selectedCommunityDetail.name"
-                :tone="selectedCommunityDetail.avatar_tone"
-                :url="selectedCommunityDetail.avatar_url"
-                size="md"
-                class="!h-10 !w-10 !rounded-xl shrink-0"
-              />
-            </button>
-            <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <h2 class="truncate text-sm font-semibold tracking-tight text-foreground">{{ selectedCommunityDetail.name }}</h2>
-                <span class="rounded-md bg-muted/60 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                  {{ t(`community.categories.${selectedCommunityDetail.category}`) }}
-                </span>
-                <span
-                  v-if="liveMembers.length > 0"
-                  class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"
-                >
-                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none" />
-                  {{ liveMembers.length }} Canlı
-                </span>
-              </div>
-              <p class="truncate text-xs text-muted-foreground">
-                {{ selectedCommunityDetail.member_count }} üye • {{ formatHours(selectedCommunityDetail.total_focus_seconds) }}
-              </p>
-            </div>
-          </template>
-          <template v-else>
-            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-              <Users class="h-5 w-5" />
-            </div>
-            <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <h2 class="truncate text-sm font-semibold tracking-tight text-foreground">{{ uiCopy.communitiesTabTitle }}</h2>
-                <span
-                  v-if="communityLiveCount > 0"
-                  class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"
-                >
-                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none" />
-                  {{ communityLiveCount }} Canlı
-                </span>
-              </div>
-            </div>
-          </template>
-        </div>
-
-        <div class="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            class="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border/60 bg-card px-3 text-xs font-semibold text-foreground shadow-2xs transition-all hover:bg-muted/50 active:scale-[0.98]"
-            @click="openSessionModal(selectedCommunityDetail?.id)"
-          >
-            <Radio class="h-3.5 w-3.5 text-primary animate-pulse motion-reduce:animate-none" />
-            <span>{{ uiCopy.startSessionBtn }}</span>
-          </button>
-        </div>
-      </header>
-
-      <!-- Scrollable Main Content Container: ONLY this scrolls! -->
-      <div class="chat-canvas flex min-h-0 flex-1 flex-col overflow-y-auto p-4 sm:p-6">
-        <!-- Empty State when no community selected -->
-        <div
-          v-if="!selectedCommunityDetail"
-          class="flex h-full min-h-[380px] flex-1 flex-col items-center justify-center p-8 text-center"
-        >
-          <div class="mb-3.5 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-            <Compass class="h-7 w-7" />
-          </div>
-          <h3 class="text-sm font-semibold tracking-tight text-foreground">{{ uiCopy.selectCommunityTitle }}</h3>
-          <p class="mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
-            {{ uiCopy.selectCommunityDesc }}
-          </p>
-        </div>
-
-        <!-- Selected Community Detail View (matching Image 2) -->
-        <div v-else class="space-y-4">
-          <!-- Back button & Group Code bar -->
-          <div class="flex items-center justify-between gap-3">
-            <button
-              type="button"
-              class="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border/60 bg-card/80 px-3 text-xs font-medium text-foreground transition-all hover:bg-muted/60"
-              @click="selectedCommunityId = null"
-            >
-              <ArrowLeft class="h-3.5 w-3.5" />
-              <span>{{ uiCopy.backToGroupsAction }}</span>
-            </button>
-
-            <button
-              v-if="selectedCommunityDetail.group_code"
-              type="button"
-              class="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border/60 bg-card/80 px-3 font-mono text-xs text-muted-foreground transition-all hover:border-primary/40 hover:text-foreground"
-              :title="t('community.copyCode')"
-              @click="copyGroupCode(selectedCommunityDetail.group_code)"
-            >
-              <span class="text-primary font-bold">#</span>
-              <span class="font-semibold text-foreground">{{ selectedCommunityDetail.group_code }}</span>
-              <Copy class="ml-1 h-3.5 w-3.5 opacity-60" />
-            </button>
-          </div>
-
-          <!-- Main Hero Detail Card -->
-          <section class="overflow-hidden rounded-2xl border border-border/60 bg-card/80 shadow-sm backdrop-blur-md">
-            <!-- Hero Header -->
-            <div class="border-b border-border/40 p-4.5 sm:p-6">
-              <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div class="flex min-w-0 items-center gap-4">
-                  <button
-                    type="button"
-                    class="shrink-0 outline-none transition-transform"
-                    :class="selectedCommunityDetail.avatar_url ? 'cursor-zoom-in hover:scale-105' : 'cursor-default'"
-                    :title="selectedCommunityDetail.avatar_url ? 'Fotoğrafı büyüt' : undefined"
-                    @click="selectedCommunityDetail.avatar_url && openProfilePhotoPreview({ url: selectedCommunityDetail.avatar_url, name: selectedCommunityDetail.name, subtitle: selectedCommunityDetail.group_code ? `#${selectedCommunityDetail.group_code}` : '' })"
-                  >
-                    <GroupAvatar
-                      :name="selectedCommunityDetail.name"
-                      :tone="selectedCommunityDetail.avatar_tone"
-                      :url="selectedCommunityDetail.avatar_url"
-                      size="lg"
-                      class="!h-16 !w-16 !rounded-2xl shadow-sm shrink-0"
-                    />
-                  </button>
-                  <div class="min-w-0 space-y-1.5">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <h1 class="truncate text-lg font-bold tracking-tight text-foreground sm:text-xl">
-                        {{ selectedCommunityDetail.name }}
-                      </h1>
-                      <span class="rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
-                        {{ t(`community.categories.${selectedCommunityDetail.category}`) }}
-                      </span>
-                    </div>
-
-                    <p v-if="selectedCommunityDetail.description" class="line-clamp-2 max-w-2xl text-xs leading-relaxed text-muted-foreground">
-                      {{ selectedCommunityDetail.description }}
-                    </p>
-
-                    <div class="flex flex-wrap items-center gap-3 pt-0.5 text-[11px] text-muted-foreground">
-                      <span class="inline-flex items-center gap-1.5">
-                        <Users class="h-3.5 w-3.5 text-primary/70" />
-                        <strong class="font-semibold text-foreground">{{ selectedCommunityDetail.member_count }}/{{ selectedCommunityDetail.max_members }}</strong>
-                        <span>{{ t('teams.members').toLowerCase() }}</span>
-                      </span>
-                      <span class="text-border/60">•</span>
-                      <span
-                        class="inline-flex items-center gap-1.5"
-                        :class="liveMembers.length > 0 ? 'text-emerald-600 dark:text-emerald-400 font-medium' : ''"
-                      >
-                        <span
-                          class="h-2 w-2 rounded-full"
-                          :class="liveMembers.length > 0 ? 'bg-emerald-500 animate-pulse motion-reduce:animate-none' : 'bg-muted-foreground/40'"
-                        />
-                        <strong class="font-semibold">{{ liveMembers.length }}</strong>
-                        <span>şu an odaklanıyor</span>
-                      </span>
-                      <span class="text-border/60">•</span>
-                      <span class="inline-flex items-center gap-1.5">
-                        <Clock class="h-3.5 w-3.5 text-primary/70" />
-                        <strong class="font-semibold text-foreground">{{ formatHours(selectedCommunityDetail.total_focus_seconds) }}</strong>
-                      </span>
-                    </div>
-
-                    <div v-if="selectedCommunityDetail.tags.length" class="flex flex-wrap items-center gap-1 pt-1">
-                      <span
-                        v-for="tag in selectedCommunityDetail.tags"
-                        :key="tag"
-                        class="rounded-md bg-muted/60 px-2 py-0.5 text-[10px] text-muted-foreground font-medium"
-                      >
-                        #{{ tag }}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Primary Action Buttons -->
-                <div class="flex shrink-0 flex-wrap items-center gap-2.5">
-                  <button
-                    v-if="selectedCommunityDetail.is_member"
-                    type="button"
-                    class="inline-flex h-9 items-center gap-2 rounded-xl bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-2xs transition-all hover:opacity-90 active:scale-[0.98]"
-                    @click="launchGroupFocusRoom(selectedCommunityDetail.id)"
-                  >
-                    <Flame class="h-4 w-4" />
-                    <span>Canlı Odak Odası</span>
-                  </button>
-
-                  <button
-                    v-if="selectedCommunityDetail.is_member"
-                    type="button"
-                    class="inline-flex h-9 items-center gap-2 rounded-xl border border-border/70 bg-card px-3.5 text-xs font-semibold text-foreground transition-all hover:border-primary/40 hover:bg-muted/40 hover:text-primary active:scale-[0.98]"
-                    @click="jumpToGroupChat(selectedCommunityDetail.id)"
-                  >
-                    <MessageSquare class="h-4 w-4" />
-                    <span>Grup Sohbeti</span>
-                  </button>
-
-                  <span
-                    v-else-if="selectedCommunityDetail.has_pending_request"
-                    class="inline-flex h-9 items-center rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 text-xs font-medium text-amber-600 dark:text-amber-300"
-                  >
-                    {{ t('community.pendingApproval') }}
-                  </span>
-
-                  <button
-                    v-else-if="selectedCommunityDetail.join_policy === 'open'"
-                    type="button"
-                    class="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-2xs transition-all hover:opacity-90 active:scale-[0.98]"
-                    :disabled="teamsStore.busy"
-                    @click="handleJoinGroup(selectedCommunityDetail.id)"
-                  >
-                    <Plus class="h-4 w-4" />
-                    <span>{{ t('community.joinOpen') }}</span>
-                  </button>
-
-                  <button
-                    v-else-if="selectedCommunityDetail.join_policy === 'approval'"
-                    type="button"
-                    class="inline-flex h-9 items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3.5 text-xs font-medium text-primary transition-all hover:bg-primary/20 active:scale-[0.98]"
-                    :disabled="teamsStore.busy"
-                    @click="openRequestModal(selectedCommunityDetail.id, selectedCommunityDetail.name)"
-                  >
-                    <Lock class="h-3.5 w-3.5" />
-                    <span>{{ t('community.requestJoin') }}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Tab Navigation (Liderlik & Canlı Odak, Ortak Çalışma Alanı, Etkinlik Akışı, Üyeler) -->
-            <nav class="flex items-center gap-1 border-b border-border/40 px-4 pt-1 sm:px-6" role="tablist">
-              <button
-                v-for="subTab in [
-                  { id: 'leaderboard', label: 'Liderlik & Canlı Odak', icon: Trophy },
-                  { id: 'workspace', label: 'Ortak Çalışma Alanı', icon: FolderKanban },
-                  { id: 'activity', label: 'Etkinlik Akışı', icon: Flame },
-                  { id: 'members', label: 'Üyeler', icon: Users },
-                ]"
-                :key="subTab.id"
-                type="button"
-                role="tab"
-                :aria-selected="communityDetailTab === subTab.id"
-                class="relative inline-flex shrink-0 items-center gap-2 px-3.5 py-2.5 text-xs font-medium whitespace-nowrap transition-colors"
-                :class="communityDetailTab === subTab.id ? 'text-primary font-semibold' : 'text-muted-foreground hover:text-foreground'"
-                @click="communityDetailTab = subTab.id as any"
-              >
-                <component :is="subTab.icon" class="h-3.5 w-3.5" />
-                <span>{{ subTab.label }}</span>
-                <span
-                  v-if="communityDetailTab === subTab.id"
-                  class="absolute inset-x-0 bottom-0 h-0.5 rounded-t-full bg-primary"
-                />
-              </button>
-            </nav>
-
-            <!-- Tab Body -->
-            <div class="p-4 sm:p-6">
-              <!-- TAB 1: LİDERLİK & CANLI ODAK (2-Column Workspace) -->
-              <div v-if="communityDetailTab === 'leaderboard'" class="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                <!-- Left Column: Canlı Masa + Sıralama -->
-                <div class="space-y-6 lg:col-span-8">
-                  <!-- Canlı Çalışma Masası -->
-                  <div class="space-y-4 rounded-2xl border border-border/60 bg-muted/[0.12] p-4.5 sm:p-5">
-                    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div class="flex items-center gap-2.5">
-                        <span
-                          class="flex h-7 w-7 items-center justify-center rounded-xl"
-                          :class="liveMembers.length ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-muted text-muted-foreground'"
-                        >
-                          <span class="h-2 w-2 rounded-full" :class="liveMembers.length ? 'bg-emerald-500 animate-pulse' : 'bg-muted-foreground/40'" />
-                        </span>
-                        <h2 class="text-xs font-bold uppercase tracking-wider text-foreground">
-                          {{ uiCopy.liveDeskTitle }}
-                        </h2>
-                        <span
-                          v-if="liveMembers.length"
-                          class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400"
-                        >
-                          {{ liveMembers.length }} aktif
-                        </span>
-                      </div>
-
-                      <!-- Desk Control (Masaya Otur / Kalk) -->
-                      <form v-if="selectedCommunityDetail.is_member" class="flex items-center gap-2" @submit.prevent="toggleDeskPresence">
-                        <input
-                          v-if="!amIFocusing"
-                          v-model="communityDeskTopic"
-                          type="text"
-                          maxlength="120"
-                          class="h-9 w-48 sm:w-56 rounded-xl border border-border/70 bg-background/80 px-3 text-xs outline-none transition-colors placeholder:text-muted-foreground/60 focus:border-primary/60 focus:ring-1 focus:ring-primary/40"
-                          :placeholder="uiCopy.studyTopicPlaceholder"
-                        />
-                        <button
-                          type="submit"
-                          class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-medium shadow-xs transition-all"
-                          :class="
-                            amIFocusing
-                              ? 'border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'
-                              : 'bg-primary text-primary-foreground hover:opacity-90'
-                          "
-                        >
-                          <Flame v-if="!amIFocusing" class="h-3.5 w-3.5" />
-                          <span>{{ amIFocusing ? uiCopy.leaveDesk : uiCopy.sitAtDesk }}</span>
-                        </button>
-                      </form>
-                    </div>
-
-                    <!-- Active Members or Empty Desk -->
-                    <div v-if="liveMembers.length" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                      <div
-                        v-for="member in liveMembers"
-                        :key="member.user_id"
-                        class="group flex items-center gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.04] p-3 text-xs transition-all hover:border-emerald-500/40 hover:bg-emerald-500/[0.08]"
-                      >
-                        <span
-                          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-semibold shadow-xs overflow-hidden"
-                          :class="[avatarClasses[member.avatar_tone], member.avatar_url ? 'cursor-zoom-in' : '']"
-                          @click.stop="member.avatar_url && openProfilePhotoPreview({ url: member.avatar_url, name: member.display_name || (member.username ? '@' + member.username : 'Member'), subtitle: member.focus_label })"
-                        >
-                          <img v-if="member.avatar_url" :src="member.avatar_url" :alt="member.display_name || member.username || ''" class="h-full w-full object-cover" />
-                          <template v-else>{{ accountInitials(member.display_name || member.username || '?') }}</template>
-                        </span>
-                        <div class="min-w-0 flex-1">
-                          <div class="flex items-center gap-1.5">
-                            <p class="truncate font-semibold text-foreground">
-                              {{ member.display_name || (member.username ? '@' + member.username : 'Member') }}
-                            </p>
-                            <span class="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                          </div>
-                          <p class="truncate text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                            {{ member.focus_label || 'Şu an odaklanıyor' }}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div v-else class="flex flex-col items-center justify-center rounded-xl border border-dashed border-border/60 bg-background/30 py-6 text-center">
-                      <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-muted/60 text-muted-foreground">
-                        <Flame class="h-4 w-4 opacity-60" />
-                      </div>
-                      <p class="mt-2 text-xs font-medium text-foreground">{{ uiCopy.emptyDeskTitle }}</p>
-                      <p class="mt-0.5 text-[11px] text-muted-foreground">{{ uiCopy.emptyDeskDesc }}</p>
-                    </div>
-                  </div>
-
-                  <!-- Sıralama / Leaderboard -->
-                  <div class="space-y-4 rounded-2xl border border-border/60 bg-muted/[0.12] p-4.5 sm:p-5">
-                    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border/40 pb-3.5">
-                      <div class="flex items-center gap-2">
-                        <Trophy class="h-4 w-4 text-amber-500" />
-                        <h3 class="text-xs font-bold uppercase tracking-wider text-foreground">
-                          {{ uiCopy.rankingTitle }}
-                        </h3>
-                      </div>
-
-                      <div class="flex items-center gap-1 rounded-xl bg-muted/60 p-1 text-xs">
-                        <button
-                          v-for="p in (['day', 'week', 'all'] as const)"
-                          :key="p"
-                          type="button"
-                          class="rounded-lg px-3 py-1 text-xs font-medium transition-all"
-                          :class="
-                            teamsStore.leaderboardPeriod === p
-                              ? 'bg-background text-foreground shadow-xs font-semibold'
-                              : 'text-muted-foreground hover:text-foreground'
-                          "
-                          @click="changeLeaderboardPeriod(p)"
-                        >
-                          {{ t(`community.leaderboard.${p}`) }}
-                        </button>
-                      </div>
-                    </div>
-
-                    <ul v-if="selectedCommunityDetail.leaderboard.length" class="divide-y divide-border/30">
-                      <li
-                        v-for="(entry, idx) in selectedCommunityDetail.leaderboard"
-                        :key="entry.user_id"
-                        class="flex items-center justify-between gap-3 py-2.5 text-xs transition-colors rounded-xl px-2.5 hover:bg-background/40"
-                        :class="entry.user_id === auth.user?.id ? 'bg-primary/[0.04] border border-primary/20' : ''"
-                      >
-                        <div class="flex min-w-0 items-center gap-3">
-                          <span
-                            class="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-xs font-bold"
-                            :class="
-                              idx === 0
-                                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
-                                : idx === 1
-                                  ? 'bg-slate-300/25 text-slate-700 dark:text-slate-300 border border-slate-400/30'
-                                  : idx === 2
-                                    ? 'bg-amber-700/15 text-amber-700 dark:text-amber-500 border border-amber-700/30'
-                                    : 'bg-muted/50 text-muted-foreground text-[11px]'
-                            "
-                          >
-                            {{ idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : idx + 1 }}
-                          </span>
-
-                          <span
-                            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold overflow-hidden"
-                            :class="[avatarClasses[entry.avatar_tone], entry.avatar_url ? 'cursor-zoom-in' : '']"
-                            @click.stop="entry.avatar_url && openProfilePhotoPreview({ url: entry.avatar_url, name: entry.display_name || (entry.username ? '@' + entry.username : 'Member'), subtitle: entry.username ? '@' + entry.username : '' })"
-                          >
-                            <img v-if="entry.avatar_url" :src="entry.avatar_url" :alt="entry.display_name || entry.username || ''" class="h-full w-full object-cover" />
-                            <template v-else>{{ accountInitials(entry.display_name || entry.username || '?') }}</template>
-                          </span>
-
-                          <div class="min-w-0">
-                            <div class="flex items-center gap-2">
-                              <p class="truncate font-medium text-foreground">
-                                {{ entry.display_name || (entry.username ? '@' + entry.username : 'Member') }}
-                              </p>
-                              <span
-                                v-if="entry.user_id === auth.user?.id"
-                                class="rounded bg-primary/10 px-1.5 py-0.2 text-[10px] font-medium text-primary"
-                              >
-                                Sen
-                              </span>
-                              <span v-if="entry.is_focusing" class="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" title="Şu an odaklanıyor" />
-                            </div>
-                            <p v-if="entry.username" class="truncate font-mono text-[10px] text-muted-foreground">@{{ entry.username }}</p>
-                          </div>
-                        </div>
-
-                        <span class="shrink-0 font-mono text-xs font-semibold text-foreground">
-                          {{ formatHours(entry.focus_seconds) }}
-                        </span>
-                      </li>
-                    </ul>
-
-                    <p v-else class="py-6 text-center text-xs text-muted-foreground">
-                      {{ t('community.leaderboard.empty') }}
-                    </p>
-                  </div>
-                </div>
-
-                <!-- Right Column: Haftalık Hedef + Duyuru + Grup Hakkında -->
-                <div class="space-y-5 lg:col-span-4">
-                  <!-- Haftalık Hedef -->
-                  <div
-                    v-if="selectedCommunityDetail.weekly_focus_goal_minutes > 0"
-                    class="space-y-3.5 rounded-2xl border border-border/60 bg-muted/[0.12] p-4.5 sm:p-5"
-                  >
-                    <div class="flex items-center justify-between">
-                      <div class="flex items-center gap-2">
-                        <Target class="h-4 w-4 text-primary" />
-                        <h3 class="text-xs font-bold uppercase tracking-wider text-foreground">
-                          {{ uiCopy.weeklyGoalTitle }}
-                        </h3>
-                      </div>
-                      <span class="font-mono text-xs font-bold text-primary">{{ weeklyGoalPercent }}%</span>
-                    </div>
-
-                    <div class="space-y-1.5">
-                      <div class="h-2 w-full overflow-hidden rounded-full bg-muted/80">
-                        <div
-                          class="h-full rounded-full bg-primary transition-all duration-500"
-                          :style="{ width: `${weeklyGoalPercent}%` }"
-                        />
-                      </div>
-                      <div class="flex items-center justify-between text-[11px] text-muted-foreground">
-                        <span>{{ formatHoursRaw(selectedCommunityDetail.weekly_team_focus_seconds) }} sa</span>
-                        <span>{{ (selectedCommunityDetail.weekly_focus_goal_minutes / 60).toFixed(1) }} sa hedef</span>
-                      </div>
-                    </div>
-
-                    <p class="text-[11px] leading-relaxed text-muted-foreground">
-                      💪 Her odaklanma oturumu grubun ortak hedefine katkı sağlar.
-                    </p>
-                  </div>
-
-                  <!-- Grup Duyurusu -->
-                  <div
-                    v-if="selectedCommunityDetail.pinned_announcement.trim()"
-                    class="space-y-2.5 rounded-2xl border border-primary/25 bg-primary/[0.035] p-4.5 sm:p-5"
-                  >
-                    <div class="flex items-center gap-2 text-primary">
-                      <Pin class="h-4 w-4" />
-                      <h3 class="text-xs font-bold uppercase tracking-wider">
-                        {{ uiCopy.announcementTitle }}
-                      </h3>
-                    </div>
-                    <p class="whitespace-pre-line text-xs leading-relaxed text-foreground/90">
-                      {{ selectedCommunityDetail.pinned_announcement }}
-                    </p>
-                  </div>
-
-                  <!-- Grup Hakkında -->
-                  <div class="space-y-2.5 rounded-2xl border border-border/60 bg-muted/[0.12] p-4.5 sm:p-5 text-xs">
-                    <h3 class="font-bold uppercase tracking-wider text-muted-foreground text-[10px]">
-                      {{ uiCopy.aboutGroupTitle }}
-                    </h3>
-                    <div class="space-y-2 text-muted-foreground">
-                      <div class="flex justify-between">
-                        <span>Kategori</span>
-                        <span class="font-medium text-foreground">{{ t(`community.categories.${selectedCommunityDetail.category}`) }}</span>
-                      </div>
-                      <div class="flex justify-between">
-                        <span>Görünürlük</span>
-                        <span class="font-medium text-foreground">{{ t(`community.visibility.${selectedCommunityDetail.visibility}`) }}</span>
-                      </div>
-                      <div class="flex justify-between">
-                        <span>Katılım Türü</span>
-                        <span class="font-medium text-foreground">{{ t(`community.joinPolicy.${selectedCommunityDetail.join_policy}`) }}</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Other subtabs (workspace, activity, members) -->
-              <div v-else-if="communityDetailTab === 'workspace'" class="space-y-4">
-                <div v-if="selectedCommunityDetail.projects.length" class="divide-y divide-border/40 rounded-xl border border-border/50 bg-background/35">
-                  <div
-                    v-for="proj in selectedCommunityDetail.projects"
-                    :key="proj.id"
-                    class="flex items-center justify-between p-3 text-xs"
-                  >
-                    <div>
-                      <p class="font-medium text-foreground">{{ proj.name }}</p>
-                      <p class="text-[11px] text-muted-foreground">
-                        {{ proj.todo_count }} yapılacak • {{ proj.doing_count }} devam eden • {{ proj.done_count }} bitti
-                      </p>
-                    </div>
-                  </div>
-                </div>
-                <p v-else class="py-8 text-center text-xs text-muted-foreground">Henüz paylaşılan proje yok.</p>
-              </div>
-
-              <div v-else-if="communityDetailTab === 'activity'" class="space-y-2">
-                <div v-if="selectedCommunityDetail.activity_events.length" class="divide-y divide-border/30 rounded-xl border border-border/50 bg-background/35">
-                  <div
-                    v-for="ev in selectedCommunityDetail.activity_events"
-                    :key="ev.id"
-                    class="flex items-center justify-between p-3 text-xs"
-                  >
-                    <p class="text-foreground">
-                      <strong>{{ ev.actor_name || 'Biri' }}</strong>: {{ ev.event_type }}
-                    </p>
-                  </div>
-                </div>
-                <p v-else class="py-8 text-center text-xs text-muted-foreground">Henüz etkinlik akışı yok.</p>
-              </div>
-
-              <div v-else-if="communityDetailTab === 'members'" class="space-y-2">
-                <ul class="divide-y divide-border/30 rounded-xl border border-border/50 bg-background/35 px-3">
-                  <li
-                    v-for="member in selectedCommunityDetail.members"
-                    :key="member.user_id"
-                    class="flex items-center justify-between py-2.5 text-xs"
-                  >
-                    <div class="flex items-center gap-2.5">
-                      <span
-                        class="flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-semibold overflow-hidden"
-                        :class="[avatarClasses[member.avatar_tone], member.avatar_url ? 'cursor-zoom-in' : '']"
-                        @click.stop="member.avatar_url && openProfilePhotoPreview({ url: member.avatar_url, name: member.display_name || (member.username ? '@' + member.username : 'Member'), subtitle: member.username ? '@' + member.username : '' })"
-                      >
-                        <img v-if="member.avatar_url" :src="member.avatar_url" :alt="member.display_name || member.username || ''" class="h-full w-full object-cover" />
-                        <template v-else>{{ accountInitials(member.display_name || member.username || '?') }}</template>
-                      </span>
-                      <div>
-                        <p class="font-medium text-foreground">{{ member.display_name || member.username }}</p>
-                        <p v-if="member.username" class="font-mono text-[10px] text-muted-foreground">@{{ member.username }}</p>
-                      </div>
-                    </div>
-                    <span class="rounded bg-muted px-2 py-0.5 text-[10px] text-muted-foreground font-medium">
-                      {{ t(`teams.roles.${member.role}`) }}
-                    </span>
-                  </li>
-                </ul>
-              </div>
-            </div>
-          </section>
-        </div>
+    <div class="min-h-0 flex-1 overflow-y-auto">
+      <CommunityGroupsView
+        v-if="selectedCommunityId"
+        :key="selectedCommunityId"
+        embedded
+        :team-id="selectedCommunityId"
+        @close="selectedCommunityId = null"
+        @open-chat="jumpToGroupChat"
+      />
+      <div v-else class="flex h-full min-h-[300px] flex-col items-center justify-center p-5 text-center">
+        <Compass class="mb-2 h-7 w-7 text-muted-foreground/50" />
+        <h2 class="text-sm font-semibold">{{ t('community.selectCommunityTitle') }}</h2>
+        <p class="mt-1 text-xs text-muted-foreground">{{ t('community.selectCommunityDesc') }}</p>
       </div>
     </div>
   </template>
       </main>
     </section>
-
-    <!-- LIVE SESSION INITIATION MODAL (🎙 Oturum Başlat) -->
-    <div
-      v-if="sessionModalOpen"
-      class="fixed inset-0 z-[90] flex items-center justify-center bg-background/60 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      :aria-label="uiCopy.sessionModalTitle"
-      @click.self="sessionModalOpen = false"
-    >
-      <div class="w-full max-w-md space-y-4 rounded-2xl border border-border/65 bg-card/95 p-5 shadow-2xl backdrop-blur-xl">
-        <header class="flex items-center justify-between border-b border-border/40 pb-3">
-          <div class="flex items-center gap-2">
-            <Radio class="h-4 w-4 text-primary animate-pulse motion-reduce:animate-none" />
-            <h2 class="text-sm font-semibold tracking-tight text-foreground">{{ uiCopy.sessionModalTitle }}</h2>
-          </div>
-          <button
-            type="button"
-            class="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-            :aria-label="t('common.close')"
-            @click="sessionModalOpen = false"
-          >
-            <X class="h-4 w-4" />
-          </button>
-        </header>
-
-        <form class="space-y-3.5" @submit.prevent="startStudySession">
-          <div class="space-y-1.5">
-            <label class="block text-xs font-medium text-foreground">{{ uiCopy.sessionTopicLabel }}</label>
-            <input
-              v-model="sessionTopic"
-              type="text"
-              required
-              class="w-full rounded-xl border border-border/60 bg-background/80 px-3 py-2 text-xs text-foreground outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/10"
-              :placeholder="uiCopy.sessionTopicPlaceholder"
-            />
-          </div>
-
-          <div class="space-y-1.5">
-            <label class="block text-xs font-medium text-foreground">{{ uiCopy.sessionGroupLabel }}</label>
-            <select
-              v-model="sessionSelectedTeamId"
-              class="w-full rounded-xl border border-border/60 bg-background/80 px-3 py-2 text-xs text-foreground outline-none focus:border-primary/60"
-            >
-              <option value="">{{ uiCopy.sessionGeneralDeskOption }}</option>
-              <option v-for="team in teamsStore.teams" :key="team.id" :value="team.id">
-                {{ team.name }}
-              </option>
-            </select>
-          </div>
-
-          <div class="space-y-1.5">
-            <label class="block text-xs font-medium text-foreground">{{ uiCopy.sessionDurationLabel }}</label>
-            <div class="grid grid-cols-3 gap-2">
-              <button
-                v-for="dur in [25, 50, 90]"
-                :key="dur"
-                type="button"
-                class="rounded-xl border py-2 text-xs font-semibold transition-all"
-                :class="
-                  sessionDurationMinutes === dur
-                    ? 'border-primary bg-primary/10 text-primary'
-                    : 'border-border/60 bg-background/60 text-muted-foreground hover:text-foreground'
-                "
-                @click="sessionDurationMinutes = dur"
-              >
-                {{ dur }} dk
-              </button>
-            </div>
-          </div>
-
-          <div class="flex items-center justify-end gap-2 pt-2 border-t border-border/40">
-            <button
-              type="button"
-              class="rounded-xl border border-border/60 px-4 py-2 text-xs font-medium text-muted-foreground hover:bg-muted/50"
-              @click="sessionModalOpen = false"
-            >
-              {{ t('common.cancel') }}
-            </button>
-            <button
-              type="submit"
-              class="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-2xs transition-all hover:opacity-90 disabled:opacity-45"
-              :disabled="teamsStore.busy || !sessionTopic.trim()"
-            >
-              <Radio class="h-3.5 w-3.5" />
-              <span>{{ uiCopy.sessionStartAction }}</span>
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
 
     <!-- CREATE COMMUNITY MODAL -->
     <div
@@ -2634,6 +1950,7 @@
             <label class="block text-xs font-medium text-foreground">{{ t('community.createModal.nameLabel') }}</label>
             <input
               v-model="newCommunityForm.name"
+              maxlength="80"
               type="text"
               required
               class="w-full rounded-xl border border-border/60 bg-background/80 px-3 py-2 text-xs text-foreground outline-none focus:border-primary/60 focus:ring-2 focus:ring-primary/10"
@@ -2645,6 +1962,7 @@
             <label class="block text-xs font-medium text-foreground">{{ t('community.createModal.descriptionLabel') }}</label>
             <textarea
               v-model="newCommunityForm.description"
+              maxlength="240"
               rows="2"
               class="w-full rounded-xl border border-border/60 bg-background/80 px-3 py-2 text-xs text-foreground outline-none focus:border-primary/60"
               :placeholder="t('community.createModal.descriptionPlaceholder')"
@@ -2669,13 +1987,20 @@
             </div>
 
             <div class="space-y-1.5">
-              <label class="block text-xs font-medium text-foreground">{{ t('community.createModal.joinPolicyLabel') }}</label>
+              <label class="block text-xs font-medium text-foreground" for="community-visibility">{{ t('community.manage.visibilityLabel') }}</label>
+              <select id="community-visibility" v-model="newCommunityForm.visibility" class="w-full rounded-xl border border-border/60 bg-background/80 px-3 py-2 text-xs text-foreground">
+                <option v-for="visibility in communityVisibilities" :key="visibility" :value="visibility">{{ t(`community.visibility.${visibility}`) }}</option>
+              </select>
+            </div>
+            <div class="space-y-1.5">
+              <label class="block text-xs font-medium text-foreground" for="community-join-policy">{{ t('community.createModal.joinPolicyLabel') }}</label>
               <select
-                v-model="newCommunityForm.joinPolicy"
+                id="community-join-policy" v-model="newCommunityForm.joinPolicy" :disabled="newCommunityForm.visibility === 'private'"
                 class="w-full rounded-xl border border-border/60 bg-background/80 px-3 py-2 text-xs text-foreground outline-none focus:border-primary/60"
               >
-                <option value="open">{{ t('community.createModal.policyOpen') }}</option>
-                <option value="approval">{{ t('community.createModal.policyApproval') }}</option>
+                <option value="open">{{ t('community.joinPolicy.open') }}</option>
+                <option value="approval">{{ t('community.joinPolicy.approval') }}</option>
+                <option value="invite_only">{{ t('community.joinPolicy.invite_only') }}</option>
               </select>
             </div>
           </div>
@@ -2695,66 +2020,6 @@
             >
               <Plus class="h-3.5 w-3.5" />
               <span>{{ t('community.createModal.submitButton') }}</span>
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-
-    <!-- REQUEST TO JOIN MODAL -->
-    <div
-      v-if="requestModalTarget"
-      class="fixed inset-0 z-[90] flex items-center justify-center bg-background/60 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      :aria-label="t('community.requestNotePromptTitle')"
-      @click.self="requestModalTarget = null"
-    >
-      <div class="w-full max-w-md space-y-4 rounded-2xl border border-border/65 bg-card/95 p-5 shadow-2xl backdrop-blur-xl">
-        <header class="flex items-center justify-between border-b border-border/40 pb-3">
-          <div class="flex items-center gap-2">
-            <Lock class="h-4 w-4 text-primary" />
-            <h2 class="text-sm font-semibold tracking-tight text-foreground">{{ t('community.requestNotePromptTitle') }}</h2>
-          </div>
-          <button
-            type="button"
-            class="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-            :aria-label="t('common.close')"
-            @click="requestModalTarget = null"
-          >
-            <X class="h-4 w-4" />
-          </button>
-        </header>
-
-        <form class="space-y-3.5" @submit.prevent="submitJoinRequest">
-          <p class="text-xs text-muted-foreground">
-            <strong>{{ requestModalTarget.name }}</strong> topluluğuna katılım isteği gönderiyorsunuz.
-          </p>
-
-          <div class="space-y-1.5">
-            <label class="block text-xs font-medium text-foreground">{{ t('community.requestNotePromptTitle') }}</label>
-            <textarea
-              v-model="requestNote"
-              rows="3"
-              class="w-full rounded-xl border border-border/60 bg-background/80 px-3 py-2 text-xs text-foreground outline-none focus:border-primary/60"
-              :placeholder="t('community.requestNotePlaceholder')"
-            />
-          </div>
-
-          <div class="flex items-center justify-end gap-2 pt-2 border-t border-border/40">
-            <button
-              type="button"
-              class="rounded-xl border border-border/60 px-4 py-2 text-xs font-medium text-muted-foreground hover:bg-muted/50"
-              @click="requestModalTarget = null"
-            >
-              {{ t('common.cancel') }}
-            </button>
-            <button
-              type="submit"
-              class="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-2xs transition-all hover:opacity-90 disabled:opacity-45"
-              :disabled="teamsStore.busy"
-            >
-              <span>{{ t('community.requestJoin') }}</span>
             </button>
           </div>
         </form>
@@ -3048,7 +2313,6 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   Archive,
-  ArrowLeft,
   ArrowUpRight,
   AtSign,
   Ban,
@@ -3060,7 +2324,6 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronRight,
-  Clock,
   Compass,
   Copy,
   CornerUpLeft,
@@ -3071,9 +2334,7 @@ import {
   Heart,
   Info,
   ListPlus,
-  Lock,
   LogOut,
-  MessageSquare,
   MessageSquareDot,
   MessageSquarePlus,
   MessagesSquare,
@@ -3082,21 +2343,17 @@ import {
   Pencil,
   Pin,
   Plus,
-  Radio,
   RefreshCw,
   Search,
   Send,
   Smile,
   Star,
-  Target,
   Trash2,
-  Trophy,
   Users,
   X,
 } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
-import { useFocusRoomsStore } from '@/stores/focusRooms'
 import {
   CHAT_ALL_REACTIONS,
   CHAT_QUICK_REACTIONS,
@@ -3123,7 +2380,9 @@ import { accountInitials, avatarClasses, openProfilePhotoPreview, type AvatarTon
 import { openPublicProfile } from '@/lib/publicProfile'
 import GroupAvatar from '@/components/ui/GroupAvatar.vue'
 import UserSearchPicker from '@/components/ui/UserSearchPicker.vue'
+import CommunityGroupsView from './CommunityGroupsView.vue'
 
+const props = defineProps<{ communityRequest?: { teamId: string; revision: number } | null; chatRequest?: number }>()
 defineEmits<{ 'enter-workspace': [module: string] }>()
 
 const { t, locale } = useI18n()
@@ -3133,7 +2392,6 @@ const profileStore = useProfileStore()
 const presenceStore = usePresenceStore()
 const socialStore = useSocialStore()
 const teamsStore = useTeamsStore()
-const focusRooms = useFocusRoomsStore()
 const ui = useUIStore()
 
 const defaultPrimaryFilters: ChatBuiltInFilter[] = ['all', 'unread', 'favorites', 'team']
@@ -3207,11 +2465,7 @@ const forwardSearchInput = ref('')
 // Community Tab Integration State
 const activeMainTab = ref<'chats' | 'communities'>('chats')
 const communitySearchInput = ref('')
-
-const sessionModalOpen = ref(false)
-const sessionTopic = ref('')
-const sessionSelectedTeamId = ref('')
-const sessionDurationMinutes = ref(25)
+const communityCode = ref('')
 
 const newCommunityModalOpen = ref(false)
 const newCommunityForm = reactive({
@@ -3222,8 +2476,10 @@ const newCommunityForm = reactive({
   joinPolicy: 'open' as GroupJoinPolicy,
 })
 
-const requestModalTarget = ref<{ id: string; name: string } | null>(null)
-const requestNote = ref('')
+const communityVisibilities: GroupVisibility[] = ['public', 'unlisted', 'private']
+watch(() => newCommunityForm.visibility, visibility => {
+  if (visibility === 'private') newCommunityForm.joinPolicy = 'invite_only'
+})
 
 let convSearchTimer: ReturnType<typeof setTimeout> | undefined
 let highlightTimer: ReturnType<typeof setTimeout> | undefined
@@ -3233,36 +2489,13 @@ const uiCopy = computed(() =>
     ? {
         chatsTabTitle: 'Sohbetler',
         communitiesTabTitle: 'Topluluklar',
-        communitiesHeroDesc: 'Ortak ilgi alanlarına sahip kişilerle tanış, canlı oturumlara katıl, birlikte öğren ve üret.',
-        communitySearchPlaceholder: 'Topluluk, oda veya konu ara...',
-        communityFilterAll: 'Tümü',
-        communityFilterJoined: 'Katıldıklarım',
-        communityFilterDiscover: 'Önerilenler',
+        communitySearchPlaceholder: 'Topluluk veya konu ara...',
         joinedCommunitiesTitle: (count: number) => `Katıldığım Topluluklar (${count})`,
         suggestedCommunitiesTitle: 'Önerilen Topluluklar',
-        featuredCommunitiesTitle: 'Öne Çıkan Topluluklar ve Çalışma Odaları',
-        featuredCommunitiesSubtitle: 'Topluluklarda devam eden veya katılabileceğin popüler çalışma alanları.',
-        roomOrGroupCountLabel: 'topluluk',
-        startSessionBtn: 'Oturum Başlat',
         newCommunityBtn: 'Yeni Topluluk',
         createCommunityModalTitle: 'Yeni Topluluk Oluştur',
-        hostLabel: 'Ev Sahibi',
-        creatorLabel: 'Kurucu',
-        participantsLabel: (count: number) => `${count} Katılımcı`,
-        liveFocusingLabel: (count: number) => `${count} Canlı Odak`,
-        enterRoomAction: 'Odaya Gir',
-        goToChatAction: 'Sohbet',
-        defaultCommunityDesc: 'Odaklanma, ortak çalışma ve deneyim paylaşımı alanı.',
         noMatchingCommunities: 'Eşleşen topluluk veya oda bulunamadı.',
         noMatchingCommunitiesHint: 'Farklı bir arama terimi deneyebilir veya yeni bir topluluk kurabilirsiniz.',
-        sessionModalTitle: 'Canlı Çalışma Oturumu Başlat',
-        sessionTopicLabel: 'Çalışma Konusu veya Başlık',
-        sessionTopicPlaceholder: 'Örn. AYT Matematik Soru Çözümü, İngilizce Speaking...',
-        sessionGroupLabel: 'Topluluk / Çalışma Grubu',
-        sessionGeneralDeskOption: 'Genel Odak Masası (Bireysel / Herkese Açık)',
-        sessionDurationLabel: 'Hedef Süre',
-        sessionStartAction: 'Oturumu Başlat',
-        sessionStartedToast: 'Canlı çalışma oturumu başlatıldı!',
         noMessagesPreview: 'Henüz mesaj yok',
         directChannelLabel: 'Doğrudan mesaj',
         today: 'Bugün',
@@ -3353,54 +2586,18 @@ const uiCopy = computed(() =>
         searchInMessagesHint: 'Sohbet içindeki mesajları aramak için yukarıya yazın',
         noMessagesFound: 'Eşleşen mesaj bulunamadı',
         searchByDateTitle: 'Tarihe göre ara',
-        selectCommunityTitle: 'Topluluk Seçin',
-        selectCommunityDesc: 'Detayları, canlı çalışma masasını ve sıralamayı görüntülemek için sol listeden bir topluluk seçin.',
         loadMoreCommunities: 'Daha Fazlasını Keşfet',
-        emptyDeskTitle: 'Masa şu an boş',
-        emptyDeskDesc: 'İlk oturan sen ol ve grup çalışmasını başlat.',
-        liveDeskTitle: 'Canlı Çalışma Masası',
-        sitAtDesk: 'Masaya Otur',
-        leaveDesk: 'Masadan Kalk',
-        studyTopicPlaceholder: 'Şu an ne çalışıyorsun? (ör. AYT Matematik)',
-        rankingTitle: 'Sıralama',
-        weeklyGoalTitle: 'Haftalık Ortak Odak Hedefi',
-        announcementTitle: 'Grup Duyurusu',
-        aboutGroupTitle: 'Grup Hakkında',
-        backToGroupsAction: 'Tüm Gruplara Dön',
       }
     : {
         chatsTabTitle: 'Chats',
         communitiesTabTitle: 'Communities',
-        communitiesHeroDesc: 'Connect with peers, join live study sessions, and collaborate.',
         communitySearchPlaceholder: 'Search community, room or topic...',
-        communityFilterAll: 'All',
-        communityFilterJoined: 'Joined',
-        communityFilterDiscover: 'Suggested',
         joinedCommunitiesTitle: (count: number) => `Joined Communities (${count})`,
         suggestedCommunitiesTitle: 'Suggested Communities',
-        featuredCommunitiesTitle: 'Featured Communities & Study Rooms',
-        featuredCommunitiesSubtitle: 'Popular study groups and active live focus rooms.',
-        roomOrGroupCountLabel: 'communities',
-        startSessionBtn: 'Start Session',
         newCommunityBtn: 'New Community',
         createCommunityModalTitle: 'Create New Community',
-        hostLabel: 'Host',
-        creatorLabel: 'Creator',
-        participantsLabel: (count: number) => `${count} Members`,
-        liveFocusingLabel: (count: number) => `${count} Live Focus`,
-        enterRoomAction: 'Enter Room',
-        goToChatAction: 'Chat',
-        defaultCommunityDesc: 'A space for deep focus, shared study, and learning.',
         noMatchingCommunities: 'No matching community or room found.',
         noMatchingCommunitiesHint: 'Try a different search query or create a new community.',
-        sessionModalTitle: 'Start Live Study Session',
-        sessionTopicLabel: 'Study Topic or Session Title',
-        sessionTopicPlaceholder: 'e.g. Calculus Problem Solving, English Speaking...',
-        sessionGroupLabel: 'Community / Study Group',
-        sessionGeneralDeskOption: 'General Focus Desk (Personal / Public)',
-        sessionDurationLabel: 'Target Duration',
-        sessionStartAction: 'Start Session',
-        sessionStartedToast: 'Live study session started!',
         noMessagesPreview: 'No messages yet',
         directChannelLabel: 'Direct message',
         today: 'Today',
@@ -3491,20 +2688,7 @@ const uiCopy = computed(() =>
         searchInMessagesHint: 'Type above to search messages in this chat',
         noMessagesFound: 'No matching messages found',
         searchByDateTitle: 'Search by date',
-        selectCommunityTitle: 'Select a Community',
-        selectCommunityDesc: 'Select a community from the left list to view details, live focus desk, and leaderboard.',
         loadMoreCommunities: 'Explore More',
-        emptyDeskTitle: 'Desk is empty right now',
-        emptyDeskDesc: 'Be the first to sit and kick off the study session.',
-        liveDeskTitle: 'Live Study Desk',
-        sitAtDesk: 'Sit at Desk',
-        leaveDesk: 'Leave Desk',
-        studyTopicPlaceholder: 'What are you studying right now?',
-        rankingTitle: 'Leaderboard',
-        weeklyGoalTitle: 'Weekly Common Focus Goal',
-        announcementTitle: 'Group Announcement',
-        aboutGroupTitle: 'About Group',
-        backToGroupsAction: 'Back to Groups',
       },
 )
 
@@ -3599,10 +2783,6 @@ const quickContacts = computed(() => {
   return list
 })
 
-const communityLiveCount = computed(() =>
-  (teamsStore.discoverGroups || []).reduce((acc, g) => acc + (g.live_focus_count || 0), 0),
-)
-
 const joinedCommunityTeams = computed(() => {
   const q = communitySearchInput.value.trim().toLowerCase()
   const teams = teamsStore.teams || []
@@ -3635,87 +2815,18 @@ function loadMoreDiscoverCommunities() {
 }
 
 const selectedCommunityId = ref<string | null>(null)
-const communityDetailTab = ref<'leaderboard' | 'workspace' | 'activity' | 'members'>('leaderboard')
-const communityDeskTopic = ref('')
-
 async function selectCommunity(id: string) {
   selectedCommunityId.value = id
-  communityDetailTab.value = 'leaderboard'
-  await teamsStore.loadGroupDetail(id)
+  await teamsStore.loadGroupDetail(id, 'week')
 }
 
-const selectedCommunityDetail = computed(() => {
-  if (!selectedCommunityId.value) return null
-  return teamsStore.selectedGroupDetail?.id === selectedCommunityId.value
-    ? teamsStore.selectedGroupDetail
-    : null
-})
-
-const amIFocusing = computed(() => {
-  if (!auth.user?.id || !selectedCommunityDetail.value) return false
-  return (selectedCommunityDetail.value.members || []).some(
-    (m) => m.user_id === auth.user?.id && m.is_focusing,
-  )
-})
-
-const liveMembers = computed(() => {
-  const detail = selectedCommunityDetail.value
-  if (!detail) return []
-  return (detail.members || []).filter((m) => m.is_focusing)
-})
-
-const weeklyGoalPercent = computed(() => {
-  const detail = selectedCommunityDetail.value
-  if (!detail || !detail.weekly_focus_goal_minutes) return 0
-  const targetSec = detail.weekly_focus_goal_minutes * 60
-  if (targetSec <= 0) return 0
-  return Math.min(100, Math.round(((detail.weekly_team_focus_seconds || 0) / targetSec) * 100))
-})
-
-async function toggleDeskPresence() {
-  if (!selectedCommunityDetail.value) return
-  if (amIFocusing.value) {
-    await teamsStore.setLiveFocusStatus?.(false)
-  } else {
-    await teamsStore.setLiveFocusStatus?.(true, communityDeskTopic.value.trim(), 25)
-    communityDeskTopic.value = ''
-  }
-  await teamsStore.loadGroupDetail(selectedCommunityDetail.value.id)
-}
-
-async function changeLeaderboardPeriod(period: 'day' | 'week' | 'all') {
-  if (!selectedCommunityId.value) return
-  await teamsStore.loadGroupDetail(selectedCommunityId.value, period)
-}
-
-async function copyGroupCode(code: string | null) {
-  if (!code || typeof navigator === 'undefined' || !navigator.clipboard) return
-  try {
-    await navigator.clipboard.writeText(code)
-    ui.addToast(t('community.codeCopied'), 'success')
-  } catch {
-    /* ignore clipboard permissions */
-  }
-}
-
-function formatHoursRaw(seconds: number): string {
-  return (Math.max(0, seconds) / 3600).toFixed(1)
-}
-
-function formatHours(seconds: number): string {
-  return t('community.focusHoursBadge', { hours: formatHoursRaw(seconds) })
-}
-
-async function launchGroupFocusRoom(teamId: string) {
-  if (!teamsStore.openGroupFocusRoom) return
-  const res = await teamsStore.openGroupFocusRoom(teamId)
-  if (res.success && res.room && typeof res.room.id === 'string') {
-    focusRooms.dialogOpen = true
-    await focusRooms.openRoom(res.room.id)
-  } else {
-    showErrorToast(res.code)
-  }
-}
+watch(() => props.communityRequest, request => {
+  if (!request) return
+  activeMainTab.value = 'communities'
+  if (request.teamId) void selectCommunity(request.teamId)
+  else selectedCommunityId.value = null
+}, { immediate: true })
+watch(() => props.chatRequest, () => { if (!props.communityRequest) activeMainTab.value = 'chats' })
 
 interface BodySegment {
   text: string
@@ -3822,7 +2933,7 @@ async function handleSelectConversation(conv: ChatConversation) {
   messageSearchOpen.value = false
   const activeQuery = conversationSearchInput.value.trim().toLowerCase()
   await chatStore.selectConversation(conv.id)
-  if (conv.kind === 'team' && conv.team_id) {
+  if (activeMainTab.value === 'chats' && conv.kind === 'team' && conv.team_id) {
     void teamsStore.loadGroupDetail(conv.team_id)
   }
   await nextTick()
@@ -4607,6 +3718,7 @@ async function switchToCommunities() {
   await Promise.all([
     teamsStore.loadTeams?.() || Promise.resolve(),
     teamsStore.loadDiscoverGroups?.() || Promise.resolve(),
+    selectedCommunityId.value ? teamsStore.loadGroupDetail(selectedCommunityId.value) : Promise.resolve(),
   ])
 }
 
@@ -4615,6 +3727,7 @@ async function refreshActiveTab() {
     await Promise.all([
       teamsStore.loadTeams?.() || Promise.resolve(),
       teamsStore.loadDiscoverGroups?.() || Promise.resolve(),
+      selectedCommunityId.value ? teamsStore.loadGroupDetail(selectedCommunityId.value) : Promise.resolve(),
     ])
   } else {
     await refreshConversations()
@@ -4640,6 +3753,7 @@ async function submitCreateCommunity() {
     visibility: newCommunityForm.visibility,
     joinPolicy: newCommunityForm.joinPolicy,
     avatarTone: 'indigo',
+    weeklyFocusGoalMinutes: 0,
   })
   if (res.success && res.id) {
     newCommunityModalOpen.value = false
@@ -4648,76 +3762,46 @@ async function submitCreateCommunity() {
       teamsStore.loadDiscoverGroups?.() || Promise.resolve(),
       chatStore.loadConversations(),
     ])
+    await selectCommunity(res.id)
     ui.addToast(t('community.createModal.createdToast', { code: res.groupCode || '' }), 'success')
   } else {
-    showErrorToast(res.code)
+    ui.addToast(t(`community.errors.${res.code}`, t('sharing.errors.SAVE_FAILED')), 'error')
   }
 }
 
-async function handleJoinGroup(teamId: string) {
-  if (!teamsStore.joinOrRequestGroup) return
-  const res = await teamsStore.joinOrRequestGroup({ teamId })
-  if (res.success) {
-    await Promise.all([
-      teamsStore.loadTeams?.() || Promise.resolve(),
-      teamsStore.loadDiscoverGroups?.() || Promise.resolve(),
-      chatStore.loadConversations(),
-    ])
-    ui.addToast(t('community.joinedToast'), 'success')
-  } else {
-    showErrorToast(res.code)
+async function joinByCommunityCode() {
+  const code = communityCode.value.trim().replace(/^#/, '')
+  if (!code || teamsStore.busy) return
+  const result = await teamsStore.joinOrRequestGroup({ groupCode: code })
+  if (!result.success) {
+    ui.addToast(t(`community.errors.${result.code}`, t('sharing.errors.SAVE_FAILED')), 'error')
+    return
   }
-}
-
-function openRequestModal(id: string, name: string) {
-  requestNote.value = ''
-  requestModalTarget.value = { id, name }
-}
-
-async function submitJoinRequest() {
-  if (!requestModalTarget.value || !teamsStore.joinOrRequestGroup) return
-  const target = requestModalTarget.value
-  const res = await teamsStore.joinOrRequestGroup({ teamId: target.id, note: requestNote.value.trim() })
-  requestModalTarget.value = null
-  if (res.success) {
-    await teamsStore.loadDiscoverGroups?.()
-    ui.addToast(t('community.requestSentToast'), 'success')
-  } else {
-    showErrorToast(res.code)
-  }
-}
-
-function openSessionModal(defaultTeamId?: string) {
-  sessionTopic.value = ''
-  sessionSelectedTeamId.value = defaultTeamId || (teamsStore.teams?.[0]?.id ?? '')
-  sessionDurationMinutes.value = 25
-  sessionModalOpen.value = true
-}
-
-async function startStudySession() {
-  if (!sessionTopic.value.trim()) return
-  const topic = sessionTopic.value.trim()
-  const duration = sessionDurationMinutes.value
-  const teamId = sessionSelectedTeamId.value
-  sessionModalOpen.value = false
-  await teamsStore.setLiveFocusStatus?.(true, topic, duration)
-  if (teamId) {
-    await teamsStore.openGroupFocusRoom?.(teamId)
-  }
-  ui.addToast(uiCopy.value.sessionStartedToast, 'success')
+  communityCode.value = ''
+  if (result.teamId) await selectCommunity(result.teamId)
+  ui.addToast(t(result.status === 'pending' ? 'community.requestSentToast' : 'community.joinedToast'), 'success')
 }
 
 async function jumpToGroupChat(teamId: string) {
+  const previousTab = activeMainTab.value
   activeMainTab.value = 'chats'
-  let conv = chatStore.conversations.find((c) => c.team_id === teamId)
-  if (!conv) {
-    await chatStore.loadConversations()
-    conv = chatStore.conversations.find((c) => c.team_id === teamId)
-  }
+  const conv = chatStore.conversations.find(c => c.team_id === teamId)
   if (conv) {
     await handleSelectConversation(conv)
+    return
   }
+  const res = await chatStore.openTeamChat(teamId)
+  if (!res.success) {
+    activeMainTab.value = previousTab
+    showErrorToast(res.code)
+    return
+  }
+  if (res.conversation) await handleSelectConversation(res.conversation)
 }
+
+watch(activeMainTab, tab => {
+  chatStore.setViewActive?.(tab === 'chats')
+})
 
 watch(composerUnavailable, unavailable => {
   if (!unavailable) return
@@ -4730,7 +3814,7 @@ watch(
   () => chatStore.selectedConversationId,
   (id) => {
     const conv = chatStore.conversations.find((c) => c.id === id)
-    if (conv?.kind === 'team' && conv.team_id && teamsStore.selectedGroupDetail?.id !== conv.team_id) {
+    if (activeMainTab.value === 'chats' && conv?.kind === 'team' && conv.team_id && teamsStore.selectedGroupDetail?.id !== conv.team_id) {
       void teamsStore.loadGroupDetail(conv.team_id)
     }
   },
@@ -4755,7 +3839,7 @@ watch(() => chatStore.conversations.map(c => c.peer_user_id).filter((id): id is 
   ids => presenceStore.setTargets?.('chat', ids), { immediate: true })
 
 onMounted(async () => {
-  chatStore.setViewActive?.(true)
+  chatStore.setViewActive?.(activeMainTab.value === 'chats')
   loadStarredMessages()
   if (typeof document !== 'undefined') {
     document.addEventListener('pointerdown', onDocumentPointerDown)
@@ -4771,7 +3855,7 @@ onMounted(async () => {
     teamsStore.loadTeams?.() || Promise.resolve(),
     teamsStore.loadDiscoverGroups?.() || Promise.resolve(),
   ])
-  if (!chatStore.selectedConversationId && chatStore.conversations.length > 0) {
+  if (activeMainTab.value === 'chats' && !chatStore.selectedConversationId && chatStore.conversations.length > 0) {
     await handleSelectConversation(chatStore.conversations[0]!)
   }
 })

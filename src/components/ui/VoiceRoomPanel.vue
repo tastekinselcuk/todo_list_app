@@ -26,6 +26,15 @@
             {{ voiceRooms.activeRoom.title }}
           </h2>
 
+          <div class="flex shrink-0 items-center gap-1">
+            <button type="button" data-voice-audio-settings :aria-expanded="audioSettingsOpen" :aria-label="`Ses ayarları: ${qualityPresentation.label}`"
+              class="flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] font-medium hover:bg-muted"
+              :class="qualityPresentation.className" @click="toggleAudioSettings">
+              <span class="h-2 w-2 rounded-full bg-current" aria-hidden="true" />
+              <span class="hidden sm:inline">{{ qualityPresentation.label }}</span>
+              <Settings2 class="h-4 w-4" />
+            </button>
+          </div>
           <div class="relative shrink-0">
             <button
               type="button"
@@ -113,9 +122,64 @@
         <!-- MAIN SCROLLABLE BODY -->
         <div class="flex-1 overflow-y-auto px-4 py-4 sm:px-5 space-y-4">
           <div v-if="voiceRooms.needsAudioGesture || voiceRooms.error" class="flex flex-wrap items-center justify-between gap-2">
-            <button v-if="voiceRooms.needsAudioGesture" type="button" class="rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary" @click="voiceRooms.enableAudio()">Sesi Başlat</button>
+            <button v-if="voiceRooms.needsAudioGesture && !voiceRooms.isOutputMuted" type="button" class="rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary" @click="voiceRooms.enableAudio()">Sesi Başlat</button>
             <p v-if="voiceRooms.error" role="alert" class="w-full text-xs text-destructive">{{ voiceRooms.error }}</p>
           </div>
+          <div v-if="voiceRooms.connection === 'reconnecting'" role="status" data-voice-reconnecting class="flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
+            <span>Bağlantı kesildi. Yeniden bağlanıyor…</span>
+            <button type="button" class="rounded-lg bg-card px-3 py-1.5 font-medium" @click="voiceRooms.cancelConnection()">Ayrıl</button>
+          </div>
+          <section v-if="audioSettingsOpen" data-voice-audio-settings-panel class="space-y-3 rounded-2xl border border-border/60 bg-muted/20 p-3">
+            <div class="flex flex-wrap items-center justify-between gap-1">
+              <h3 class="text-sm font-semibold">Ses ve bağlantı</h3>
+              <button class="rounded-lg px-2 py-1 text-xs text-muted-foreground hover:bg-muted" type="button" @click="voiceRooms.refreshAudioDevices()">Cihazları yenile</button>
+            </div>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <label class="space-y-1 text-xs">
+                <span class="block font-medium">Mikrofon</span>
+                <select data-voice-microphone-select class="w-full rounded-lg border border-border bg-card px-2 py-2 text-xs"
+                  :disabled="audioDeviceControlsDisabled" :value="voiceRooms.microphoneId"
+                  @change="changeDevice('audioinput', $event)">
+                  <option value="default">Sistem varsayılanı</option>
+                  <option v-for="device in inputDevices" :key="device.deviceId" :value="device.deviceId">{{ device.label }}</option>
+                </select>
+              </label>
+              <label class="space-y-1 text-xs">
+                <span class="block font-medium">Hoparlör / kulaklık</span>
+                <select v-if="voiceRooms.supportsOutputSelection" data-voice-speaker-select class="w-full rounded-lg border border-border bg-card px-2 py-2 text-xs"
+                  :disabled="audioDeviceControlsDisabled" :value="voiceRooms.speakerId"
+                  @change="changeDevice('audiooutput', $event)">
+                  <option value="default">Sistem varsayılanı</option>
+                  <option v-for="device in outputDevices" :key="device.deviceId" :value="device.deviceId">{{ device.label }}</option>
+                </select>
+                <span v-else class="block text-muted-foreground">Tarayıcı cihaz seçimini desteklemiyor; sistem ayarını kullan.</span>
+              </label>
+            </div>
+            <div class="space-y-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span class="text-muted-foreground">Mikrofon testi · odada yayınlanmaz, kaydedilmez.</span>
+                <button v-if="voiceRooms.micTestState === 'idle'" data-voice-mic-test-start type="button" class="rounded-lg bg-card px-3 py-1.5 font-medium disabled:opacity-50"
+                  :disabled="audioDeviceControlsDisabled || !voiceRooms.isMicMuted" @click="voiceRooms.startMicrophoneTest()">Mikrofonu test et</button>
+                <button v-else data-voice-mic-test-stop type="button" class="rounded-lg bg-card px-3 py-1.5 font-medium" @click="voiceRooms.stopMicrophoneTest()">Testi durdur</button>
+              </div>
+              <p v-if="!voiceRooms.isMicMuted" class="text-[11px] text-muted-foreground">Test için önce oda mikrofonunu kapat.</p>
+              <p v-if="voiceRooms.micTestState === 'requesting'" class="text-[11px] text-muted-foreground" role="status">Mikrofon izni bekleniyor…</p>
+              <meter v-if="voiceRooms.micTestState === 'testing'" data-voice-mic-level aria-label="Yerel mikrofon seviyesi" min="0" max="100" :value="voiceRooms.micTestLevel" class="h-3 w-full" />
+              <p v-if="voiceRooms.deviceError" role="alert" class="text-xs text-destructive">{{ voiceRooms.deviceError }}</p>
+            </div>
+            <div class="border-t border-border/60 pt-2.5 text-xs">
+              <p class="font-medium" :class="qualityPresentation.className">{{ qualityPresentation.label }}</p>
+              <dl class="mt-1 grid grid-cols-3 gap-2 tabular-nums">
+                <div><dt class="text-[10px] text-muted-foreground">Ağ gidiş-dönüşü</dt><dd>{{ metricValue(voiceRooms.metrics.rttMs, ' ms') }}</dd></div>
+                <div><dt class="text-[10px] text-muted-foreground">Jitter</dt><dd>{{ metricValue(voiceRooms.metrics.jitterMs, ' ms') }}</dd></div>
+                <div><dt class="text-[10px] text-muted-foreground">Gelen paket kaybı</dt><dd>{{ metricValue(voiceRooms.metrics.lossPercent, '%', 1) }}</dd></div>
+              </dl>
+              <p class="mt-1 text-[10px] leading-relaxed text-muted-foreground">
+                {{ voiceRooms.metrics.sampledTracks ? `Son örnek: ${voiceRooms.metrics.sampledTracks}/${voiceRooms.metrics.availableTracks} ses akışı.` : 'Henüz ölçülebilir ses akışı yok.' }}
+                Bunlar ağ ölçümleridir; ağızdan kulağa ses gecikmesi değildir.
+              </p>
+            </div>
+          </section>
           <!-- =============================================================== -->
           <!-- SECTION A: SAHNE — EV SAHİBİ VE KONUŞMACILAR                    -->
           <!-- =============================================================== -->
@@ -484,6 +548,12 @@
 
       <div class="my-1 border-t border-border/60" />
 
+      <label v-if="voiceRooms.supportsParticipantVolume && voiceRooms.selectedParticipant.user_id !== voiceRooms.currentUserId && voiceRooms.selectedParticipant.role !== 'listener'" class="block space-y-1 rounded-xl px-3 py-2 text-xs">
+        <span class="flex items-center justify-between gap-2"><span class="font-medium">Bana gelen ses seviyesi</span><span class="tabular-nums text-muted-foreground">{{ voiceRooms.participantVolumes[voiceRooms.selectedParticipant.user_id] ?? 100 }}%</span></span>
+        <input type="range" data-voice-participant-volume min="0" max="100" aria-label="Katılımcının bana gelen ses seviyesi"
+          class="h-1.5 w-full cursor-pointer accent-primary" :value="voiceRooms.participantVolumes[voiceRooms.selectedParticipant.user_id] ?? 100"
+          @input="voiceRooms.setParticipantVolume(voiceRooms.selectedParticipant.user_id, Number(($event.target as HTMLInputElement).value))" />
+      </label>
       <button
         v-if="voiceRooms.selectedParticipant.profileId"
         type="button"
@@ -615,7 +685,7 @@
           <span class="truncate text-xs font-semibold text-foreground">{{ voiceRooms.activeRoom.title }}</span>
         </div>
         <p class="truncate text-[10px] text-muted-foreground tabular-nums">
-          <span class="font-medium text-emerald-600 dark:text-emerald-400">{{ voiceRooms.connection === 'connected' ? 'Canlı' : 'Bağlanıyor…' }}</span>
+          <span class="font-medium" :class="qualityPresentation.className">{{ voiceRooms.connection === 'connected' ? 'Bağlı' : 'Yeniden bağlanıyor…' }}</span>
           <span class="mx-1 text-muted-foreground/50">·</span>
           <span>{{ voiceRooms.totalParticipantCount }} kişi</span>
         </p>
@@ -761,6 +831,7 @@ import {
   MoreHorizontal,
   Power,
   Radio,
+  Settings2,
   ShieldCheck,
   ShieldOff,
   UserRound,
@@ -776,6 +847,38 @@ import { openPublicProfile } from '@/lib/publicProfile'
 
 const voiceRooms = useVoiceRoomsStore()
 const ui = useUIStore()
+const audioSettingsOpen = ref(false)
+const inputDevices = computed(() => voiceRooms.audioDevices.filter((device) => device.kind === 'audioinput'))
+const outputDevices = computed(() => voiceRooms.audioDevices.filter((device) => device.kind === 'audiooutput'))
+const audioDeviceControlsDisabled = computed(() => voiceRooms.connection !== 'connected' || voiceRooms.devicePending || voiceRooms.micPending || voiceRooms.micTestState !== 'idle')
+const qualityPresentation = computed(() => {
+  if (voiceRooms.connection === 'reconnecting') return { label: 'Yeniden bağlanıyor', className: 'text-amber-600 dark:text-amber-400' }
+  switch (voiceRooms.quality) {
+    case 'excellent': return { label: 'Çok iyi bağlantı', className: 'text-emerald-600 dark:text-emerald-400' }
+    case 'good': return { label: 'İyi bağlantı', className: 'text-emerald-600 dark:text-emerald-400' }
+    case 'poor': return { label: 'Zayıf bağlantı', className: 'text-amber-600 dark:text-amber-400' }
+    case 'lost': return { label: 'Bağlantı yok', className: 'text-destructive' }
+    default: return { label: 'Bağlantı ölçülüyor', className: 'text-muted-foreground' }
+  }
+})
+function metricValue(value: number | null, unit: string, decimals = 0) {
+  return value === null ? '—' : value.toFixed(decimals) + unit
+}
+function toggleAudioSettings() {
+  audioSettingsOpen.value = !audioSettingsOpen.value
+  if (audioSettingsOpen.value) void voiceRooms.refreshAudioDevices()
+  else voiceRooms.stopMicrophoneTest()
+}
+async function changeDevice(kind: 'audioinput' | 'audiooutput', event: Event) {
+  const element = event.target as HTMLSelectElement
+  if (!await voiceRooms.setAudioDevice(kind, element.value)) {
+    element.value = kind === 'audioinput' ? voiceRooms.microphoneId : voiceRooms.speakerId
+  }
+}
+watch(() => [voiceRooms.activeRoom?.code, voiceRooms.isMinimized], () => {
+  audioSettingsOpen.value = false
+  voiceRooms.stopMicrophoneTest()
+})
 
 const miniAvatarPerson = computed(() => voiceRooms.activeSpeaker || voiceRooms.host || null)
 

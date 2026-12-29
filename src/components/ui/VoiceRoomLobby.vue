@@ -51,6 +51,7 @@ onMounted(() => {
   }
 })
 onBeforeUnmount(() => {
+  if (voiceRooms.busy) voiceRooms.cancelConnection()
   if (refreshTimer) clearInterval(refreshTimer)
   if (typeof window !== 'undefined') {
     window.removeEventListener('focus', handleWindowFocus)
@@ -176,7 +177,7 @@ function openCreateModal() {
 }
 
 function closeRoomDialog() {
-  if (voiceRooms.busy) return
+  if (voiceRooms.busy) voiceRooms.cancelConnection()
   createRoomDialogOpen.value = false
   voiceRooms.error = ''
 }
@@ -223,6 +224,7 @@ async function joinVoiceRoom(code: string) {
       <button
         type="button"
         data-create-community-group
+        :disabled="voiceRooms.busy"
         class="inline-flex h-10 items-center justify-center rounded-xl bg-primary px-4 text-xs sm:text-sm font-semibold text-primary-foreground shadow-2xs transition-all hover:opacity-90 active:scale-98"
         @click="openCreateModal"
       >
@@ -230,6 +232,11 @@ async function joinVoiceRoom(code: string) {
       </button>
     </div>
   </header>
+
+  <div v-if="voiceRooms.busy && !createRoomDialogOpen" class="flex items-center justify-between rounded-xl border border-border/70 bg-card px-4 py-3 text-xs" role="status">
+    <span>Sesli odaya bağlanılıyor…</span>
+    <button type="button" class="rounded-lg bg-muted px-3 py-1.5 font-medium" data-cancel-voice-join @click="voiceRooms.cancelConnection()">İptal</button>
+  </div>
 
   <!-- Responsive Rooms Grid -->
   <section class="space-y-4">
@@ -240,7 +247,12 @@ async function joinVoiceRoom(code: string) {
         :data-discover-group-id="room.id"
         class="group relative flex min-h-[148px] cursor-pointer flex-col rounded-[18px] border bg-card p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-sm"
         :class="voiceRooms.activeRoom?.code === room.id ? 'border-primary/50 ring-1 ring-primary/20' : 'border-border/65'"
-        @click="joinVoiceRoom(room.id)"
+        :aria-disabled="voiceRooms.busy"
+        tabindex="0"
+        role="button"
+        @click="!voiceRooms.busy && joinVoiceRoom(room.id)"
+        @keydown.enter.prevent="!voiceRooms.busy && joinVoiceRoom(room.id)"
+        @keydown.space.prevent="!voiceRooms.busy && joinVoiceRoom(room.id)"
       >
         <div class="min-w-0">
           <h3 class="truncate text-[15px] font-semibold tracking-tight text-foreground transition-colors group-hover:text-primary">
@@ -355,7 +367,7 @@ async function joinVoiceRoom(code: string) {
           class="rounded-xl px-4 py-2 text-xs font-medium text-muted-foreground hover:bg-muted/60"
           @click="closeRoomDialog"
         >
-          Vazgeç
+          {{ voiceRooms.busy ? 'Bağlantıyı iptal et' : 'Vazgeç' }}
         </button>
         <button
           type="submit"
