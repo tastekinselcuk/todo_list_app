@@ -88,8 +88,9 @@ async function run(q) {
     await rpc(a,'send_chat_message',{p_conversation_id:dm.id,p_body:'SYNTHETIC_RECONNECTED'})
     await observed(bb2);assert.equal(cc.events.length,0)
     // Group membership removed before subsequent sends; RPC access and future channel events cease.
-    const group=await rpc(a,'create_community_group',{p_name:'Synthetic staging',p_description:'Temporary fixture',p_visibility:'public',p_join_policy:'open',p_category:'exam'})
-    await rpc(b,'join_or_request_group',{p_team_id:group.id})
+    const group=await rpc(a,'create_team',{p_name:'Synthetic staging',p_description:'Temporary fixture',p_avatar_tone:'indigo'})
+    const groupInvite=await rpc(a,'invite_user_to_team',{p_team_id:group.id,p_recipient_id:b.id,p_role:'member'})
+    await rpc(b,'respond_social_invitation',{p_invitation_id:groupInvite.id,p_decision:'accept',p_target_workspace_id:null})
     const groupChat=await rpc(a,'open_or_create_team_conversation',{p_team_id:group.id})
     await clear(aa,bb2,cc)
     await rpc(a,'send_chat_message',{p_conversation_id:groupChat.id,p_body:'SYNTHETIC_GROUP'})

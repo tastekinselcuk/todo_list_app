@@ -1,0 +1,73 @@
+<template>
+  <div class="fixed inset-0 z-[85] flex justify-end bg-background/45" @click.self="$emit('close')" @keydown.esc.stop="$emit('close')">
+    <aside role="dialog" aria-modal="true" :aria-label="copy.heading" class="flex h-dvh w-full max-w-[24rem] flex-col overflow-y-auto border-l border-border/60 bg-card shadow-xl">
+      <header class="sticky top-0 flex items-center gap-3 border-b border-border/50 bg-card p-4">
+        <button ref="closeEl" type="button" class="rounded-lg p-2 hover:bg-muted" :aria-label="copy.close" @click="$emit('close')"><X class="h-4 w-4"/></button>
+        <h2 class="text-sm font-semibold">{{ copy.heading }}</h2>
+      </header>
+      <section class="flex flex-col items-center gap-2 border-b border-border/50 p-5 text-center">
+        <span class="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-muted text-2xl font-semibold">
+          <img v-if="conversation.avatar_url" :src="conversation.avatar_url" alt="" class="h-full w-full object-cover"/>
+          <template v-else>{{ conversation.title.slice(0, 2).toUpperCase() }}</template>
+        </span>
+        <h3 class="max-w-full break-words text-base font-semibold">{{ conversation.title }}</h3>
+        <p v-if="conversation.peer_username" class="text-xs text-muted-foreground">@{{ conversation.peer_username }}</p>
+        <p v-if="profile?.bio" class="max-w-full break-words text-sm">{{ profile.bio }}</p>
+        <p v-if="pending" role="status" class="text-xs text-muted-foreground">{{ copy.loading }}</p>
+        <p v-else-if="!profile" class="text-xs text-muted-foreground">{{ copy.unavailable }}</p>
+        <button v-if="profile" type="button" class="rounded-xl border border-border px-4 py-2 text-sm font-medium hover:bg-muted" @click="$emit('profile', profile.id)">{{ copy.profile }}</button>
+      </section>
+      <section class="grid gap-2 border-b border-border/50 p-4 text-sm">
+        <button type="button" class="flex items-center justify-between rounded-lg px-3 py-2 hover:bg-muted" @click="$emit('search')"><span>{{ copy.search }}</span><Search class="h-4 w-4"/></button>
+        <button type="button" class="flex items-center justify-between rounded-lg px-3 py-2 hover:bg-muted" @click="$emit('mute')"><span>{{ conversation.muted ? copy.unmute : copy.mute }}</span><BellOff class="h-4 w-4"/></button>
+      </section>
+      <section class="p-4"><slot>
+        <h3 class="text-sm font-semibold">{{ copy.shared }}</h3>
+        <p class="mt-2 text-xs text-muted-foreground">{{ copy.sharedHint }}</p>
+        <ul class="mt-2 space-y-2 text-xs">
+          <li v-for="link in links" :key="link"><a :href="link" target="_blank" rel="noopener noreferrer" class="block break-all text-primary underline">{{ link }}</a></li>
+        </ul>
+      </slot></section>
+    </aside>
+  </div>
+</template>
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { X, Search, BellOff } from 'lucide-vue-next'
+import type { ChatConversation, ChatMessage } from '@/stores/chat'
+import type { PublicProfile } from '@/stores/profile'
+import { useProfileStore } from '@/stores/profile'
+import { useI18n } from 'vue-i18n'
+const props = defineProps<{ conversation: ChatConversation; messages: ChatMessage[] }>()
+defineEmits<{ close: []; profile:[id:string]; search:[]; mute:[] }>()
+const store = useProfileStore()
+const { locale } = useI18n()
+const profile = ref<PublicProfile|null>(null)
+const pending = ref(false)
+const closeEl = ref<HTMLButtonElement>()
+let generation = 0
+const copy = computed(()=>locale.value==='tr' ? {
+  heading:'Kişi bilgisi',close:'Kapat',profile:'Profili görüntüle',loading:'Profil yükleniyor…',unavailable:'Profil bilgisi şu anda görüntülenemiyor.',
+  search:'Mesajlarda ara',mute:'Bildirimleri sessize al',unmute:'Bildirim sesini aç',shared:'Medya, bağlantılar ve dosyalar',sharedHint:'Bu konuşmada yüklenmiş mesajlardan bağlantılar.'
+} : {
+  heading:'Contact info',close:'Close',profile:'View profile',loading:'Loading profile…',unavailable:'Profile details are unavailable.',
+  search:'Search messages',mute:'Mute notifications',unmute:'Unmute notifications',shared:'Media, links and files',sharedHint:'Links from loaded messages in this conversation.'
+})
+const links = computed(()=>Array.from(new Set(props.messages.filter(m=>m.conversation_id===props.conversation.id).flatMap(m=>m.body.match(/https?:\/\/[^\s<>"']+/g)||[]))).slice(0,50))
+watch(()=>[props.conversation.id,props.conversation.peer_user_id,props.conversation.peer_username], async ()=>{
+  const token=++generation, id=props.conversation.peer_user_id, name=props.conversation.peer_username
+  profile.value=null; pending.value=true
+  try {
+    if(!id)return
+    const found=await store.getPublicProfile(id)
+    // Refuse mismatching IDs; never route to an unverified or fabricated identity.
+    if(token===generation && found.profile?.id===id) profile.value=found.profile
+    else if(token===generation && !found.profile && name){
+      const byName=await store.getPublicProfileByUsername(name)
+      if(token===generation && byName.profile?.id===id) profile.value=byName.profile
+    }
+  } finally {if(token===generation)pending.value=false}
+},{immediate:true})
+onMounted(()=>nextTick(()=>closeEl.value?.focus()))
+onBeforeUnmount(()=>{generation++})
+</script>

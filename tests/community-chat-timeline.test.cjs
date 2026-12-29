@@ -6,7 +6,7 @@ const { PGlite } = require('@electric-sql/pglite')
 const owner = '10000000-0000-0000-0000-000000000001'
 const guest = '20000000-0000-0000-0000-000000000002'
 
-async function createFullFixture() {
+async function createFullFixture({ beforeRetirement = false } = {}) {
   const db = new PGlite()
   const contract = JSON.parse(fs.readFileSync('supabase/bootstrap/contract.json', 'utf8'))
   const { baselineTransaction } = await import('../scripts/database-baseline.mjs')
@@ -53,7 +53,7 @@ async function createFullFixture() {
 
   await db.exec(baselineTransaction())
   await db.exec('set search_path=public; set row_security=on')
-  for (const file of migrationFiles().filter(f => f.version > contract.through)) {
+  for (const file of migrationFiles().filter(f => f.version > contract.through && (!beforeRetirement || f.version !== "202612290001"))) {
     await db.exec(migrationTransaction(file))
   }
 
@@ -86,8 +86,8 @@ async function createFullFixture() {
 
 
 const THIRD = '30000000-0000-4000-8000-000000000003'
-test('current migration chain projects canonical group membership activity without creating messages and preserves community workspace RPCs', async () => {
-  const {db, owner: A, guest: B, wid, as, rpc} = await createFullFixture()
+test('additive chat migrations preserve historical membership and workspace behavior before optional retirement', async () => {
+  const {db, owner: A, guest: B, wid, as, rpc} = await createFullFixture({beforeRetirement:true})
   const user = async (uid, sql, args = []) => { await as(uid); return rpc(sql, args) }
   const admin = async (sql, args = []) => { await db.exec('reset role'); return (await db.query(sql, args)).rows }
   try {
@@ -107,6 +107,12 @@ test('current migration chain projects canonical group membership activity witho
     assert.deepEqual(rows.map(row=>row.system_event ?? row.body),['Before membership','member_joined'])
     assert.equal(rows[1].id,activity[0].id)
     assert.equal(rows[1].sender_username,'timeline.bob')
+    const newest=await user(A,'select public.list_chat_history_page($1,1) as result',[conversation.id])
+    assert.equal(newest[0].system_event,'member_joined')
+    const older=await user(A,'select public.list_chat_history_page($1,1,\'\',$2,0,$3) as result',[conversation.id,newest[0].created_at,newest[0].id])
+    assert.equal(older[0].body,'Before membership')
+    assert.deepEqual(await user(A,"select public.list_chat_history_page($1,80,'Before') as result",[conversation.id]),rows.slice(0,1))
+
     assert.equal(Object.hasOwn(rows[1],'body'),false)
     assert.equal((await user(A,'select public.list_chat_messages($1) as result',[conversation.id])).length,1)
     assert.equal((await admin('select count(*)::int as count from public.chat_messages where conversation_id=$1',[conversation.id]))[0].count,1)
@@ -159,6 +165,57 @@ test('current migration chain projects canonical group membership activity witho
   } finally { await db.close() }
 })
 
+test('community retirement denies exclusive application RPCs but keeps legacy records and private group messaging intact', async () => {
+  const {db, owner:A, guest:B, as, rpc} = await createFullFixture({beforeRetirement:true})
+  const user = async (uid,sql,args=[]) => { await as(uid); return rpc(sql,args) }
+  const admin = async (sql,args=[]) => {await db.exec('reset role'); return (await db.query(sql,args)).rows}
+  const signatures = [
+    'create_community_group(text,text,text,text,text,text,text[],integer,integer,text,text)',
+    'discover_public_groups(text,text,text,integer)',
+    'set_live_focus_status(boolean,text,integer)',
+    'record_community_focus_session(integer,text,text)',
+    'share_resource_to_group(uuid,text,text,text,uuid,uuid,text)',
+    'remove_group_shared_resource(uuid)',
+    'open_or_create_group_focus_room(uuid)',
+    'get_community_group_detail(uuid,text)'
+  ]
+  try {
+    const old=await user(A,"select public.create_community_group('Existing Synthetic','','indigo','public','open','general') as result")
+    const oldConv=await user(A,'select public.open_or_create_team_conversation($1) as result',[old.id])
+    await user(A,"select public.send_chat_message($1,'Before archive') as result",[oldConv.id])
+    await user(B,"select public.join_or_request_group($1,null,'') as result",[old.id])
+    const before=await user(A,'select public.list_chat_timeline($1) as result',[oldConv.id])
+    assert.equal(before.length,2)
+    await db.exec('reset role')
+    const {migrationFiles,migrationTransaction}=await import('../scripts/migration-contract.mjs')
+    await db.exec(migrationTransaction(migrationFiles().find(f=>f.version==='202612290001')))
+    for (const signature of signatures) {
+      const rows=await admin("select has_function_privilege('authenticated',$1,'EXECUTE') as auth_ok,has_function_privilege('anon',$1,'EXECUTE') as anon_ok",['public.'+signature])
+      assert.equal(rows[0].auth_ok,false,signature)
+      assert.equal(rows[0].anon_ok,false,signature)
+    }
+    await as(A)
+    await assert.rejects(db.query("select public.discover_public_groups()"),/permission denied/)
+    await assert.rejects(db.query("select public.create_community_group('Retired')"),/permission denied/)
+    assert.deepEqual(await user(A,'select public.list_chat_timeline($1) as result',[oldConv.id]),before)
+    const privateGroup=await user(A,"select public.create_team('Private synthetic','','indigo') as result")
+    const row=(await admin('select visibility,join_policy from public.teams where id=$1',[privateGroup.id]))[0]
+    assert.deepEqual(row,{visibility:'private',join_policy:'invite_only'})
+    const invite=await user(A,"select public.invite_user_to_team($1,$2,'member') as result",[privateGroup.id,B])
+    await user(B,"select public.respond_social_invitation($1,'accept',null) as result",[invite.id])
+    await user(A,"select public.update_community_group_settings($1,p_name=>'Renamed synthetic') as result",[privateGroup.id])
+    const conv=await user(A,'select public.open_or_create_team_conversation($1) as result',[privateGroup.id])
+    const sent=await user(B,"select public.send_chat_message($1,'Private group chat') as result",[conv.id])
+    assert.ok((await user(A,'select public.list_chat_messages($1) as result',[conv.id])).some(m=>m.id===sent.id))
+    const dm=await user(A,'select public.open_or_create_dm_conversation($1) as result',[B])
+    const direct=await user(A,"select public.send_chat_message($1,'Direct chat') as result",[dm.id])
+    assert.ok((await user(B,'select public.list_chat_messages($1) as result',[dm.id])).some(m=>m.id===direct.id))
+    await user(B,'select public.leave_community_group($1) as result',[privateGroup.id])
+    await as(B)
+    await assert.rejects(db.query('select public.list_chat_messages($1)',[conv.id]),/NOT_AUTHORIZED/)
+  } finally { await db.close() }
+})
+
 test('group chat store renders real membership event but uses only regular message ID for read receipt', async () => {
   const vm=require('node:vm'), ts=require('typescript'), vue=require('vue'), pinia=require('pinia')
   const auth=vue.reactive({user:{id:owner}})
@@ -170,7 +227,7 @@ test('group chat store renders real membership event but uses only regular messa
     async rpc(name,args) {
       calls.push({name,args})
       if(name==='list_chat_conversations')return {data:[{id:'synthetic-chat',kind:'team'}]}
-      if(name==='list_chat_timeline')return {data:[normal,event]}
+      if(name==='list_chat_history_page')return {data:[normal,event]}
       if(name==='mark_chat_conversation_seen')return {data:{unread_count:0}}
       return {data:[]}
     },
@@ -188,7 +245,7 @@ test('group chat store renders real membership event but uses only regular messa
     return exports
   }
   pinia.setActivePinia(pinia.createPinia())
-  const store=load('src/stores/chat.ts',{vue,pinia,'./auth':{useAuthStore:()=>auth},'@/lib/supabase':{supabase},'@/lib/accountProfile':load('src/lib/accountProfile.ts')}).useChatStore()
+  const store=load('src/stores/chat.ts',{vue,pinia,'./auth':{useAuthStore:()=>auth},'@/lib/supabase':{supabase},'@/lib/accountProfile':load('src/lib/accountProfile.ts'),'@/lib/chatQuality':load('src/lib/chatQuality.ts')}).useChatStore()
   try {
     store.setViewActive(true)
     await store.loadConversations()

@@ -548,7 +548,7 @@
                 class="relative shrink-0 outline-none transition-transform"
                 :class="selectedConv.kind === 'dm' || selectedConv.avatar_url ? 'cursor-pointer hover:scale-105' : 'cursor-default'"
                 :title="selectedConv.kind === 'dm' ? 'Profili görüntüle' : selectedConv.avatar_url ? 'Fotoğrafı büyüt' : undefined"
-                @click="selectedConv.kind === 'dm' && selectedConv.peer_user_id ? openPublicProfile(selectedConv.peer_user_id) : selectedConv.avatar_url && openProfilePhotoPreview({ url: selectedConv.avatar_url, name: selectedConv.title })"
+                @click="selectedConv.kind === 'dm' && selectedConv.peer_user_id ? openContactInfo() : selectedConv.team_id && openGroupInfo(selectedConv.team_id)"
               >
                 <GroupAvatar
                   v-if="selectedConv.kind === 'team'"
@@ -582,8 +582,8 @@
                     v-if="selectedConv.kind === 'dm' && selectedConv.peer_user_id"
                     type="button"
                     class="flex min-w-0 items-center gap-2 text-left transition-colors hover:text-primary"
-                    title="Profili görüntüle"
-                    @click="openPublicProfile(selectedConv.peer_user_id)"
+                    title="Kişi bilgisi"
+                    @click="openContactInfo()"
                   >
                     <h2 class="truncate text-sm font-semibold tracking-tight text-inherit">{{ selectedConv.title }}</h2>
                     <span
@@ -593,9 +593,10 @@
                       @{{ selectedConv.peer_username }}
                     </span>
                   </button>
-                  <template v-else>
-                    <h2 class="truncate text-sm font-semibold tracking-tight text-foreground">{{ selectedConv.title }}</h2>
-                  </template>
+                  <button v-else-if="selectedConv.team_id" type="button" class="flex min-w-0 items-center text-left hover:text-primary" @click="openGroupInfo(selectedConv.team_id)">
+                    <h2 class="truncate text-sm font-semibold tracking-tight text-inherit">{{ selectedConv.title }}</h2>
+                  </button>
+                  <h2 v-else class="truncate text-sm font-semibold tracking-tight text-foreground">{{ selectedConv.title }}</h2>
                 </div>
 
                 <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
@@ -806,7 +807,12 @@
                   </button>
 
                   <div class="my-1 border-t border-border/50" />
-
+                  <button v-if="selectedConv.kind==='dm'" type="button" data-report-person
+                    class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-destructive hover:bg-destructive/10"
+                    @click="openSafetyDialog(selectedConv,'report')"><Info class="h-3.5 w-3.5"/>{{ locale==='tr'?'Kişiyi bildir':'Report person' }}</button>
+                  <button v-if="canReviewReports(selectedConv)" type="button" data-review-reports
+                    class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left hover:bg-muted/65"
+                    @click="openSafetyDialog(selectedConv,'review')"><Info class="h-3.5 w-3.5"/>{{ locale==='tr'?'Grup bildirimleri':'Group reports' }}</button>
                   <button
                     v-if="selectedConv.kind === 'dm'"
                     type="button"
@@ -896,6 +902,11 @@
             <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
               <!-- CHAT MESSAGE CANVAS (Distinct Subtle Textured Canvas + Directional Bubbles) -->
               <div ref="messageScrollEl" class="chat-canvas min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-5 sm:px-6">
+            <div v-if="chatStore.hasOlderMessages && !starredOnly && !chatStore.pinnedOnly" class="flex justify-center mb-3">
+              <button type="button" data-chat-load-older class="rounded-full border bg-card px-3 py-1.5 text-xs hover:bg-muted" :disabled="chatStore.olderBusy" @click="loadOlderKeepingScroll">
+                {{ locale === 'tr' ? 'Önceki mesajlar' : 'Older messages' }}
+              </button>
+            </div>
             <div v-if="displayedMessages.length" class="flex w-full flex-col">
               <template v-for="(msg, idx) in displayedMessages" :key="msg.id">
                 <!-- Day Divider Pill -->
@@ -987,7 +998,7 @@
                         v-if="!isOwnMessage(msg) && selectedConv.kind === 'team' && (!isContinuationMessage(msg, idx) || shouldShowDateDivider(msg, idx))"
                         type="button"
                         class="mb-0.5 flex items-baseline gap-1.5 text-left hover:underline"
-                        title="Profili görüntüle"
+                        title="Kişi bilgisi"
                         @click.stop="msg.sender_id && openPublicProfile(msg.sender_id)"
                       >
                         <span class="text-[11px] font-semibold text-primary">
@@ -1045,6 +1056,7 @@
                         <ArrowUpRight v-if="msg.context_module || selectedConv.team_id" class="h-3 w-3 shrink-0 opacity-75" />
                       </button>
 
+                      <ChatAttachmentItem v-for="attachment in attachmentsByMessage[msg.id] || []" :key="attachment.id" :attachment="attachment" />
                       <!-- Inline Edit Form or Message Text + Timestamp -->
                       <form v-if="editingMessageId === msg.id" class="space-y-2 py-0.5" @submit.prevent="submitEditMessage(msg.id)">
                         <textarea
@@ -1098,10 +1110,10 @@
                           <Pin v-if="msg.is_pinned" class="h-2.5 w-2.5" />
                           <span v-if="msg.edited_at">{{ t('chat.editedTag') }} ·</span>
                           <span>{{ formatCompactClock(msg.created_at) }}</span>
-                          <CheckCheck
-                            class="h-3.5 w-3.5 transition-colors"
-                            :class="msg.seen_by.length > 0 ? 'text-sky-300 dark:text-sky-600' : 'text-primary-foreground/60'"
+                          <CheckCheck v-if="msg.seen_by.length > 0"
+                            class="h-3.5 w-3.5 transition-colors text-sky-300 dark:text-sky-600"
                           />
+                          <Check v-else class="h-3.5 w-3.5 opacity-60" :aria-label="locale === 'tr' ? 'Sunucuya gönderildi' : 'Accepted by server'" />
                         </button>
                         <div
                           v-else
@@ -1162,6 +1174,8 @@
                           <button
                             type="button"
                             class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/60"
+                            :disabled="Boolean(attachmentsByMessage[msg.id]?.length)"
+                            :title="attachmentsByMessage[msg.id]?.length ? (locale === 'tr' ? 'Dosya yönlendirme henüz desteklenmiyor' : 'File forwarding is not supported yet') : undefined"
                             @click="runMessageMenuAction('forward', msg)"
                           >
                             <Forward class="h-3.5 w-3.5 text-muted-foreground" />
@@ -1185,6 +1199,11 @@
                               :class="isMessageStarred(msg.id) ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground'"
                             />
                             <span>{{ isMessageStarred(msg.id) ? uiCopy.unstarMenuAction : uiCopy.starMenuAction }}</span>
+                          </button>
+                          <button v-if="!isOwnMessage(msg) && !msg.system_event" data-report-message type="button"
+                            class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-destructive transition-colors hover:bg-destructive/10"
+                            @click="selectedConv && openSafetyDialog(selectedConv,'report',msg)">
+                            <Info class="h-3.5 w-3.5" />{{ locale==='tr'?'Bildir':'Report' }}
                           </button>
                           <button
                             v-if="isOwnMessage(msg)"
@@ -1389,7 +1408,7 @@
                     class="outline-none transition-transform"
                     :class="selectedConv.kind === 'dm' || selectedConv.avatar_url ? 'cursor-pointer hover:scale-105' : 'cursor-default'"
                     :title="selectedConv.kind === 'dm' ? 'Profili görüntüle' : selectedConv.avatar_url ? 'Fotoğrafı büyüt' : undefined"
-                    @click="selectedConv.kind === 'dm' && selectedConv.peer_user_id ? openPublicProfile(selectedConv.peer_user_id) : selectedConv.avatar_url && openProfilePhotoPreview({ url: selectedConv.avatar_url, name: selectedConv.title })"
+                    @click="selectedConv.kind === 'dm' && selectedConv.peer_user_id ? openContactInfo() : selectedConv.team_id && openGroupInfo(selectedConv.team_id)"
                   >
                     <GroupAvatar
                       v-if="selectedConv.kind === 'team'"
@@ -1434,6 +1453,16 @@
             </div>
           </div>
 
+          <div v-if="chatStore.selectedOutbox?.length" class="max-h-36 shrink-0 overflow-y-auto border-t bg-card/80 px-4 py-2 space-y-2" aria-live="polite">
+            <div v-for="entry in chatStore.selectedOutbox" :key="entry.key" data-chat-outbox-entry class="flex items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-xs">
+              <div class="min-w-0 flex-1"><p class="truncate">{{ entry.input.body }}</p>
+                <p class="text-muted-foreground">{{ entry.state === 'sending' ? (locale === 'tr' ? 'Gönderiliyor…' : 'Sending…') : entry.state === 'queued' ? (locale === 'tr' ? 'Bağlantı bekleniyor' : 'Waiting for connection') : (locale === 'tr' ? 'Gönderim doğrulanamadı' : 'Send not confirmed') }}</p>
+              </div>
+              <button v-if="entry.state === 'failed'" type="button" class="text-primary" :disabled="chatStore.sending || composerUnavailable" @click="chatStore.retryQueued(entry.key)">{{ locale === 'tr' ? 'Tekrar dene' : 'Retry' }}</button>
+              <button v-if="entry.state !== 'sending'" type="button" class="text-muted-foreground" @click="chatStore.cancelQueued(entry.key)">{{ entry.state === 'failed' ? (locale === 'tr' ? 'Tekrarı iptal et' : 'Discard retry') : t('common.cancel') }}</button>
+            </div>
+          </div>
+
           <!-- SLIM WHATSAPP STYLE BOTTOM COMPOSER BAR -->
           <footer class="shrink-0 border-t border-border/50 bg-card/95 px-4 py-3 backdrop-blur-md">
             <div
@@ -1451,6 +1480,7 @@
                 @click="runConvAction('block', selectedConv)"
               >{{ uiCopy.unblockPeerAction }}</button>
             </div>
+            <ChatTypingIndicator v-if="selectedConv" :key="selectedConv.id" :conversation-id="selectedConv.id" :text="composerText" :disabled="composerUnavailable" />
             <!-- Contextual Reply Strip -->
             <div
               v-if="replyTarget && !composerUnavailable"
@@ -1548,6 +1578,7 @@
                 </button>
               </div>
 
+              <ChatAttachmentComposer v-if="selectedConv" :key="selectedConv.id" :conversation-id="selectedConv.id" :disabled="composerUnavailable" @sent="refreshAfterAttachment" />
               <textarea
                 ref="composerInputEl"
                 v-model="composerText"
@@ -1647,6 +1678,7 @@
 
           <!-- Results Stream (WhatsApp Exact Design) -->
           <div class="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+            <button v-if="chatStore.historySearchMore && messageSearchInput.trim()" type="button" class="mb-2 w-full rounded border p-2 text-xs" :disabled="chatStore.historySearchBusy" @click="chatStore.searchHistory(messageSearchInput.trim(),true)">{{ locale === 'tr' ? 'Daha fazla sonuç' : 'More results' }}</button>
             <!-- Empty state before searching -->
             <div
               v-if="!messageSearchInput.trim() && !dateFilterValue"
@@ -1656,6 +1688,7 @@
               <p>{{ uiCopy.searchInMessagesHint }}</p>
             </div>
 
+            <div v-else-if="chatStore.historySearchBusy" class="p-3 text-xs text-muted-foreground" role="status">{{ locale === 'tr' ? 'Aranıyor…' : 'Searching…' }}</div>
             <!-- No matches state -->
             <div
               v-else-if="matchedMessageResults.length === 0"
@@ -1708,12 +1741,16 @@
       </main>
     </section>
 
+    <ChatContactInfoPanel v-if="contactInfoOpen && selectedConv?.kind === 'dm'" :key="selectedConv.id" :conversation="selectedConv" :messages="chatStore.messages" @close="closeContactInfo" @profile="viewContactProfile" @search="openMessageSearch" @mute="runConvAction('mute', selectedConv)"><ChatSharedContent :conversation-id="selectedConv.id" :messages="chatStore.messages" /></ChatContactInfoPanel>
     <!-- Private group chat creation / legacy group-code joining / management -->
-    <div v-if="newGroupModalOpen || joinGroupModalOpen || groupInfoId" class="fixed inset-0 z-[90] flex items-center justify-center bg-background/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" :aria-label="newGroupModalOpen ? groupText.newGroup : joinGroupModalOpen ? groupText.join : groupText.info">
+    <div v-if="newGroupModalOpen || joinGroupModalOpen || groupInfoId" class="fixed inset-0 z-[90] flex items-center justify-center bg-background/60 p-4 backdrop-blur-sm" @click.self="closeGroupModal" role="dialog" aria-modal="true" :aria-label="newGroupModalOpen ? groupText.newGroup : joinGroupModalOpen ? groupText.join : groupText.info">
       <div class="max-h-[85vh] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl border border-border/65 bg-card p-5 shadow-xl">
         <header class="flex items-center justify-between"><h2 class="text-sm font-semibold">{{ newGroupModalOpen ? groupText.newGroup : joinGroupModalOpen ? groupText.join : groupText.info }}</h2><button type="button" :aria-label="t('common.close')" @click="closeGroupModal"><X class="h-4 w-4" /></button></header>
         <form v-if="newGroupModalOpen" class="space-y-3" @submit.prevent="submitCreateGroup">
           <input v-model="newGroupName" :aria-label="groupText.name" :placeholder="groupText.name" required maxlength="80" class="w-full rounded-xl border border-border/60 bg-background px-3 py-2 text-xs" />
+          <textarea v-model="newGroupDescription" :aria-label="groupText.description" :placeholder="groupText.description" maxlength="240" class="w-full rounded-xl border border-border/60 bg-background px-3 py-2 text-xs" />
+          <UserSearchPicker :placeholder="t('teams.inviteMemberPlaceholder')" :exclude-ids="newGroupInvitees.map(u=>u.id)" @select="u=>newGroupInvitees.push(u)" />
+          <div v-for="u in newGroupInvitees" :key="u.id" class="flex items-center justify-between rounded-lg bg-muted px-2 py-1 text-xs"><span>{{u.display_name || u.username}}</span><button type="button" :aria-label="t('sharing.removeMember')" @click="newGroupInvitees=newGroupInvitees.filter(x=>x.id!==u.id)"><X class="h-3 w-3"/></button></div>
           <button type="submit" class="rounded-xl bg-primary px-4 py-2 text-xs text-primary-foreground" :disabled="!newGroupName.trim() || teamsStore.busy">{{ groupText.create }}</button>
         </form>
         <form v-else-if="joinGroupModalOpen" class="space-y-3" @submit.prevent="joinByGroupCode">
@@ -1727,18 +1764,24 @@
           <form v-if="canManageGroup" class="space-y-2" @submit.prevent="saveGroupInfo">
             <input v-model="editGroupName" :aria-label="groupText.name" maxlength="80" required class="w-full rounded-xl border border-border/60 bg-background px-3 py-2 text-xs" />
             <textarea v-model="editGroupDescription" :aria-label="groupText.description" maxlength="240" class="w-full rounded-xl border border-border/60 bg-background px-3 py-2 text-xs" />
+            <input v-model="editGroupAvatar" :aria-label="locale==='tr'?'Grup resmi URL':'Group image URL'" placeholder="https://…" maxlength="2048" class="w-full rounded-xl border border-border/60 bg-background px-3 py-2 text-xs" />
             <button type="submit" :disabled="teamsStore.busy || !editGroupName.trim()" class="rounded-lg border px-3 py-1 text-xs">{{ groupText.save }}</button>
           </form>
           <div v-for="req in (canManageGroup ? teamsStore.joinRequests.filter(req => req.team_id === groupInfoId && req.status === 'pending') : [])" :key="req.id" class="flex gap-2 text-xs">
             <span>{{ req.display_name || req.username }}</span><button type="button" @click="respondGroupRequest(req.id,'approved')">{{ groupText.approve }}</button><button type="button" @click="respondGroupRequest(req.id,'declined')">{{ groupText.decline }}</button>
           </div>
           <UserSearchPicker v-if="canManageGroup" :placeholder="t('teams.inviteMemberPlaceholder')" :action-label="t('social.sendInvite')" :exclude-ids="groupInfo.members.map(m=>m.user_id)" :disabled="teamsStore.busy" @select="inviteGroupMember" />
+          <div v-for="invite in groupInvites" :key="invite.id" class="flex justify-between gap-2 text-xs"><span>{{invite.display_name || invite.username}} · {{ locale==='tr'?'Davet bekliyor':'Invitation pending' }}</span><button v-if="invite.can_revoke" type="button" @click="revokeGroupInvite(invite.id)">{{locale==='tr'?'İptal et':'Revoke'}}</button></div>
           <ul class="divide-y divide-border/50">
             <li v-for="member in groupInfo.members" :key="member.user_id" class="flex items-center justify-between gap-2 py-2 text-xs">
               <span>{{ member.display_name || member.username }}</span><span>{{ t('teams.roles.'+member.role) }}</span>
-              <button v-if="canManageGroup && member.role !== 'owner' && member.user_id !== auth.user?.id" type="button" class="text-destructive" :disabled="teamsStore.busy" @click="removeGroupMember(member.user_id)">{{ t('sharing.removeMember') }}</button>
+              <select v-if="groupInfo.my_role==='owner' && member.role!=='owner'" :aria-label="locale==='tr'?'Üye rolü':'Member role'" :value="member.role" @change="changeGroupRole(member.user_id, ($event.target as HTMLSelectElement).value)" class="max-w-24 rounded border bg-background text-xs">
+                <option value="guest" v-if="member.role==='guest'" disabled>{{t('teams.roles.guest')}}</option><option value="member">{{t('teams.roles.member')}}</option><option value="admin">{{t('teams.roles.admin')}}</option><option value="owner">{{locale==='tr'?'Sahipliği devret':'Transfer ownership'}}</option>
+              </select>
+              <button v-if="canManageGroup && member.role !== 'owner' && member.user_id !== auth.user?.id && (groupInfo.my_role==='owner' || member.role!=='admin')" type="button" class="text-destructive" :disabled="teamsStore.busy" @click="removeGroupMember(member.user_id)">{{ t('sharing.removeMember') }}</button>
             </li>
           </ul>
+          <ChatSharedContent v-if="groupInfoConversation" :key="groupInfoConversation.id" :conversation-id="groupInfoConversation.id" :messages="chatStore.messages" />
         </template>
         <p v-else class="text-xs text-muted-foreground">{{ t('app.loading') }}</p>
       </div>
@@ -2024,6 +2067,12 @@
         </footer>
       </form>
     </div>
+    <ChatSafetyDialog v-if="safetyDialog && safetyConversation && (safetyDialog.mode!=='review' || canReviewReports(safetyConversation))"
+      :key="safetyDialog.conversationId+safetyDialog.mode+(safetyDialog.messageId||'')"
+      :conversation-id="safetyDialog.conversationId" :kind="safetyConversation.kind" :mode="safetyDialog.mode"
+      :message-id="safetyDialog.messageId" :title="safetyDialog.title" :locale="locale"
+      :members="teamsStore.teams.find(team=>team.id===safetyConversation?.team_id)?.members || []"
+      @close="safetyDialog=null" @message="id=>{safetyDialog=null;scrollToMessage(id)}" />
   </div>
 </template>
 
@@ -2090,9 +2139,16 @@ import {
   useTeamsStore,
 } from '@/stores/teams'
 import { useUIStore } from '@/stores/ui'
-import { accountInitials, avatarClasses, openProfilePhotoPreview, type AvatarTone } from '@/lib/accountProfile'
+import { accountInitials, avatarClasses, type AvatarTone } from '@/lib/accountProfile'
+import ChatContactInfoPanel from '@/components/ui/ChatContactInfoPanel.vue'
+import ChatSharedContent from '@/components/ui/ChatSharedContent.vue'
 import { openPublicProfile } from '@/lib/publicProfile'
 import GroupAvatar from '@/components/ui/GroupAvatar.vue'
+import ChatAttachmentComposer from '@/components/ui/ChatAttachmentComposer.vue'
+import ChatAttachmentItem from '@/components/ui/ChatAttachmentItem.vue'
+import ChatTypingIndicator from '@/components/ui/ChatTypingIndicator.vue'
+import {listChatAttachments,cleanupExpiredChatAttachments,type ChatAttachment} from '@/lib/chatAttachments'
+import ChatSafetyDialog from '@/components/ui/ChatSafetyDialog.vue'
 import UserSearchPicker from '@/components/ui/UserSearchPicker.vue'
 
 defineEmits<{ 'enter-workspace': [module: string] }>()
@@ -2105,6 +2161,18 @@ const presenceStore = usePresenceStore()
 const socialStore = useSocialStore()
 const teamsStore = useTeamsStore()
 const ui = useUIStore()
+const safetyDialog = ref<{conversationId:string;mode:'report'|'review';messageId?:string;title:string}|null>(null)
+const safetyConversation = computed(()=>chatStore.conversations.find(c=>c.id===safetyDialog.value?.conversationId))
+function canReviewReports(conv:ChatConversation) { return conv.kind==='team' && teamsStore.teams.some(team=>team.id===conv.team_id && ['admin','owner'].includes(team.my_role)) }
+function openSafetyDialog(conv:ChatConversation,mode:'report'|'review',msg?:ChatMessage) {
+  if(mode==='review' && !canReviewReports(conv)) return
+  if(mode==='report' && !msg && conv.kind!=='dm') return
+  if(msg && (isOwnMessage(msg) || msg.system_event)) return
+  openConvMenuId.value=null; headerConvMenuOpen.value=false; openMessageMenuFor.value=null
+  safetyDialog.value={conversationId:conv.id,mode,messageId:msg?.id,title:msg ? (msg.sender_display_name || msg.sender_username || conv.title) : conv.title}
+}
+watch(()=>chatStore.selectedConversationId,()=>{ safetyDialog.value=null })
+
 
 const defaultPrimaryFilters: ChatBuiltInFilter[] = ['all', 'unread', 'favorites', 'team']
 const defaultOverflowFilters: ChatBuiltInFilter[] = ['dm', 'archived']
@@ -2148,6 +2216,10 @@ function conversationFilterLabel(flt: ChatConversationFilter): string {
 const conversationSearchInput = ref('')
 const messageSearchInput = ref('')
 const messageSearchOpen = ref(false)
+const contactInfoOpen = ref(false)
+function openContactInfo(){ closeMessageSearch(); contactInfoOpen.value=true }
+function closeContactInfo(){ contactInfoOpen.value=false }
+function viewContactProfile(id:string){ closeContactInfo(); openPublicProfile(id) }
 const messageSearchEl = ref<HTMLInputElement>()
 const datePickerEl = ref<HTMLInputElement>()
 const dateFilterValue = ref('')
@@ -2173,11 +2245,16 @@ const starredMessageIds = ref<string[]>([])
 const newDmModalOpen = ref(false)
 const forwardModalMessage = ref<ChatMessage | null>(null)
 const forwardSearchInput = ref('')
+const forwardPending = ref(false)
 
 const newGroupModalOpen = ref(false)
 const joinGroupModalOpen = ref(false)
 const groupInfoId = ref<string | null>(null)
 const newGroupName = ref('')
+const newGroupDescription = ref('')
+const newGroupInvitees = ref<ProfileSearchHit[]>([])
+const editGroupAvatar = ref('')
+const groupInvites = ref<Array<{id:string;recipient_id:string;display_name:string;username:string|null;can_revoke:boolean}>>([])
 const editGroupName = ref('')
 const editGroupDescription = ref('')
 const groupCode = ref('')
@@ -2185,6 +2262,7 @@ const groupText = computed(() => locale.value === 'tr'
   ? {newGroup:'Yeni grup',join:'Gruba katıl',name:'Grup adı',code:'Grup kodu',create:'Oluştur',info:'Grup bilgisi',description:'Açıklama',save:'Kaydet',approve:'Onayla',decline:'Reddet'}
   : {newGroup:'New group',join:'Join group',name:'Group name',code:'Group code',create:'Create',info:'Group info',description:'Description',save:'Save',approve:'Approve',decline:'Decline'})
 const groupInfo = computed(() => teamsStore.teams.find(team => team.id === groupInfoId.value))
+const groupInfoConversation = computed(() => chatStore.conversations.find(conv => conv.kind === 'team' && conv.team_id === groupInfoId.value))
 const canManageGroup = computed(() => groupInfo.value?.my_role === 'owner' || groupInfo.value?.my_role === 'admin')
 let convSearchTimer: ReturnType<typeof setTimeout> | undefined
 let highlightTimer: ReturnType<typeof setTimeout> | undefined
@@ -2412,6 +2490,30 @@ const starterPrompts = computed(() =>
 )
 
 const selectedConv = computed(() => chatStore.selectedConversation)
+const attachmentsByMessage = ref<Record<string, ChatAttachment[]>>({})
+let attachmentGeneration = 0
+async function refreshChatAttachments() {
+  const generation=++attachmentGeneration, conv=selectedConv.value?.id, user=auth.user?.id
+  if(!conv||!user){attachmentsByMessage.value={};return}
+  const ids=chatStore.messages.filter(m=>m.conversation_id===conv).map(m=>m.id)
+  try {
+    const rows:ChatAttachment[]=[]
+    for(let i=0;i<ids.length;i+=100) rows.push(...await listChatAttachments(conv,ids.slice(i,i+100)))
+    if(generation!==attachmentGeneration||auth.user?.id!==user||selectedConv.value?.id!==conv)return
+    const map:Record<string,ChatAttachment[]>={}
+    for(const a of rows)(map[a.message_id]??=[]).push(a)
+    attachmentsByMessage.value=map
+  } catch { if(generation===attachmentGeneration)attachmentsByMessage.value={} }
+}
+watch(()=>[selectedConv.value?.id,auth.user?.id],()=>{attachmentsByMessage.value={};void refreshChatAttachments()})
+watch(()=>chatStore.messages.map(m=>m.id).join(','),()=>void refreshChatAttachments())
+async function refreshAfterAttachment(){
+ const conv=selectedConv.value?.id;if(!conv)return
+ await chatStore.loadMessages(conv,'')
+ void refreshChatAttachments()
+ void cleanupExpiredChatAttachments().catch(()=>{})
+}
+
 const composerUnavailable = computed(() => selectedConv.value?.kind === 'dm'
   && (selectedConv.value.is_peer_blocked || selectedConv.value.can_send_message === false))
 
@@ -2577,6 +2679,16 @@ function showErrorToast(code?: string) {
   ui.addToast(t(`chat.errors.${code}`, t('sharing.errors.SAVE_FAILED')), 'error')
 }
 
+async function loadOlderKeepingScroll() {
+  const el=messageScrollEl.value
+  if (!el) return
+  const height=el.scrollHeight, top=el.scrollTop
+  if(await chatStore.loadOlderMessages()) {
+    await nextTick()
+    if(messageScrollEl.value===el) el.scrollTop=top+el.scrollHeight-height
+  }
+}
+
 async function scrollToBottom() {
   await nextTick()
   if (messageScrollEl.value) {
@@ -2585,6 +2697,7 @@ async function scrollToBottom() {
 }
 
 async function handleSelectConversation(conv: ChatConversation) {
+  closeContactInfo()
   closeAllChatPopovers()
   replyTarget.value = null
   editingMessageId.value = null
@@ -2632,6 +2745,7 @@ function clearConversationSearch() {
 }
 
 async function openMessageSearch() {
+  closeContactInfo()
   messageSearchOpen.value = true
   await nextTick()
   messageSearchEl.value?.focus()
@@ -2701,7 +2815,7 @@ const matchedMessageResults = computed(() => {
   const q = messageSearchInput.value.trim().toLowerCase()
   const d = dateFilterValue.value
   if (!q && !d) return []
-  return chatStore.messages
+  return (q ? (chatStore.historySearchResults ?? []) : chatStore.messages)
     .filter((m) => {
       if (m.system_event) return false
       const matchText =
@@ -2713,6 +2827,13 @@ const matchedMessageResults = computed(() => {
     })
     .slice()
     .reverse()
+})
+
+watch([messageSearchInput,() => selectedConv.value?.id],([term],_,onCleanup)=>{
+  chatStore.clearHistorySearch?.()
+  if(!term.trim())return
+  const timer=setTimeout(()=>void chatStore.searchHistory?.(term.trim()),220)
+  onCleanup(()=>clearTimeout(timer))
 })
 
 function jumpToMessage(messageId: string) {
@@ -2811,6 +2932,7 @@ function onDocumentKeyDown(event: KeyboardEvent) {
     forwardModalMessage.value = null
     return
   }
+  if (newGroupModalOpen.value || joinGroupModalOpen.value || groupInfoId.value) { closeGroupModal(); return }
   if (newDmModalOpen.value) {
     newDmModalOpen.value = false
     return
@@ -2819,6 +2941,7 @@ function onDocumentKeyDown(event: KeyboardEvent) {
     newCustomListModalOpen.value = false
     return
   }
+  if (contactInfoOpen.value) { closeContactInfo(); return }
   const hadOpenOverlay =
     openReactionMenuFor.value !== null ||
     expandedReactionsFor.value !== null ||
@@ -3102,18 +3225,29 @@ function openForwardModal(msg: ChatMessage) {
 
 async function forwardMessageToConversation(target: ChatConversation) {
   const msg = forwardModalMessage.value
-  if (!msg || chatStore.sending) return
-  const res = await chatStore.sendMessage({
-    conversationId: target.id,
-    body: msg.body,
-  })
-  if (res.success) {
-    forwardModalMessage.value = null
-    await handleSelectConversation(target)
-    ui.addToast(uiCopy.value.forwardedToast, 'success')
-  } else {
-    showErrorToast(res.code)
-  }
+  const uid = auth.user?.id
+  if (!msg || !uid || chatStore.sending || forwardPending.value || attachmentsByMessage.value[msg.id]?.length) return
+  forwardPending.value = true
+  try {
+    // An attachment lookup failure must not turn an unsupported media forward
+    // into a misleading filename-only text message.
+    const attachments = await listChatAttachments(msg.conversation_id,[msg.id])
+    if (uid !== auth.user?.id || forwardModalMessage.value?.id !== msg.id) return
+    if (attachments.length) {
+      ui.addToast(locale.value === 'tr' ? 'Dosya yönlendirme henüz desteklenmiyor.' : 'File forwarding is not supported yet.', 'warning')
+      return
+    }
+    const res = await chatStore.sendMessage({ conversationId: target.id, body: msg.body })
+    if (uid !== auth.user?.id || forwardModalMessage.value?.id !== msg.id) return
+    if (res.success || res.queued) {
+      forwardModalMessage.value = null
+      await handleSelectConversation(target)
+      if(res.success) ui.addToast(uiCopy.value.forwardedToast, 'success')
+    } else showErrorToast(res.code)
+  } catch {
+    if (uid === auth.user?.id && forwardModalMessage.value?.id === msg.id)
+      ui.addToast(locale.value === 'tr' ? 'Dosya bilgisi doğrulanamadı; ileti yönlendirilmedi.' : 'Attachment status could not be verified; message was not forwarded.', 'error')
+  } finally { forwardPending.value = false }
 }
 
 function runMessageMenuAction(
@@ -3196,7 +3330,12 @@ function handleBubbleDblClick(event: MouseEvent, msg: ChatMessage) {
   setReplyTarget(msg)
 }
 
-function scrollToMessage(messageId: string) {
+async function scrollToMessage(messageId: string) {
+  const conversationId=chatStore.selectedConversationId
+  for(let i=0;i<100 && chatStore.hasOlderMessages && !chatStore.messages.some(m=>m.id===messageId);i++) {
+    if(!await chatStore.loadOlderMessages() || chatStore.selectedConversationId!==conversationId) return
+  }
+  await nextTick()
   const el = messageScrollEl.value?.querySelector(`[data-message-id="${messageId}"]`)
   if (el && typeof el.scrollIntoView === 'function') {
     el.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -3249,6 +3388,7 @@ async function confirmDeleteMessage(messageId: string) {
   )
   if (!ok) return
   const res = await chatStore.deleteMessage(messageId)
+  if (res.success) void cleanupExpiredChatAttachments().catch(()=>{})
   if (!res.success) showErrorToast(res.code)
 }
 
@@ -3293,7 +3433,7 @@ async function sendQuickStarter(text: string) {
   })
   if (res.success) {
     await scrollToBottom()
-  } else {
+  } else if (!res.queued) {
     showErrorToast(res.code)
   }
 }
@@ -3314,9 +3454,8 @@ async function handleSendMessage() {
   })
   if (res.success) {
     await scrollToBottom()
-  } else {
-    composerText.value = prevText
-    replyTarget.value = prevReply
+  } else if (!res.queued) {
+    if(selectedConv.value?.id===conv.id) {composerText.value = prevText;replyTarget.value = prevReply}
     showErrorToast(res.code)
   }
 }
@@ -3364,12 +3503,18 @@ async function startDmWithUser(user: ProfileSearchHit) {
 }
 
 async function refreshActiveTab() { await refreshConversations() }
-function closeGroupModal() { newGroupModalOpen.value = false; joinGroupModalOpen.value = false; groupInfoId.value = null }
-function openCreateGroupModal() { closeGroupModal(); newGroupName.value = ''; newGroupModalOpen.value = true }
+function closeGroupModal() { newGroupModalOpen.value = false; joinGroupModalOpen.value = false; groupInfoId.value = null; groupInvites.value=[] }
+function openCreateGroupModal() { closeGroupModal(); newGroupName.value = ''; newGroupDescription.value=''; newGroupInvitees.value=[]; newGroupModalOpen.value = true }
 async function submitCreateGroup() {
   if (!newGroupName.value.trim() || teamsStore.busy) return
-  const res = await teamsStore.createTeam(newGroupName.value.trim())
+  const userId=auth.user?.id
+  const recipients=[...newGroupInvitees.value]
+  const res = await teamsStore.createTeam(newGroupName.value.trim(),newGroupDescription.value.trim())
+  if (auth.user?.id!==userId) return
   if (!res.success || !res.id) { showErrorToast(res.code); return }
+  for(const user of recipients){ if(auth.user?.id!==userId)return; const invite=await teamsStore.inviteMember(res.id,user.id); if(!invite.success) showErrorToast(invite.code) }
+  if(auth.user?.id!==userId)return
+  newGroupInvitees.value=[]
   closeGroupModal()
   await jumpToGroupChat(res.id)
   await openGroupInfo(res.id)
@@ -3397,11 +3542,13 @@ async function openGroupInfo(teamId: string) {
   if (groupInfoId.value !== teamId || !groupInfo.value) return
   editGroupName.value = groupInfo.value.name
   editGroupDescription.value = groupInfo.value.description
-  if (canManageGroup.value) await teamsStore.loadJoinRequests(teamId)
+  editGroupAvatar.value = groupInfo.value.avatar_url || ''
+  groupInvites.value=[]
+  if (canManageGroup.value) { await teamsStore.loadJoinRequests(teamId); await refreshGroupInvites(teamId) }
 }
 async function saveGroupInfo() {
   if (!groupInfo.value || !canManageGroup.value) return
-  const res = await teamsStore.renameGroup(groupInfo.value.id, editGroupName.value.trim(), editGroupDescription.value.trim())
+  const res = await teamsStore.renameGroup(groupInfo.value.id, editGroupName.value.trim(), editGroupDescription.value.trim(), editGroupAvatar.value.trim())
   if (!res.success) showErrorToast(res.code)
   else await refreshConversations()
 }
@@ -3412,9 +3559,32 @@ async function respondGroupRequest(id: string, decision: 'approved'|'declined') 
 }
 async function inviteGroupMember(user: ProfileSearchHit) {
   if (!groupInfo.value || !canManageGroup.value) return
-  const res = await teamsStore.inviteMember(groupInfo.value.id, user.id)
+  const teamId=groupInfo.value.id
+  const accountId=auth.user?.id
+  const res = await teamsStore.inviteMember(teamId, user.id)
+  if(auth.user?.id!==accountId)return
   if (!res.success) showErrorToast(res.code)
-  else ui.addToast(t('social.inviteSentTo', {handle:'@'+user.username}), 'success')
+  else { ui.addToast(t('social.inviteSentTo', {handle:'@'+user.username}), 'success'); await refreshGroupInvites(teamId) }
+}
+async function refreshGroupInvites(teamId:string){
+  const accountId=auth.user?.id
+  const res=await teamsStore.listChatGroupInvitations(teamId)
+  if(groupInfoId.value===teamId && auth.user?.id===accountId) groupInvites.value=res
+}
+async function revokeGroupInvite(inviteId:string){
+  const id=groupInfoId.value
+  if(!id || !canManageGroup.value)return
+  const res=await teamsStore.revokeChatGroupInvitation(id,inviteId)
+  if(!res.success)showErrorToast(res.code)
+  await refreshGroupInvites(id)
+}
+async function changeGroupRole(userId:string, role:string){
+  const id=groupInfoId.value
+  if(!id || groupInfo.value?.my_role!=='owner' || !['admin','member','owner'].includes(role))return
+  if(role==='owner' && !await ui.showConfirm(locale.value==='tr'?'Sahipliği devret':'Transfer ownership', locale.value==='tr'?'Yeni üye grubun sahibi olacak.':'The member will become the owner.',locale.value==='tr'?'Devret':'Transfer',t('common.cancel')))return
+  const res=await teamsStore.setChatGroupMemberRole(id,userId,role)
+  if(!res.success)showErrorToast(res.code)
+  await teamsStore.loadTeams()
 }
 async function removeGroupMember(userId: string) {
   if (!groupInfo.value || !canManageGroup.value) return
@@ -3444,6 +3614,8 @@ watch(
 watch(
   () => auth.user?.id,
   () => {
+    closeContactInfo()
+    closeGroupModal()
     loadStarredMessages()
   },
   { immediate: true },
@@ -3452,7 +3624,8 @@ watch(
 function onRealtimeMessage(event: Event) {
   const detail = (event as CustomEvent<{ conversationId?: string }>).detail
   if (!detail?.conversationId || detail.conversationId === chatStore.selectedConversationId) {
-    void scrollToBottom()
+    const el=messageScrollEl.value
+    if(!el || el.scrollHeight-el.scrollTop-el.clientHeight < 180) void scrollToBottom()
   }
 }
 
