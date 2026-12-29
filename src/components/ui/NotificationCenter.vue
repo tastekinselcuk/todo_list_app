@@ -371,7 +371,7 @@ function openNotification(notif: AppNotification) {
     open.value = false
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
-        new CustomEvent('workspace-open-community', {
+        new CustomEvent('workspace-open-chat', {
           detail: { teamId: teamId || undefined },
         }),
       )

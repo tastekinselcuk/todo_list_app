@@ -19,7 +19,7 @@
 
   <div v-else :data-app-screen="currentView" class="bg-gradient-to-br from-background to-muted relative selection:bg-primary/30" :class="currentView === 'chat' ? 'h-dvh max-h-dvh overflow-hidden' : 'min-h-screen'">
     
-    <WorkspaceRail :model-value="currentWorkspaceModule" :active-view="currentWorkspaceView || targetWorkspaceView" :active-page="currentView" :enabled="enabledModules" :workspace-name="workspaces.active?.name" :chat-unread-count="chatStore.totalUnreadCount" @update:model-value="goToWorkspace" @search="openWorkspaceAction('search')" @trash="openWorkspaceAction('trash')" @community="navigate('community')" @chat="navigate('chat')" @analytics="navigate('analytics')" @settings="navigate('settings')" @manage="openWorkspaceSettings" />
+    <WorkspaceRail :model-value="currentWorkspaceModule" :active-view="currentWorkspaceView || targetWorkspaceView" :active-page="currentView" :enabled="enabledModules" :workspace-name="workspaces.active?.name" :chat-unread-count="chatStore.totalUnreadCount" @update:model-value="goToWorkspace" @search="openWorkspaceAction('search')" @trash="openWorkspaceAction('trash')" @voice="navigate('voice')" @chat="navigate('chat')" @analytics="navigate('analytics')" @settings="navigate('settings')" @manage="openWorkspaceSettings" />
 
     <Teleport :to="actionsHost" :disabled="!actionsHost">
       <UserProfileMenu :class="{ 'app-profile': !actionsHost }" :active-view="currentView" :visible="!!actionsHost || isNavbarVisible" :embedded="!!actionsHost" :docked="isTimerDocked" @profile="openProfile()" @settings="navigate('settings')" @edit="openProfile()" @logout="handleLogout('local')" @reveal="revealNavigation">
@@ -43,9 +43,9 @@
       :style="{ '--app-top-space': topSpace }">
       <transition name="fade-slide" mode="out-in">
         
-        <CommunityGroupsView v-if="currentView === 'community'" @enter-workspace="goToWorkspace" />
+        <VoiceRoomsView v-if="currentView === 'voice'" @enter-workspace="goToWorkspace" />
 
-        <ChatView v-else-if="currentView === 'chat'" :community-request="communityRequest" :chat-request="chatRequest" @enter-workspace="goToWorkspace" />
+        <ChatView v-else-if="currentView === 'chat'" @enter-workspace="goToWorkspace" />
 
         <AnalyticsView v-else-if="currentView === 'analytics'" :initial-section="analyticsSection" :finance-month="analyticsFinanceMonth" @enter-workspace="goToWorkspace" />
 
@@ -86,7 +86,6 @@ import { useI18n } from 'vue-i18n'
 import { useWorkspacesStore } from '@/stores/workspaces'
 import { startWorkspaceReminders } from '@/lib/workspaceReminders'
 import { useSharingStore } from '@/stores/sharing'
-import { useTeamsStore } from '@/stores/teams'
 import { useChatStore } from '@/stores/chat'
 import { useProfileStore } from '@/stores/profile'
 import { usePresenceStore } from '@/stores/presence'
@@ -103,7 +102,7 @@ import { appRouteTitle, buildAppPath, normalizeSettingsSection, parseAppPath, re
 import type { PublicProfile } from '@/stores/profile'
 import MfaGate from '@/components/MfaGate.vue'
 
-const CommunityGroupsView=defineAsyncComponent(()=>import('@/views/CommunityGroupsView.vue'))
+const VoiceRoomsView=defineAsyncComponent(()=>import('@/views/VoiceRoomsView.vue'))
 const ChatView=defineAsyncComponent(()=>import('@/views/ChatView.vue'))
 const AnalyticsView=defineAsyncComponent(()=>import('@/views/AnalyticsView.vue'))
 const ProfileView=defineAsyncComponent(()=>import('@/views/ProfileView.vue'))
@@ -124,7 +123,6 @@ const uiStore = useUIStore()
 const workspaces = useWorkspacesStore()
 const focusTimer = usePomodoroStore()
 const sharing = useSharingStore()
-const teamsStore = useTeamsStore()
 const chatStore = useChatStore()
 const profileStore = useProfileStore()
 const presenceStore = usePresenceStore()
@@ -140,15 +138,12 @@ const initialBrowserRoute: AppRoute | null = calendarConnectionResult ? null : p
 let pendingInitialRoute: AppRoute | null = initialBrowserRoute
 let isApplyingRoute = false
 const routeReady = ref(false)
-const currentView = ref<'workspace' | 'community' | 'chat' | 'analytics' | 'settings' | 'profile'>('workspace')
-const communityRequest = ref<{ teamId: string; revision: number } | null>(null)
-let communityRequestRevision = 0
-const chatRequest = ref(0)
+const currentView = ref<'workspace' | 'voice' | 'chat' | 'analytics' | 'settings' | 'profile'>('workspace')
 const activeProfileUserId = ref<string | null>(null)
 const activeProfileUsername = ref<string | null>(null)
 const activeProfileLabel = ref<string>('')
 const workspaceTrashOpen = ref(false)
-const profileReturnView = ref<'workspace' | 'community' | 'chat' | 'analytics' | 'settings'>('workspace')
+const profileReturnView = ref<'workspace' | 'voice' | 'chat' | 'analytics' | 'settings'>('workspace')
 const enabledModules = computed<string[]>(() => navigationModules.filter(module => settingsStore.isModuleActive(module.id)).map(module => module.id))
 const workspaceTabs = ref<InstanceType<typeof WorkspaceTabs>>()
 const pendingWorkspaceAction = ref<'search' | 'trash' | null>(null)
@@ -245,8 +240,8 @@ function handleTrashChange(open: boolean) {
 }
 function buildCurrentRoute(): AppRoute {
   switch (currentView.value) {
-    case 'community':
-      return { view: 'community' }
+    case 'voice':
+      return { view: 'voice' }
     case 'chat':
       return { view: 'chat' }
     case 'analytics':
@@ -292,8 +287,7 @@ function applyRoute(route: AppRoute, options?: { syncMode?: 'replace' | 'none' }
   isApplyingRoute = true
   try {
     pendingWorkspaceAction.value = null
-    if (route.view === 'community' || route.view === 'chat') {
-      communityRequest.value = null
+    if (route.view === 'voice' || route.view === 'chat') {
       workspaceTrashOpen.value = false
       currentView.value = route.view
     } else if (route.view === 'analytics') {
@@ -398,9 +392,7 @@ function handleNavigationKey(event: KeyboardEvent) {
 }
 function handleSharingConflict() { uiStore.addToast(t('sharing.conflict'), 'warning') }
 function handleSharingSaveError() { uiStore.addToast(t('sharing.errors.SAVE_FAILED'), 'error') }
-function navigate(view: 'workspace' | 'community' | 'chat' | 'analytics' | 'settings' | 'profile') {
-  communityRequest.value = null
-  if (view === 'chat') chatRequest.value++
+function navigate(view: 'workspace' | 'voice' | 'chat' | 'analytics' | 'settings' | 'profile') {
   pendingWorkspaceAction.value = null
   workspaceTrashOpen.value = false
   if(view==='analytics'){analyticsSection.value='activity';analyticsFinanceMonth.value=undefined}
@@ -466,12 +458,6 @@ function handleWorkspaceOpenItem(event: Event) {
   pendingOpenItem.value = { module: detail.module, record_id: detail.record_id, view: detail.view }
   currentView.value = 'workspace'
 }
-function handleWorkspaceOpenCommunity(event: Event) {
-  const detail = (event as CustomEvent<{ teamId?: string }>)?.detail
-  // A community entry always opens the same Chat & Channels hub (not the voice lobby).
-  navigate('chat')
-  communityRequest.value = { teamId: detail?.teamId || '', revision: ++communityRequestRevision }
-}
 async function handleWorkspaceOpenChat(event: Event) {
   const detail = (event as CustomEvent<{ conversationId?: string; teamId?: string; userId?: string }>)?.detail
   navigate('chat')
@@ -484,32 +470,6 @@ async function handleWorkspaceOpenChat(event: Event) {
     await chatStore.selectConversation(detail.conversationId)
   }
 }
-let wasCommunityFocusing = false
-watch(
-  () => `${authStore.user?.id || ''}:${workspaces.loaded}:${focusTimer.isRunning}:${focusTimer.modeKey}:${focusTimer.currentTarget?.title || ''}`,
-  () => {
-    if (!authStore.user?.id || !workspaces.loaded || workspaces.sharingAvailable === false) return
-    const active = focusTimer.isRunning && focusTimer.modeKey === 'focus'
-    if (active) {
-      wasCommunityFocusing = true
-      void teamsStore.setLiveFocusStatus(true, focusTimer.currentTarget?.title || '', Math.round(focusTimer.sessionSeconds / 60))
-    } else if (wasCommunityFocusing) {
-      wasCommunityFocusing = false
-      void teamsStore.setLiveFocusStatus(false)
-    }
-  },
-)
-watch(
-  () => focusTimer.completionSequence,
-  (seq, prev) => {
-    if (!seq || seq === prev) return
-    if (!authStore.user?.id || !workspaces.loaded || workspaces.sharingAvailable === false) return
-    if (focusTimer.lastCompletedMode === 'focus' && focusTimer.sessionSeconds >= 60) {
-      wasCommunityFocusing = false
-      void teamsStore.recordFocusSession(focusTimer.sessionSeconds, focusTimer.currentTarget?.title || '', 'pomodoro')
-    }
-  },
-)
 async function openFocusTask(wid:string){
   if(!workspaces.available.some(item=>item.id===wid))return
   workspaces.switchTo(wid);await nextTick();goToWorkspace('plans')
@@ -535,7 +495,6 @@ onMounted(async () => {
   window.addEventListener('sharing-conflict', handleSharingConflict)
   window.addEventListener('sharing-save-error', handleSharingSaveError)
   window.addEventListener('workspace-open-item', handleWorkspaceOpenItem)
-  window.addEventListener('workspace-open-community', handleWorkspaceOpenCommunity)
   window.addEventListener('workspace-open-chat', handleWorkspaceOpenChat)
   window.addEventListener(PUBLIC_PROFILE_EVENT, handleOpenPublicProfile)
   themeStore.initializeTheme()
@@ -556,7 +515,6 @@ onUnmounted(() => {
   window.removeEventListener('sharing-conflict', handleSharingConflict)
   window.removeEventListener('sharing-save-error', handleSharingSaveError)
   window.removeEventListener('workspace-open-item', handleWorkspaceOpenItem)
-  window.removeEventListener('workspace-open-community', handleWorkspaceOpenCommunity)
   window.removeEventListener('workspace-open-chat', handleWorkspaceOpenChat)
   window.removeEventListener(PUBLIC_PROFILE_EVENT, handleOpenPublicProfile)
   if (scrollFrame) cancelAnimationFrame(scrollFrame)

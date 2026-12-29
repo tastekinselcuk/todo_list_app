@@ -197,7 +197,7 @@ async function joinVoiceRoom(code: string) {
   <header class="flex flex-wrap items-center justify-between gap-3 border-b border-border/45 pb-4">
     <div class="flex items-center gap-3">
       <div>
-        <h1 class="text-lg font-bold tracking-tight text-foreground sm:text-xl">{{ t('community.title') }}</h1>
+        <h1 class="text-lg font-bold tracking-tight text-foreground sm:text-xl">{{ t('voiceRooms.title') }}</h1>
       </div>
     </div>
 
@@ -209,7 +209,7 @@ async function joinVoiceRoom(code: string) {
           type="search"
           class="min-w-0 flex-1 bg-transparent text-xs sm:text-sm text-foreground outline-none placeholder:text-muted-foreground/60"
           placeholder="Oda, konu veya ev sahibi ara..."
-          :aria-label="t('community.searchPlaceholder')"
+          :aria-label="t('voiceRooms.searchPlaceholder')"
         />
         <button
           v-if="searchInput"
@@ -223,12 +223,12 @@ async function joinVoiceRoom(code: string) {
 
       <button
         type="button"
-        data-create-community-group
+        data-create-voice-room
         :disabled="voiceRooms.busy"
         class="inline-flex h-10 items-center justify-center rounded-xl bg-primary px-4 text-xs sm:text-sm font-semibold text-primary-foreground shadow-2xs transition-all hover:opacity-90 active:scale-98"
         @click="openCreateModal"
       >
-        <span>{{ t('community.startRoom') || 'Oda Başlat' }}</span>
+        <span>{{ t('voiceRooms.startRoom') || 'Oda Başlat' }}</span>
       </button>
     </div>
   </header>
@@ -323,7 +323,7 @@ async function joinVoiceRoom(code: string) {
   >
     <header class="flex items-center justify-between border-b border-border/40 px-5 py-4">
       <div class="flex items-center gap-2">
-        <h2 id="voice-lobby-dialog-title" class="text-sm font-semibold">{{ t('community.startRoom') || 'Yeni Sesli Oda Başlat' }}</h2>
+        <h2 id="voice-lobby-dialog-title" class="text-sm font-semibold">{{ t('voiceRooms.startRoom') || 'Yeni Sesli Oda Başlat' }}</h2>
       </div>
       <button
         type="button"

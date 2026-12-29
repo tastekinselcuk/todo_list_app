@@ -1,12 +1,12 @@
 import { normalizeUsername, validateUsername } from './username'
 
-export type AppScreen = 'workspace' | 'community' | 'chat' | 'analytics' | 'settings' | 'profile'
+export type AppScreen = 'workspace' | 'voice' | 'chat' | 'analytics' | 'settings' | 'profile'
 export type AnalyticsSection = 'activity' | 'finance'
 export type SettingsSection = 'appearance' | 'security' | 'social' | 'workspaces' | 'modules' | 'teams'
 
 export type AppRoute =
   | { view: 'workspace'; module: string; subView?: string; action?: 'search' | 'trash' }
-  | { view: 'community' }
+  | { view: 'voice' }
   | { view: 'chat' }
   | { view: 'analytics'; section: AnalyticsSection }
   | { view: 'settings'; section: SettingsSection }
@@ -116,7 +116,7 @@ export function parseAppPath(pathname: string): AppRoute | null {
     return { view: 'profile', userId: segments[1]!.toLowerCase() }
   }
 
-  if (firstLower === 'community' && segments.length === 1) return { view: 'community' }
+  if ((firstLower === 'community' || firstLower === 'voice-rooms') && segments.length === 1) return { view: 'voice' }
   if (firstLower === 'chat' && segments.length === 1) return { view: 'chat' }
 
   if (firstLower === 'analytics') {
@@ -181,8 +181,8 @@ export function parseAppPath(pathname: string): AppRoute | null {
 
 export function buildAppPath(route: AppRoute): string {
   switch (route.view) {
-    case 'community':
-      return '/community'
+    case 'voice':
+      return '/voice-rooms'
     case 'chat':
       return '/chat'
     case 'analytics':
@@ -216,8 +216,8 @@ export function buildAppPath(route: AppRoute): string {
 export function appRouteTitle(route: AppRoute, label?: string): string {
   const brand = 'Pomodolist'
   switch (route.view) {
-    case 'community':
-      return `Topluluk · ${brand}`
+    case 'voice':
+      return `Sesli Odalar · ${brand}`
     case 'chat':
       return `Sohbet · ${brand}`
     case 'analytics':

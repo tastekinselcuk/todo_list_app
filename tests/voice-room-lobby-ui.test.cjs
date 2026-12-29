@@ -38,7 +38,7 @@ test('actual lobby create dialog offers a working cancellation during pending co
   const app = vue.createApp(exports.default)
   app.mount(document.querySelector('main'))
   try {
-    document.querySelector('[data-create-community-group]').click()
+    document.querySelector('[data-create-voice-room]').click()
     await vue.nextTick()
     const dialog = document.querySelector('dialog')
     assert.ok(dialog?.open)

@@ -85,7 +85,7 @@ function harness(authOverride) {
     '@/stores/social': { useSocialStore: () => ({ incoming: [], outgoing: [], connections: [], notifications: [], unreadCount: 0, async load() {} }) },
     '@/components/ui/NotificationCenter.vue': { default: placeholder('Notifications') },
     '@/stores/sharing': { useSharingStore: () => ({ start() {}, stop() {} }) },
-    '@/stores/teams': { useTeamsStore: () => ({ selectedTeamId: null, unavailable: false, async setLiveFocusStatus() {}, async recordFocusSession() {}, async loadTeams() {}, async loadGroupDetail() {} }) },
+    '@/stores/teams': { useTeamsStore: () => ({ selectedTeamId: null, unavailable: false, async loadTeams() {} }) },
     '@/stores/chat': { useChatStore: () => ({ totalUnreadCount: 0, unavailable: false, conversations: [], async loadConversations() {}, async openTeamChat() {}, async openDirectMessage() {}, async selectConversation() {} }) },
     '@/stores/focusRooms': { useFocusRoomsStore: () => ({ dialogOpen: false, activeRoom: null }) },
     '@/components/SharingDialog.vue': { default: placeholder('Sharing') },
@@ -104,15 +104,15 @@ function harness(authOverride) {
     '@/lib/appRouter': appRouter,
     '@/features/analytics/lib/focusService': { focusJournal: () => undefined },
     '@/lib/supabase': { supabase: { rpc: async () => ({error:{code:'PGRST202'}}) } },
-    '@/views/CommunityGroupsView.vue': { __esModule:true,default: placeholder('Community') },
+    '@/views/VoiceRoomsView.vue': { __esModule:true,default: placeholder('Voice Rooms') },
     '@/views/ChatView.vue': { __esModule:true,default: placeholder('Chat') },
     '@/views/AnalyticsView.vue': { __esModule:true,default: placeholder('Analytics') },
     '@/views/ProfileView.vue': { __esModule:true,default: placeholder('Profile') },
     '@/views/WorkspaceCustomizer.vue': { __esModule:true,default: placeholder('Settings') },
     '@/components/ui/WorkspaceSearch.vue': { default: placeholder('Search') },
-    '@/components/ui/WorkspaceRail.vue': { default: {props:['modelValue','enabled','activePage','chatUnreadCount'],emits:['update:modelValue','search','trash','community','chat','analytics','settings','manage'],setup(props,{emit}){return()=>vue.h('aside',{'data-workspace-rail':'', 'data-active-page':props.activePage},[
+    '@/components/ui/WorkspaceRail.vue': { default: {props:['modelValue','enabled','activePage','chatUnreadCount'],emits:['update:modelValue','search','trash','voice','chat','analytics','settings','manage'],setup(props,{emit}){return()=>vue.h('aside',{'data-workspace-rail':'', 'data-active-page':props.activePage},[
       ...workspaceSections.getWorkspaceSections(props.enabled).map(section=>vue.h('button',{'aria-label':`workspaceNav.sections.${section.id}`,'aria-current':props.activePage==='workspace'&&workspaceSections.workspaceSectionFor(props.modelValue)===section.id?'page':undefined,onClick:()=>emit('update:modelValue',workspaceSections.chooseWorkspaceSectionModule(section))},section.id)),
-      ...['community','chat','search','trash','analytics','settings'].map(action=>vue.h('button',{'aria-label':action==='community'?'community.navTitle':action==='chat'?'chat.navTitle':['analytics','settings'].includes(action)?`app.${action}`:`workspaceNav.${action}`,'aria-current':props.activePage===action?'page':undefined,onClick:()=>emit(action)},action))
+      ...['voice','chat','search','trash','analytics','settings'].map(action=>vue.h('button',{'aria-label':action==='voice'?'voiceRooms.title':action==='chat'?'chat.navTitle':['analytics','settings'].includes(action)?`app.${action}`:`workspaceNav.${action}`,'aria-current':props.activePage===action?'page':undefined,onClick:()=>emit(action)},action))
     ])}} },
     '@/components/ui/WorkspaceModulePicker.vue': { default: placeholder('Module picker') },
     '@/views/WorkspaceTabs.vue': { default: placeholder('Workspace') }, '@/views/LoginSignup.vue': { default: placeholder('Login') },
@@ -517,7 +517,7 @@ test('workspace and standalone pages use stable widths without a size switch',as
     }
     const appSource=fs.readFileSync('src/App.vue','utf8')
     assert.match(appSource,/\.workspace-layout\[data-page-layout\]\s+\.page-width-transition/)
-    for(const viewPath of ['src/views/ProfileView.vue','src/views/CommunityGroupsView.vue','src/views/AnalyticsView.vue','src/views/WorkspaceCustomizer.vue']){
+    for(const viewPath of ['src/views/ProfileView.vue','src/views/VoiceRoomsView.vue','src/views/AnalyticsView.vue','src/views/WorkspaceCustomizer.vue']){
       const src=fs.readFileSync(viewPath,'utf8')
       assert.match(src,/page-width-transition[^>]*max-w-\[98%\]/)
       assert.doesNotMatch(src,/isFullScreen/)

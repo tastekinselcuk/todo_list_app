@@ -423,10 +423,10 @@ test('chat migration enforces DM privacy, canonical DM ids, team channel provisi
   }
 })
 
-test('useChatStore, ChatView, CommunityGroupsView, NotificationCenter, and WorkspaceRail compile cleanly', () => {
+test('useChatStore, ChatView, VoiceRoomsView, NotificationCenter, and WorkspaceRail compile cleanly', () => {
   for (const file of [
     'src/views/ChatView.vue',
-    'src/views/CommunityGroupsView.vue',
+    'src/views/VoiceRoomsView.vue',
     'src/components/ui/WorkspaceRail.vue',
     'src/components/ui/NotificationCenter.vue',
   ]) {
@@ -437,7 +437,7 @@ test('useChatStore, ChatView, CommunityGroupsView, NotificationCenter, and Works
 
   const chatViewSrc = fs.readFileSync('src/views/ChatView.vue', 'utf8')
   const railSrc = fs.readFileSync('src/components/ui/WorkspaceRail.vue', 'utf8')
-  const communitySrc = fs.readFileSync('src/views/CommunityGroupsView.vue', 'utf8')
+  const communitySrc = fs.readFileSync('src/views/VoiceRoomsView.vue', 'utf8')
   assert.ok(chatViewSrc.includes('data-new-chat-btn'))
   assert.ok(chatViewSrc.includes('data-message-seen-btn'))
   assert.ok(chatViewSrc.includes('data-chat-emoji-btn'))
@@ -447,7 +447,9 @@ test('useChatStore, ChatView, CommunityGroupsView, NotificationCenter, and Works
   assert.ok(chatViewSrc.includes('CHAT_ALL_REACTIONS'))
   assert.equal(chatViewSrc.includes('data-chat-attach-context'), false)
   assert.ok(railSrc.includes('data-rail-chat'))
-  assert.ok(communitySrc.includes('data-open-group-chat'))
+  assert.ok(communitySrc.includes('VoiceRoomLobby'))
+  assert.ok(chatViewSrc.includes('data-new-group-btn'))
+  assert.equal(chatViewSrc.includes('CommunityGroupsView'), false)
 
   const loadTs = (file, deps = {}) => {
     const exports = {}
@@ -556,16 +558,11 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
 
   const placeholder = { setup: () => () => vue.h('span') }
   const iconsProxy = new Proxy({}, { get: () => placeholder })
-  const communityCalls = []
   const teamsStoreStub = vue.reactive({
     teams: [{id:'synthetic-team', name:'QA group', description:'', member_count:2, members:[], avatar_tone:'indigo'}],
-    discoverGroups:[], selectedGroupDetail:null,
-    async loadTeams() {}, async loadDiscoverGroups() {},
-    async loadGroupDetail(id) { communityCalls.push(id); this.selectedGroupDetail = { id, members:[] } },
+    async loadTeams() {},
+    joinRequests:[], async createTeam(name) { this.createdGroup = name; return {success:true,id:'new-team'} },
   })
-  const communityPanel = { props:['teamId','embedded'], emits:['open-chat','close'], setup(props,{emit}) {
-    return () => vue.h('button', {'data-canonical-community':props.teamId, onClick:()=>emit('open-chat',props.teamId)}, 'Canonical community')
-  }}
   const chatStoreStub = vue.reactive({
     conversations: [
       {
@@ -694,7 +691,6 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
             '@/components/ui/CustomSelect.vue': { default: placeholder },
             '@/components/ui/GroupAvatar.vue': { default: placeholder },
             '@/components/ui/UserSearchPicker.vue': { default: placeholder },
-            './CommunityGroupsView.vue': { default: communityPanel },
           }
           return map[name] || require(name)
         },
@@ -709,8 +705,7 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
   })()
 
   const errors = []
-  const chatProps = vue.reactive({communityRequest:null,chatRequest:0})
-  const app = renderer.createApp({setup:()=>()=>vue.h(ChatView,chatProps)})
+  const app = renderer.createApp({setup:()=>()=>vue.h(ChatView)})
   app.config.errorHandler = (err) => errors.push(err)
   app.use(pinia.createPinia())
   app.use(i18n)
@@ -721,7 +716,7 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
 
   try {
     assert.deepEqual(errors, [])
-    assert.equal(doc.querySelector('h1')?.textContent, 'Sohbet & Kanallar')
+    assert.equal(doc.querySelector('h1')?.textContent, 'Sohbetler')
     assert.match(doc.querySelector('[data-new-chat-btn]')?.textContent || '', /Yeni Mesaj/)
 
     chatStoreStub.loadCalls.length = 0
@@ -773,7 +768,7 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
     assert.equal(composer().disabled,false)
     i18n.global.locale.value = 'en'
     await vue.nextTick()
-    assert.equal(doc.querySelector('h1')?.textContent, 'Chat & Channels')
+    assert.equal(doc.querySelector('h1')?.textContent, 'Chats')
 
     // The authoritative activity projection appears as an informational
     // timeline pill, never as an actionable, editable chat message.
@@ -791,19 +786,22 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
     i18n.global.locale.value = 'tr'
     await vue.nextTick()
     assert.match(doc.querySelector('[data-chat-system-event="member_joined"]')?.textContent || '', /Chat Test One gruba katıldı/)
-    // Notifications / group information route to the same canonical component.
-    chatProps.communityRequest={teamId:'synthetic-team',revision:1}
-    await new Promise(setImmediate);await vue.nextTick()
-    assert.equal(doc.querySelector('[data-canonical-community]').getAttribute('data-canonical-community'),'synthetic-team')
-    assert.equal(communityCalls.at(-1),'synthetic-team')
-    // A group without a cached conversation must use the authorized team-chat entry point.
-    chatProps.communityRequest={teamId:'new-team',revision:2}
-    await new Promise(setImmediate);await vue.nextTick()
-    doc.querySelector('[data-canonical-community]').click()
-    await new Promise(setImmediate);await vue.nextTick()
+    // Standalone private group creation uses the existing authorized team backend.
+    assert.ok(doc.querySelector('[data-new-group-btn]'))
+    assert.ok(doc.querySelector('[data-join-group-btn]'))
+    assert.equal(doc.querySelector('[data-canonical-community]'),null)
+    doc.querySelector('[data-new-group-btn]').click()
+    await vue.nextTick()
+    assert.match(doc.querySelector('[role="dialog"]').textContent, /Yeni grup/)
+    const groupName = doc.querySelector('input[aria-label="Grup adı"]')
+    groupName.value = 'QA new private group'
+    groupName.dispatchEvent(new dom.window.Event('input',{bubbles:true}))
+    await vue.nextTick()
+    doc.querySelector('[role="dialog"] form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}))
+    await new Promise(setImmediate); await vue.nextTick()
+    assert.equal(teamsStoreStub.createdGroup,'QA new private group')
     assert.equal(chatStoreStub.openedTeamId,'new-team')
     assert.equal(chatStoreStub.selectedConversationId,'new-team-conversation')
-    assert.equal(doc.querySelector('[data-canonical-community]'),null)
     assert.deepEqual(errors, [])
   } finally {
     app.unmount()
