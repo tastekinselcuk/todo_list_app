@@ -45,7 +45,7 @@
         
         <CommunityGroupsView v-if="currentView === 'community'" @enter-workspace="goToWorkspace" />
 
-        <ChatView v-else-if="currentView === 'chat'" @enter-workspace="goToWorkspace" />
+        <ChatView v-else-if="currentView === 'chat'" :community-request="communityRequest" :chat-request="chatRequest" @enter-workspace="goToWorkspace" />
 
         <AnalyticsView v-else-if="currentView === 'analytics'" :initial-section="analyticsSection" :finance-month="analyticsFinanceMonth" @enter-workspace="goToWorkspace" />
 
@@ -141,6 +141,9 @@ let pendingInitialRoute: AppRoute | null = initialBrowserRoute
 let isApplyingRoute = false
 const routeReady = ref(false)
 const currentView = ref<'workspace' | 'community' | 'chat' | 'analytics' | 'settings' | 'profile'>('workspace')
+const communityRequest = ref<{ teamId: string; revision: number } | null>(null)
+let communityRequestRevision = 0
+const chatRequest = ref(0)
 const activeProfileUserId = ref<string | null>(null)
 const activeProfileUsername = ref<string | null>(null)
 const activeProfileLabel = ref<string>('')
@@ -290,6 +293,7 @@ function applyRoute(route: AppRoute, options?: { syncMode?: 'replace' | 'none' }
   try {
     pendingWorkspaceAction.value = null
     if (route.view === 'community' || route.view === 'chat') {
+      communityRequest.value = null
       workspaceTrashOpen.value = false
       currentView.value = route.view
     } else if (route.view === 'analytics') {
@@ -395,6 +399,8 @@ function handleNavigationKey(event: KeyboardEvent) {
 function handleSharingConflict() { uiStore.addToast(t('sharing.conflict'), 'warning') }
 function handleSharingSaveError() { uiStore.addToast(t('sharing.errors.SAVE_FAILED'), 'error') }
 function navigate(view: 'workspace' | 'community' | 'chat' | 'analytics' | 'settings' | 'profile') {
+  communityRequest.value = null
+  if (view === 'chat') chatRequest.value++
   pendingWorkspaceAction.value = null
   workspaceTrashOpen.value = false
   if(view==='analytics'){analyticsSection.value='activity';analyticsFinanceMonth.value=undefined}
@@ -462,11 +468,9 @@ function handleWorkspaceOpenItem(event: Event) {
 }
 function handleWorkspaceOpenCommunity(event: Event) {
   const detail = (event as CustomEvent<{ teamId?: string }>)?.detail
-  if (detail?.teamId) {
-    teamsStore.selectedTeamId = detail.teamId
-    void teamsStore.loadGroupDetail(detail.teamId)
-  }
-  navigate('community')
+  // A community entry always opens the same Chat & Channels hub (not the voice lobby).
+  navigate('chat')
+  communityRequest.value = { teamId: detail?.teamId || '', revision: ++communityRequestRevision }
 }
 async function handleWorkspaceOpenChat(event: Event) {
   const detail = (event as CustomEvent<{ conversationId?: string; teamId?: string; userId?: string }>)?.detail

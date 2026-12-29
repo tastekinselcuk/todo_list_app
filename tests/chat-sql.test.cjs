@@ -556,6 +556,16 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
 
   const placeholder = { setup: () => () => vue.h('span') }
   const iconsProxy = new Proxy({}, { get: () => placeholder })
+  const communityCalls = []
+  const teamsStoreStub = vue.reactive({
+    teams: [{id:'synthetic-team', name:'QA group', description:'', member_count:2, members:[], avatar_tone:'indigo'}],
+    discoverGroups:[], selectedGroupDetail:null,
+    async loadTeams() {}, async loadDiscoverGroups() {},
+    async loadGroupDetail(id) { communityCalls.push(id); this.selectedGroupDetail = { id, members:[] } },
+  })
+  const communityPanel = { props:['teamId','embedded'], emits:['open-chat','close'], setup(props,{emit}) {
+    return () => vue.h('button', {'data-canonical-community':props.teamId, onClick:()=>emit('open-chat',props.teamId)}, 'Canonical community')
+  }}
   const chatStoreStub = vue.reactive({
     conversations: [
       {
@@ -621,6 +631,13 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
     },
     async loadMessages() {},
     async openDirectMessage() { return { success: true } },
+    async openTeamChat(teamId) {
+      this.openedTeamId = teamId
+      const conversation={...this.conversations[0],id:'new-team-conversation',kind:'team',team_id:teamId,peer_user_id:null}
+      this.conversations.push(conversation)
+      this.selectedConversationId=conversation.id
+      return {success:true,conversation}
+    },
     async sendMessage(input) { this.sendCalls.push(input); return { success: true } },
     async editMessage() { return { success: true } },
     async deleteMessage() { return { success: true } },
@@ -669,7 +686,7 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
             },
             '@/stores/presence': { usePresenceStore: () => ({ isOnline: () => false, start() {}, stop() {} }) },
             '@/stores/social': { useSocialStore: () => ({ connections: [], async load() {} }) },
-            '@/stores/teams': { useTeamsStore: () => ({ teams: [], selectedGroupDetail: null, async loadTeams() {}, async loadGroupDetail() {} }) },
+            '@/stores/teams': { useTeamsStore: () => teamsStoreStub },
             '@/stores/ui': { useUIStore: () => ({ addToast() {}, async showConfirm() { return true } }) },
             '@/lib/accountProfile': accountProfile,
             '@/lib/publicProfile': { openPublicProfile() {} },
@@ -677,6 +694,7 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
             '@/components/ui/CustomSelect.vue': { default: placeholder },
             '@/components/ui/GroupAvatar.vue': { default: placeholder },
             '@/components/ui/UserSearchPicker.vue': { default: placeholder },
+            './CommunityGroupsView.vue': { default: communityPanel },
           }
           return map[name] || require(name)
         },
@@ -691,7 +709,8 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
   })()
 
   const errors = []
-  const app = renderer.createApp(ChatView)
+  const chatProps = vue.reactive({communityRequest:null,chatRequest:0})
+  const app = renderer.createApp({setup:()=>()=>vue.h(ChatView,chatProps)})
   app.config.errorHandler = (err) => errors.push(err)
   app.use(pinia.createPinia())
   app.use(i18n)
@@ -772,6 +791,19 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
     i18n.global.locale.value = 'tr'
     await vue.nextTick()
     assert.match(doc.querySelector('[data-chat-system-event="member_joined"]')?.textContent || '', /Chat Test One gruba katıldı/)
+    // Notifications / group information route to the same canonical component.
+    chatProps.communityRequest={teamId:'synthetic-team',revision:1}
+    await new Promise(setImmediate);await vue.nextTick()
+    assert.equal(doc.querySelector('[data-canonical-community]').getAttribute('data-canonical-community'),'synthetic-team')
+    assert.equal(communityCalls.at(-1),'synthetic-team')
+    // A group without a cached conversation must use the authorized team-chat entry point.
+    chatProps.communityRequest={teamId:'new-team',revision:2}
+    await new Promise(setImmediate);await vue.nextTick()
+    doc.querySelector('[data-canonical-community]').click()
+    await new Promise(setImmediate);await vue.nextTick()
+    assert.equal(chatStoreStub.openedTeamId,'new-team')
+    assert.equal(chatStoreStub.selectedConversationId,'new-team-conversation')
+    assert.equal(doc.querySelector('[data-canonical-community]'),null)
     assert.deepEqual(errors, [])
   } finally {
     app.unmount()

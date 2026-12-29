@@ -258,6 +258,31 @@ test('community study/work groups migration handles discovery, open & approval j
     assert.equal(aliceRoom.id, carolRoom.id)
     assert.equal(carolRoom.members.length, 2)
 
+    // Canonical community action opens a real shared timer, not a global focus flag.
+    await db.exec('begin')
+    const started = await asUser(db, ALICE, async () =>
+      (await db.query(`select public.control_focus_room('${aliceRoom.id}', 'start_focus') as res`)).rows[0].res,
+    )
+    const observed = await asUser(db, CAROL, async () =>
+      (await db.query(`select public.get_focus_room('${aliceRoom.id}') as res`)).rows[0].res,
+    )
+    await db.exec('commit')
+    assert.equal(started.status, 'focus')
+    assert.equal(observed.status, 'focus')
+    assert.equal(observed.phase_ends_at, started.phase_ends_at)
+    assert.equal(observed.session_seq, started.session_seq)
+    await db.exec('begin')
+    const paused = await asUser(db, ALICE, async () =>
+      (await db.query(`select public.control_focus_room('${aliceRoom.id}', 'pause') as res`)).rows[0].res,
+    )
+    const resumed = await asUser(db, ALICE, async () =>
+      (await db.query(`select public.control_focus_room('${aliceRoom.id}', 'resume') as res`)).rows[0].res,
+    )
+    await db.exec('commit')
+    assert.equal(paused.status, 'paused')
+    assert.equal(resumed.status, 'focus')
+    assert.equal((await db.query(`select count(*)::integer as count from public.focus_room_participations where room_id = '${aliceRoom.id}' and session_seq = ${started.session_seq}`)).rows[0].count, 2)
+
     const projId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
     await db.exec('begin')
     await asUser(db, ALICE, () =>
@@ -467,7 +492,8 @@ test('useTeamsStore and CommunityGroupsView / WorkspaceRail compile cleanly and 
   assert.ok(communityCompiled.content.includes('joinOrRequestGroup'))
   assert.ok(communityCompiled.content.includes('openGroupFocusRoom'))
   assert.ok(communityCompiled.content.includes('data-back-to-groups'))
-  assert.ok(communityCompiled.content.includes('toggleDeskPresence'))
+  assert.equal(communityCompiled.content.includes('toggleDeskPresence'), false)
+  assert.ok(communityCompiled.content.includes('focusRooms.openRoom'))
   assert.ok(communityCompiled.content.includes('confirmDeleteGroup'))
 
   const avatarDesc = parse(fs.readFileSync('src/components/ui/GroupAvatar.vue', 'utf8')).descriptor

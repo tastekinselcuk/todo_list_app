@@ -346,6 +346,8 @@ export const useTeamsStore = defineStore('teams', () => {
   const leaderboardPeriod = ref<LeaderboardPeriod>('week')
   const discoverBusy = ref(false)
   const detailBusy = ref(false)
+  let detailGeneration = 0
+  let joinRequestGeneration = 0
 
   async function callRpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
     const { data, error: rpcError } = await supabase.rpc(name, args)
@@ -471,6 +473,13 @@ export const useTeamsStore = defineStore('teams', () => {
 
   async function loadGroupDetail(teamId: string, period: LeaderboardPeriod = leaderboardPeriod.value) {
     if (!auth.user?.id || !teamId) return
+    const uid = auth.user.id
+    const generation = ++detailGeneration
+    const current = () => uid === auth.user?.id && generation === detailGeneration && selectedTeamId.value === teamId
+    if (selectedGroupDetail.value?.id !== teamId) {
+      selectedGroupDetail.value = null
+      joinRequests.value = []
+    }
     selectedTeamId.value = teamId
     leaderboardPeriod.value = period
     detailBusy.value = true
@@ -480,7 +489,8 @@ export const useTeamsStore = defineStore('teams', () => {
         p_team_id: teamId,
         p_leaderboard_period: period,
       })
-      if (!raw || typeof raw.id !== 'string') {
+      if (!current()) return
+      if (!raw || raw.id !== teamId) {
         selectedGroupDetail.value = null
         return
       }
@@ -571,17 +581,22 @@ export const useTeamsStore = defineStore('teams', () => {
         shared_resources: sharedResources,
         activity_events: activityEvents,
       }
+      unavailable.value = false
       if (selectedGroupDetail.value.my_role === 'owner' || selectedGroupDetail.value.my_role === 'admin') {
         await loadJoinRequests(teamId)
       } else {
+        joinRequestGeneration++
         joinRequests.value = []
       }
-      unavailable.value = false
+      if (current()) unavailable.value = false
     } catch (err) {
+      if (!current()) return
       error.value = extractCode(err)
+      selectedGroupDetail.value = null
+      joinRequests.value = []
       if (error.value === 'TEAMS_SETUP_REQUIRED') unavailable.value = true
     } finally {
-      detailBusy.value = false
+      if (current()) detailBusy.value = false
     }
   }
 
@@ -674,6 +689,7 @@ export const useTeamsStore = defineStore('teams', () => {
   }
 
   async function updateGroupSettings(teamId: string, input: UpdateCommunityGroupInput) {
+    const generation = detailGeneration
     busy.value = true
     error.value = ''
     try {
@@ -691,7 +707,7 @@ export const useTeamsStore = defineStore('teams', () => {
         p_pinned_announcement: input.pinnedAnnouncement ?? null,
         p_avatar_url: input.avatarUrl ?? null,
       })
-      await Promise.all([loadTeams(), loadDiscoverGroups(), loadGroupDetail(teamId)])
+      await Promise.all([loadTeams(), loadDiscoverGroups(), generation === detailGeneration ? loadGroupDetail(teamId) : Promise.resolve()])
       return { success: true }
     } catch (err) {
       const code = extractCode(err)
@@ -703,6 +719,7 @@ export const useTeamsStore = defineStore('teams', () => {
   }
 
   async function joinOrRequestGroup(input: { teamId?: string; groupCode?: string; note?: string }) {
+    const generation = detailGeneration
     busy.value = true
     error.value = ''
     try {
@@ -717,7 +734,7 @@ export const useTeamsStore = defineStore('teams', () => {
       await Promise.all([
         loadTeams(),
         loadDiscoverGroups(),
-        res?.team_id ? loadGroupDetail(res.team_id) : Promise.resolve(),
+        res?.team_id && generation === detailGeneration ? loadGroupDetail(res.team_id) : Promise.resolve(),
       ])
       return { success: true, status: res?.status, teamId: res?.team_id }
     } catch (err) {
@@ -784,11 +801,15 @@ export const useTeamsStore = defineStore('teams', () => {
 
   async function loadJoinRequests(teamId: string) {
     if (!auth.user?.id || unavailable.value) return
+    const uid = auth.user.id
+    const generation = ++joinRequestGeneration
+    const current = () => auth.user?.id === uid && generation === joinRequestGeneration && selectedTeamId.value === teamId
     try {
       const rows = await callRpc<Array<Record<string, unknown>>>('list_group_join_requests', {
         p_team_id: teamId,
       })
-      joinRequests.value = (Array.isArray(rows) ? rows : []).map((r) => ({
+      if (!current()) return
+      joinRequests.value = (Array.isArray(rows) ? rows : []).filter(row => row.team_id === teamId).map((r) => ({
         id: String(r.id || ''),
         team_id: String(r.team_id || ''),
         user_id: String(r.user_id || ''),
@@ -803,11 +824,12 @@ export const useTeamsStore = defineStore('teams', () => {
         avatar_url: validAvatarUrl(r.avatar_url),
       }))
     } catch {
-      joinRequests.value = []
+      if (current()) joinRequests.value = []
     }
   }
 
   async function respondJoinRequest(requestId: string, decision: 'approved' | 'declined') {
+    const generation = detailGeneration
     busy.value = true
     error.value = ''
     try {
@@ -819,7 +841,7 @@ export const useTeamsStore = defineStore('teams', () => {
       await Promise.all([
         loadTeams(),
         loadDiscoverGroups(),
-        targetTeamId ? loadGroupDetail(targetTeamId) : Promise.resolve(),
+        targetTeamId && generation === detailGeneration ? loadGroupDetail(targetTeamId) : Promise.resolve(),
       ])
       return { success: true }
     } catch (err) {
@@ -1001,6 +1023,9 @@ export const useTeamsStore = defineStore('teams', () => {
   }
 
   function reset() {
+    detailGeneration++
+    joinRequestGeneration++
+    detailBusy.value = false
     teams.value = []
     tasks.value = []
     assignedToMe.value = []
