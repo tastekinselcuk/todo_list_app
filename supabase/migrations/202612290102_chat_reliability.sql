@@ -8,6 +8,8 @@ create table if not exists private.chat_send_keys (
   request_hash bytea not null,
   primary key (sender_id, conversation_id, client_key)
 );
+-- Keep the private retry ledger default-deny even if a future grant is added.
+alter table private.chat_send_keys enable row level security;
 revoke all on private.chat_send_keys from public, anon, authenticated;
 create index if not exists chat_messages_history_cursor_idx
   on public.chat_messages(conversation_id,created_at desc,id desc) where deleted_at is null;
