@@ -247,11 +247,11 @@ export const useTeamsStore = defineStore('teams', () => {
     }
   }
 
-  async function renameGroup(teamId: string, name: string, description: string) {
+  async function renameGroup(teamId: string, name: string, description: string, avatarUrl?:string) {
     busy.value = true
     error.value = ''
     try {
-      await callRpc('update_community_group_settings', {p_team_id:teamId,p_name:name,p_description:description})
+      await callRpc('update_community_group_settings', {p_team_id:teamId,p_name:name,p_description:description,p_avatar_url:avatarUrl ?? null})
       await loadTeams()
       return {success:true}
     } catch (err) {
@@ -391,6 +391,18 @@ export const useTeamsStore = defineStore('teams', () => {
     }
   }
 
+  async function setChatGroupMemberRole(teamId:string,userId:string,role:string){
+    try { await callRpc('set_chat_group_member_role',{p_team_id:teamId,p_target_user_id:userId,p_role:role}); return {success:true,code:''} }
+    catch(err){return {success:false,code:extractCode(err)}}
+  }
+  async function listChatGroupInvitations(teamId:string){
+    try {const rows=await callRpc<Array<{id:string;recipient_id:string;display_name:string;username:string|null;can_revoke:boolean}>>('list_chat_group_invitations',{p_team_id:teamId});return Array.isArray(rows)?rows:[]}
+    catch{return []}
+  }
+  async function revokeChatGroupInvitation(teamId:string,inviteId:string){
+    try{await callRpc('revoke_chat_group_invitation',{p_team_id:teamId,p_invitation_id:inviteId});return {success:true,code:''}}
+    catch(err){return {success:false,code:extractCode(err)}}
+  }
   async function createTask(teamId: string, title: string, assigneeId: string | null = null, priority: TeamTaskPriority = 'none') {
     busy.value = true
     error.value = ''
@@ -485,6 +497,9 @@ export const useTeamsStore = defineStore('teams', () => {
     loadJoinRequests,
     respondJoinRequest,
     inviteMember,
+    setChatGroupMemberRole,
+    listChatGroupInvitations,
+    revokeChatGroupInvitation,
     createTask,
     updateTask,
     removeMember,

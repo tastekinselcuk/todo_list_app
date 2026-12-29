@@ -476,6 +476,7 @@ test('useChatStore, ChatView, VoiceRoomsView, NotificationCenter, and WorkspaceR
     },
     './auth': { useAuthStore: () => ({ user: { id: ALICE } }) },
     '@/lib/accountProfile': accountProfile,
+    '@/lib/chatQuality': loadTs('src/lib/chatQuality.ts'),
   })
 
   pinia.setActivePinia(pinia.createPinia())
@@ -690,7 +691,14 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
             '@/stores/focusRooms': { useFocusRoomsStore: () => ({ dialogOpen: false, async openRoom() {} }) },
             '@/components/ui/CustomSelect.vue': { default: placeholder },
             '@/components/ui/GroupAvatar.vue': { default: placeholder },
+            '@/components/ui/ChatSafetyDialog.vue': { default: placeholder },
             '@/components/ui/UserSearchPicker.vue': { default: placeholder },
+            '@/components/ui/ChatContactInfoPanel.vue': { default: {setup(_, {slots}){return ()=>vue.h('div', slots.default?.())}} },
+            '@/components/ui/ChatAttachmentComposer.vue': { default: placeholder },
+            '@/components/ui/ChatAttachmentItem.vue': { default: placeholder },
+            '@/components/ui/ChatTypingIndicator.vue': { default: placeholder },
+            '@/components/ui/ChatSharedContent.vue': { default: { props:['conversationId','messages'], setup(props){return ()=>vue.h('div',{'data-shared-conversation':props.conversationId})} } },
+            '@/lib/chatAttachments': { listChatAttachments:async()=>[], cleanupExpiredChatAttachments:async()=>{} },
           }
           return map[name] || require(name)
         },
@@ -746,6 +754,12 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
     const composer = () => doc.querySelector('[data-chat-composer]')
     assert.ok(composer())
     assert.equal(composer().disabled,false)
+    doc.querySelector('[data-chat-header-avatar]').click()
+    await vue.nextTick()
+    assert.ok(doc.querySelector('[data-shared-conversation="conv-1"]'))
+    doc.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+    await vue.nextTick()
+    assert.equal(doc.querySelector('[data-shared-conversation]'),null)
     conv.is_peer_blocked = true
     conv.can_send_message = false
     await vue.nextTick()
@@ -783,6 +797,12 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
     await vue.nextTick()
     assert.match(doc.querySelector('[data-chat-system-event="member_joined"]')?.textContent || '', /Chat Test One joined the group/)
     assert.equal(doc.querySelector('[data-message-id="synthetic-activity"]'), null)
+    doc.querySelector('[data-chat-header-avatar]').click()
+    await new Promise(setImmediate); await vue.nextTick()
+    assert.ok(doc.querySelector('[data-shared-conversation="conv-1"]'))
+    doc.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+    await vue.nextTick()
+    assert.equal(doc.querySelector('[data-shared-conversation]'),null)
     i18n.global.locale.value = 'tr'
     await vue.nextTick()
     assert.match(doc.querySelector('[data-chat-system-event="member_joined"]')?.textContent || '', /Chat Test One gruba katıldı/)

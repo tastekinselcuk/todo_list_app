@@ -2,6 +2,7 @@ import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
+import { recordChatQuality, resetChatQuality } from '@/lib/chatQuality'
 import { useAuthStore } from './auth'
 import { validAvatarTone, type AvatarTone } from '@/lib/accountProfile'
 
@@ -135,6 +136,24 @@ export interface SendChatMessageInput {
   contextModule?: string
 }
 
+export interface ChatOutboxEntry {
+  key: string
+  input: SendChatMessageInput
+  state: 'queued' | 'sending' | 'failed'
+  error: string
+}
+
+const PAGE_SIZE = 80
+const compareMessages = (a: ChatMessage, b: ChatMessage) =>
+  (Date.parse(a.created_at) - Date.parse(b.created_at) || 0) ||
+  (((a.created_at.match(/\.(\d+)/)?.[1] || '').padEnd(6,'0')).localeCompare((b.created_at.match(/\.(\d+)/)?.[1] || '').padEnd(6,'0'))) ||
+  (a.system_event ? 0 : 1) - (b.system_event ? 0 : 1) ||
+  (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+// Preserve the server timestamp's full microsecond precision in the cursor.
+function cursorArgs(m?: ChatMessage) {
+  return m ? { p_before_at: m.created_at, p_before_rank: m.system_event ? 0 : 1, p_before_id: m.id } : {}
+}
+
 const KNOWN_CHAT_ERRORS = new Set([
   'AUTH_REQUIRED',
   'RATE_LIMITED',
@@ -157,6 +176,9 @@ const KNOWN_CHAT_ERRORS = new Set([
   'LIST_NOT_FOUND',
   'CHAT_SETUP_REQUIRED',
   'SESSION_CHANGED',
+  'INVALID_CLIENT_KEY',
+  'CLIENT_KEY_CONFLICT',
+  'INVALID_CURSOR',
 ])
 
 const VALID_EMOJI_SET = new Set<string>(CHAT_ALL_REACTIONS)
@@ -294,6 +316,19 @@ export const useChatStore = defineStore('chat', () => {
   const busy = ref(false)
   const messagesBusy = ref(false)
   const sending = ref(false)
+  const hasOlderMessages = ref(false)
+  const olderBusy = ref(false)
+  const historySearchResults = ref<ChatMessage[]>([])
+  const historySearchMore = ref(false)
+  const historySearchBusy = ref(false)
+  let historySearchGeneration = 0
+  let historySearchTerm = ''
+
+  const outbox = ref<ChatOutboxEntry[]>([])
+  const hasAuthorizedSnapshot = ref(false)
+  const selectedOutbox = computed(() => hasAuthorizedSnapshot.value
+    ? outbox.value.filter(e => e.input.conversationId === selectedConversationId.value) : [])
+
   const unavailable = ref(false)
   const error = ref('')
   let sessionGeneration = 0
@@ -303,6 +338,7 @@ export const useChatStore = defineStore('chat', () => {
   const lastSeen = new Map<string, string>()
   let listGeneration = 0
   let msgGeneration = 0
+  let deferHistorySync = false
 
   // Per-conversation instant message cache to eliminate tab/conversation switch lag
   const messagesCache = new Map<string, ChatMessage[]>()
@@ -377,6 +413,7 @@ export const useChatStore = defineStore('chat', () => {
     realtimeConnected = false
     if (windowListenersAttached && typeof window !== 'undefined') {
       window.removeEventListener('focus', handleWindowFocusSync)
+      window.removeEventListener('online', handleOnline)
       document?.removeEventListener?.('visibilitychange', handleVisibilitySync)
       windowListenersAttached = false
     }
@@ -407,6 +444,11 @@ export const useChatStore = defineStore('chat', () => {
     }, 180)
   }
 
+  function handleOnline() {
+    handleWindowFocusSync()
+    void flushQueued()
+  }
+
   function handleWindowFocusSync() {
     if (!auth.user?.id || unavailable.value) return
     requestVisibleSync()
@@ -424,43 +466,32 @@ export const useChatStore = defineStore('chat', () => {
     else {
       // Never show cached private content on re-entry without authorization.
       msgGeneration++
+      clearHistorySearch()
       lastSeen.clear()
       messages.value = []
+      hasAuthorizedSnapshot.value = false
+      hasOlderMessages.value = false
+      olderBusy.value = false
       messagesBusy.value = false
     }
   }
 
   function purgeConversation(conversationId: string) {
+    outbox.value = outbox.value.filter(e => e.input.conversationId !== conversationId)
     messagesCache.delete(conversationId)
     lastSeen.delete(conversationId)
     conversations.value = conversations.value.filter(c => c.id !== conversationId)
     if (selectedConversationId.value === conversationId) {
+      clearHistorySearch()
       selectedConversationId.value = null
+      hasAuthorizedSnapshot.value = false
+      hasOlderMessages.value = false
+      olderBusy.value = false
+      messagesBusy.value = false
       messages.value = []
       messageSearchQuery.value = ''
       pinnedOnly.value = false
     }
-  }
-
-  function applyLocalConversationPreview(convId: string, msg: ChatMessage, isIncomingUnread: boolean) {
-    const idx = conversations.value.findIndex((c) => c.id === convId)
-    if (idx < 0) return false
-    const current = conversations.value[idx]!
-    const senderLabel =
-      msg.sender_display_name || (msg.sender_username ? `@${msg.sender_username}` : current.last_sender_name)
-    const updated: ChatConversation = {
-      ...current,
-      last_message_at: msg.created_at || new Date().toISOString(),
-      last_message_preview: msg.body.slice(0, 160),
-      last_sender_id: msg.sender_id,
-      last_sender_name: senderLabel,
-      message_count: (current.message_count || 0) + 1,
-      unread_count: isIncomingUnread ? (current.unread_count || 0) + 1 : 0,
-    }
-    const nextList = [...conversations.value]
-    nextList[idx] = updated
-    conversations.value = sortConversations(nextList)
-    return true
   }
 
   function ensureRealtime() {
@@ -479,12 +510,16 @@ export const useChatStore = defineStore('chat', () => {
       scheduleSilentSync()
     }).subscribe((status) => {
       if (realtimeChannel !== ch || auth.user?.id !== uid || generation !== sessionGeneration) return
-      realtimeConnected = status === 'SUBSCRIBED'
+      const connected = status === 'SUBSCRIBED'
+      if (realtimeConnected && !connected) recordChatQuality('disconnect')
+      if (!realtimeConnected && connected) recordChatQuality('reconnect')
+      realtimeConnected = connected
       if (realtimeConnected) scheduleSilentSync()
     })
 
     if (!windowListenersAttached && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('focus', handleWindowFocusSync)
+      window.addEventListener('online', handleOnline)
       document?.addEventListener?.('visibilitychange', handleVisibilitySync)
       windowListenersAttached = true
     }
@@ -504,12 +539,19 @@ export const useChatStore = defineStore('chat', () => {
 
   function reset() {
     sessionGeneration++
+    resetChatQuality()
     lastSeen.clear()
     lastFallbackSync = 0
     listGeneration++
     msgGeneration++
     stopRealtime()
+    deferHistorySync=false
     messagesCache.clear()
+    outbox.value = []
+    clearHistorySearch()
+    hasAuthorizedSnapshot.value = false
+    hasOlderMessages.value = false
+    olderBusy.value = false
     conversations.value = []
     customLists.value = []
     selectedConversationId.value = null
@@ -570,61 +612,147 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  async function fetchPage(conversationId: string, search: string, before?: ChatMessage) {
+    const data = await callRpc<Array<Record<string, unknown>>>('list_chat_history_page', {
+      p_conversation_id: conversationId, p_limit: PAGE_SIZE, p_search: search, ...cursorArgs(before),
+    })
+    return (Array.isArray(data) ? data : []).map(normalizeMessage)
+  }
+
   async function loadMessages(
-    conversationId: string,
-    search = messageSearchQuery.value,
-    options: { silent?: boolean } = {},
+    conversationId: string, search = messageSearchQuery.value, options: { silent?: boolean } = {},
   ) {
     const uid = auth.user?.id
     if (!uid || !conversationId) return
     ensureRealtime()
+    if (options.silent && olderBusy.value) {deferHistorySync=true;return}
+    const sameSearch = search === messageSearchQuery.value
+    const preserve = options.silent && sameSearch && hasAuthorizedSnapshot.value
+    const previousOldest = preserve ? messages.value[0] : undefined
+    const prevLastId = messages.value[messages.value.length - 1]?.id
+    if (!preserve) {
+      hasOlderMessages.value = false
+      hasAuthorizedSnapshot.value = false
+      olderBusy.value = false
+    }
     messageSearchQuery.value = search
     const reqGen = ++msgGeneration
+    const current = () => reqGen === msgGeneration && auth.user?.id === uid && selectedConversationId.value === conversationId
     if (!options.silent) messagesBusy.value = true
     error.value = ''
+    const startedAt=Date.now()
     try {
-      const conversation = conversations.value.find(c => c.id === conversationId)
-      const params = { p_conversation_id: conversationId, p_limit: 80, p_search: search }
-      const data = await callRpc<Array<Record<string, unknown>>>(
-        conversation?.kind === 'team' ? 'list_chat_timeline' : 'list_chat_messages', params,
-      )
-      if (reqGen !== msgGeneration || auth.user?.id !== uid || selectedConversationId.value !== conversationId) {
-        return
+      let latest = await fetchPage(conversationId, search)
+      // Refresh the entire loaded window so edited/deleted rows disappear as well
+      // as new ones arriving. Paging past a burst fills gaps without merging stale data.
+      let page = latest
+      let pages = 1
+      while (current() && page.length === PAGE_SIZE && previousOldest &&
+             compareMessages(latest[0]!,previousOldest)>0 && pages < 100) {
+        const next = await fetchPage(conversationId,search,latest[0])
+        if (!current()) return
+        page = next
+        latest = [...next,...latest]
+        pages++
       }
-      const nextMessages = (Array.isArray(data) ? data : []).map(normalizeMessage)
-      const prevCount = messages.value.length
-      const prevLastId = messages.value[prevCount - 1]?.id
-      messages.value = nextMessages
-      if (!search) {
-        messagesCache.set(conversationId, nextMessages)
-      }
+      if (!current()) return
+      const unique = new Map(latest.map(m => [m.id,m]))
+      messages.value = Array.from(unique.values()).sort(compareMessages)
+      hasOlderMessages.value = page.length === PAGE_SIZE
+      hasAuthorizedSnapshot.value = true
+      recordChatQuality('syncSucceeded',Date.now()-startedAt)
+      if (!search) messagesCache.set(conversationId,messages.value)
       unavailable.value = false
-
-      const newLastId = nextMessages[nextMessages.length - 1]?.id
-      // System activity IDs are not message IDs and do not produce read receipts.
-      const lastMessageId = nextMessages.slice().reverse().find(m => !m.system_event)?.id
-      if (lastMessageId && !search && isViewVisible() && lastSeen.get(conversationId) !== lastMessageId) {
-        void markSeen(conversationId, lastMessageId)
-      }
-      if (options.silent && newLastId && newLastId !== prevLastId) {
-        dispatchChatDomEvent('chat-realtime-message', { conversationId })
-      }
+      const newLastId = messages.value[messages.value.length - 1]?.id
+      const lastMessageId = messages.value.slice().reverse().find(m => !m.system_event)?.id
+      if (lastMessageId && !search && isViewVisible() && lastSeen.get(conversationId)!==lastMessageId) void markSeen(conversationId,lastMessageId)
+      if (options.silent && newLastId && newLastId!==prevLastId) dispatchChatDomEvent('chat-realtime-message',{conversationId})
+      void flushQueued()
     } catch (err) {
-      if (reqGen !== msgGeneration || auth.user?.id !== uid) return
-      const code = extractCode(err)
-      if (code === 'NOT_AUTHORIZED' || code === 'AUTH_REQUIRED' || (err as { code?: string })?.code === '42501') {
-        purgeConversation(conversationId)
-        error.value = code
-      } else if (!options.silent) error.value = code
-      if (code === 'CHAT_SETUP_REQUIRED') unavailable.value = true
+      if (!current()) return
+      recordChatQuality('syncFailed')
+      const code=extractCode(err)
+      if (code==='NOT_AUTHORIZED'||code==='AUTH_REQUIRED'||(err as {code?:string})?.code==='42501') {
+        purgeConversation(conversationId);error.value=code
+      } else if (!options.silent) error.value=code
+      if (code==='CHAT_SETUP_REQUIRED') unavailable.value=true
     } finally {
-      if (reqGen === msgGeneration) messagesBusy.value = false
+      if (current()) messagesBusy.value=false
     }
+  }
+
+  async function loadOlderMessages() {
+    const id=selectedConversationId.value, uid=auth.user?.id
+    if (!id || !uid || !hasAuthorizedSnapshot.value || !hasOlderMessages.value || olderBusy.value || messagesBusy.value) return false
+    const before=messages.value[0]
+    if (!before) return false
+    const generation=++msgGeneration
+    const search=messageSearchQuery.value
+    const current=()=>generation===msgGeneration && selectedConversationId.value===id && auth.user?.id===uid
+    olderBusy.value=true
+    try {
+      const page=await fetchPage(id,search,before)
+      if (!current()) return false
+      messages.value=Array.from(new Map([...page,...messages.value].map(m=>[m.id,m])).values()).sort(compareMessages)
+      hasOlderMessages.value=page.length===PAGE_SIZE
+      if (!search) messagesCache.set(id,messages.value)
+      return true
+    } catch(err) {
+      if (!current()) return false
+      const code=extractCode(err)
+      if (code==='NOT_AUTHORIZED'||code==='AUTH_REQUIRED'||(err as {code?:string})?.code==='42501') purgeConversation(id)
+      error.value=code
+      return false
+    } finally {
+      if(current()) {
+        olderBusy.value=false
+        if(deferHistorySync) {
+          deferHistorySync=false
+          void loadMessages(id,search,{silent:true})
+        }
+      }
+    }
+  }
+
+  function clearHistorySearch() {
+    historySearchGeneration++
+    historySearchResults.value=[]
+    historySearchMore.value=false
+    historySearchBusy.value=false
+    historySearchTerm=''
+  }
+
+  async function searchHistory(term:string, more=false) {
+    const id=selectedConversationId.value,uid=auth.user?.id
+    if(!id || !uid || !term.trim()) { clearHistorySearch();return }
+    if(more && (historySearchBusy.value || term!==historySearchTerm || !historySearchMore.value)) return
+    const generation=++historySearchGeneration
+    const current=()=>generation===historySearchGeneration && selectedConversationId.value===id && auth.user?.id===uid
+    if(!more) {historySearchResults.value=[];historySearchMore.value=false}
+    historySearchTerm=term
+    const before=more?historySearchResults.value[0]:undefined
+    historySearchBusy.value=true
+    try{
+      const page=await fetchPage(id,term,before)
+      if(!current())return
+      historySearchResults.value=Array.from(new Map([...page,...historySearchResults.value].map(m=>[m.id,m])).values()).sort(compareMessages)
+      historySearchMore.value=page.length===PAGE_SIZE
+    }catch(err){
+      if(!current())return
+      const code=extractCode(err)
+      if(code==='NOT_AUTHORIZED'||code==='AUTH_REQUIRED'||(err as {code?:string})?.code==='42501')purgeConversation(id)
+      error.value=code
+    }finally{if(current())historySearchBusy.value=false}
   }
 
   async function selectConversation(conversationId: string) {
     if (selectedConversationId.value !== conversationId) {
+      clearHistorySearch()
       messages.value = []
+      hasAuthorizedSnapshot.value = false
+      hasOlderMessages.value = false
+      olderBusy.value = false
+      deferHistorySync=false
       lastSeen.delete(conversationId)
     }
     selectedConversationId.value = conversationId
@@ -682,53 +810,87 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  function cancelQueued(key:string) {
+    const entry=outbox.value.find(e=>e.key===key)
+    if (entry && entry.state!=='sending') outbox.value=outbox.value.filter(e=>e.key!==key)
+  }
+
+  async function flushQueued() {
+    if (sending.value || !auth.user?.id || (typeof navigator!=='undefined' && navigator.onLine===false)) return
+    // Automatically send only entries queued while explicitly offline; uncertain
+    // failures require a deliberate retry with the same idempotency key.
+    const entry=outbox.value.find(e=>e.state==='queued')
+    if(entry) await attemptSend(entry)
+  }
+
+  async function retryQueued(key:string) {
+    const entry=outbox.value.find(e=>e.key===key)
+    if(entry && entry.state!=='sending' && !sending.value) {recordChatQuality('retry');await attemptSend(entry)}
+  }
+
   async function sendMessage(input: SendChatMessageInput) {
-    const conversation = conversations.value.find(c => c.id === input.conversationId)
-    if (conversation?.kind === 'dm' && (conversation.is_peer_blocked || conversation.can_send_message === false)) {
-      return { success: false, code: 'USER_BLOCKED', message: null }
+    const conversation=conversations.value.find(c=>c.id===input.conversationId)
+    if (!auth.user?.id) return {success:false,code:'AUTH_REQUIRED',message:null}
+    if (conversation?.kind==='dm' && (conversation.is_peer_blocked || conversation.can_send_message===false)) {
+      return {success:false,code:'USER_BLOCKED',message:null}
     }
-    const generation = sessionGeneration
-    sending.value = true
-    error.value = ''
+    if (outbox.value.length>=50 || sending.value) return {success:false,code:'RATE_LIMITED',message:null}
+    const entry:ChatOutboxEntry={key:crypto.randomUUID(),input:{...input},state:'queued',error:''}
+    outbox.value=[...outbox.value,entry]
+    return attemptSend(outbox.value.find(e=>e.key===entry.key)!)
+  }
+
+  async function attemptSend(entry:ChatOutboxEntry):Promise<{success:boolean;code:string;message:ChatMessage|null;queued?:boolean}> {
+    const input=entry.input
+    const generation=sessionGeneration
+    const current=()=>generation===sessionGeneration && outbox.value.some(e=>e.key===entry.key)
+    const conversation=conversations.value.find(c=>c.id===input.conversationId)
+    if (conversation?.kind==='dm' && (conversation.is_peer_blocked || conversation.can_send_message===false)) {
+      cancelQueued(entry.key);return {success:false,code:'USER_BLOCKED',message:null}
+    }
+    if(typeof navigator!=='undefined' && navigator.onLine===false) {
+      entry.state='queued';return {success:false,code:'OFFLINE',message:null,queued:true}
+    }
+    sending.value=true;entry.state='sending';entry.error='';error.value=''
+    const startedAt=Date.now()
     try {
-      const raw = await callRpc<Record<string, unknown>>('send_chat_message', {
-        p_conversation_id: input.conversationId,
-        p_body: input.body,
-        p_reply_to_id: input.replyToId || null,
-        p_context_kind: input.contextKind || 'none',
-        p_context_id: input.contextId || null,
-        p_context_title: input.contextTitle || '',
-        p_context_module: input.contextModule || '',
+      const raw=await callRpc<Record<string,unknown>>('send_chat_message_reliable',{
+        p_conversation_id:input.conversationId,p_client_key:entry.key,p_body:input.body,
+        p_reply_to_id:input.replyToId||null,p_context_kind:input.contextKind||'none',
+        p_context_id:input.contextId||null,p_context_title:input.contextTitle||'',p_context_module:input.contextModule||'',
       })
-      const msg = normalizeMessage(raw)
-      if (selectedConversationId.value === input.conversationId) {
-        if (!messages.value.some((m) => m.id === msg.id)) {
-          messages.value = [...messages.value, msg]
-        }
+      if(!current()) return {success:false,code:'SESSION_CHANGED',message:null}
+      const msg=normalizeMessage(raw)
+      if(!msg.id || msg.conversation_id!==input.conversationId) throw Error('SAVE_FAILED')
+      recordChatQuality('sendAccepted',Date.now()-startedAt)
+      outbox.value=outbox.value.filter(e=>e.key!==entry.key)
+      if(selectedConversationId.value===input.conversationId && hasAuthorizedSnapshot.value && !messageSearchQuery.value && !messages.value.some(m=>m.id===msg.id)) {
+        messages.value=[...messages.value,msg].sort(compareMessages)
       }
-      const cached = messagesCache.get(input.conversationId) || []
-      if (!cached.some((m) => m.id === msg.id)) {
-        messagesCache.set(input.conversationId, [...cached, msg])
+      // Never increment preview counts after a replay: refresh authoritative summary.
+      void loadConversations(searchQuery.value,filter.value,{silent:true})
+      return {success:true,code:'',message:msg}
+    } catch(err) {
+      if(!current()) return {success:false,code:'SESSION_CHANGED',message:null}
+      const code=extractCode(err)
+      recordChatQuality('sendFailed')
+      error.value=code
+      if(code==='NOT_AUTHORIZED'||code==='AUTH_REQUIRED') {
+        purgeConversation(input.conversationId)
+      } else if(code==='USER_BLOCKED') {
+        outbox.value=outbox.value.filter(e=>e.key!==entry.key)
+        if(conversation?.kind==='dm') conversation.can_send_message=false
+        void loadConversations(searchQuery.value,filter.value,{silent:true})
+      } else if(code==='SAVE_FAILED'||code==='RATE_LIMITED') {
+        entry.state='failed';entry.error=code
+        return {success:false,code,message:null,queued:true}
+      } else {
+        outbox.value=outbox.value.filter(e=>e.key!==entry.key)
+        if(code==='CHAT_SETUP_REQUIRED') unavailable.value=true
       }
-
-      // Update the sender from the authoritative RPC result. Recipients refresh using server events.
-      applyLocalConversationPreview(input.conversationId, msg, false)
-
-      void loadConversations(searchQuery.value, filter.value, { silent: true })
-      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
-      return { success: true, code: '', message: msg }
-    } catch (err) {
-      if (generation !== sessionGeneration) return { success: false, code: 'SESSION_CHANGED' }
-      const code = extractCode(err)
-      error.value = code
-      if (code === 'USER_BLOCKED') {
-        const current = conversations.value.find(c => c.id === input.conversationId)
-        if (current?.kind === 'dm') current.can_send_message = false
-        void loadConversations(searchQuery.value, filter.value, { silent: true })
-      }
-      return { success: false, code, message: null }
+      return {success:false,code,message:null}
     } finally {
-      if (generation === sessionGeneration) sending.value = false
+      if(generation===sessionGeneration){sending.value=false;void flushQueued()}
     }
   }
 
@@ -902,10 +1064,14 @@ export const useChatStore = defineStore('chat', () => {
         p_conversation_id: conversationId,
       })
       const updated = normalizeConversation(raw)
+      outbox.value=outbox.value.filter(e=>e.input.conversationId!==conversationId)
+      hasOlderMessages.value=false
+      olderBusy.value=false
       messagesCache.set(conversationId, [])
       lastSeen.delete(conversationId)
       if (selectedConversationId.value === conversationId) {
         msgGeneration++
+        clearHistorySearch()
         messages.value = []
         messagesBusy.value = false
       }
@@ -931,6 +1097,7 @@ export const useChatStore = defineStore('chat', () => {
       await callRpc('delete_chat_conversation', {
         p_conversation_id: conversationId,
       })
+      outbox.value=outbox.value.filter(e=>e.input.conversationId!==conversationId)
       messagesCache.delete(conversationId)
       conversations.value = conversations.value.filter((c) => c.id !== conversationId)
       if (selectedConversationId.value === conversationId) {
@@ -1134,6 +1301,17 @@ export const useChatStore = defineStore('chat', () => {
     pinnedOnly,
     busy,
     messagesBusy,
+    hasOlderMessages,
+    olderBusy,
+    selectedOutbox,
+    historySearchResults,
+    historySearchMore,
+    historySearchBusy,
+    searchHistory,
+    clearHistorySearch,
+    loadOlderMessages,
+    retryQueued,
+    cancelQueued,
     sending,
     unavailable,
     error,

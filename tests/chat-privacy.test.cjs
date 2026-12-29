@@ -174,8 +174,9 @@ test('full migrations enforce private invalidations, unified chat visibility, pr
     await user(B,'select public.unblock_user($1) as result',[A])
     assert.equal((await dmSummary(A)).can_send_message,true)
     assert.equal((await dmSummary(B)).can_send_message,true)
-    const group=await user(A,"select public.create_community_group('Synthetic','test','indigo','public','open','exam') as result")
-    await user(CAROL,"select public.join_or_request_group($1,null,'') as result",[group.id])
+    const group=await user(A,"select public.create_team('Synthetic','test','indigo') as result")
+    const groupInvite=await user(A,"select public.invite_user_to_team($1,$2,'member') as result",[group.id,CAROL])
+    await user(CAROL,"select public.respond_social_invitation($1,'accept',null) as result",[groupInvite.id])
     const channel=(await user(A,'select public.open_or_create_team_conversation($1) as result',[group.id])).id
     const teamMessage=await user(A,"select public.send_chat_message($1,'@privacy.carol SYNTHETIC_TEAM') as result",[channel])
     const teamNotice=(await user(CAROL,'select public.list_notifications() as result')).find(n=>n.payload.message_id===teamMessage.id)
@@ -267,7 +268,7 @@ function fakeTransport(rpc){
 }
 async function delay(ms=230){await new Promise(r=>setTimeout(r,ms))}
 function storeDeps(auth,supabase){
-  return {vue,pinia,'./auth':{useAuthStore:()=>auth},'@/lib/supabase':{supabase},'@/lib/accountProfile':sourceModule('src/lib/accountProfile.ts')}
+  return {vue,pinia,'./auth':{useAuthStore:()=>auth},'@/lib/supabase':{supabase},'@/lib/accountProfile':sourceModule('src/lib/accountProfile.ts'),'@/lib/chatQuality':sourceModule('src/lib/chatQuality.ts')}
 }
 
 test('chat and social stores consume only authorized RPC state, reject stale account callbacks and purge denied history', async()=>{
@@ -277,12 +278,12 @@ test('chat and social stores consume only authorized RPC state, reject stale acc
   const rpc=async(name,args)=>{
     calls.push({uid:auth.user?.id,name,args})
     if(name==='list_chat_conversations')return {data:auth.user.id==='A'&&!revoked?[{id:'TEAM',kind:'team'},{id:'OTHER',kind:'dm'}]:[{id:'OTHER',kind:'dm'}]}
-    if(name==='list_chat_messages'||name==='list_chat_timeline'){
+    if(name==='list_chat_history_page'){
       if(args.p_conversation_id==='TEAM')return revoked?{error:{code:'42501',message:'NOT_AUTHORIZED'}}:{data:[{id:'VERIFIED',conversation_id:'TEAM',body:'SYNTHETIC_VERIFIED'}]}
       return {data:[]}
     }
     if(name==='mark_chat_conversation_seen')return{data:{unread_count:0}}
-    if(name==='send_chat_message')return new Promise(resolve=>resolvePending=resolve)
+    if(name==='send_chat_message_reliable')return new Promise(resolve=>resolvePending=resolve)
     if(name==='list_my_invitations')return{data:{incoming:[],outgoing:[]}}
     if(name==='list_notifications')return{data:[]}
     return{data:[]}
@@ -301,7 +302,7 @@ test('chat and social stores consume only authorized RPC state, reject stale acc
     assert.equal(ch.config.config.private,true)
     const event=ch.handlers.find(h=>h.type==='broadcast').cb
     event({payload:{kind:'message_sent',message:{id:'FORGED',body:'SYNTHETIC_FORGED'}}})
-    assert.deepEqual(chat.messages.map(m=>m.id),['VERIFIED'])
+    assert.deepEqual(Array.from(chat.messages,m=>m.id),['VERIFIED'])
     await social.load(true)
     const socialCh=channels.find(c=>c.topic==='social-user-v2:A')
     assert.equal(socialCh.config.config.private,true)
@@ -401,9 +402,11 @@ test('ordinary group notifications respect membership, mute, mention deduplicati
     await admin("insert into auth.users(id,email,email_confirmed_at) values($1,'third@test.invalid',now()),($2,'fourth@test.invalid',now())",[CAROL,D])
     for(const [uid,name] of [[A,'group.alice'],[B,'group.bob'],[CAROL,'group.carol'],[D,'group.unrelated']])
       await user(uid,'select public.claim_or_update_username($1) as result',[name])
-    const group=await user(A,"select public.create_community_group('Synthetic Study','fixture','indigo','public','open','exam') as result")
-    await user(B,"select public.join_or_request_group($1,null,'') as result",[group.id])
-    await user(CAROL,"select public.join_or_request_group($1,null,'') as result",[group.id])
+    const group=await user(A,"select public.create_team('Synthetic Study','fixture','indigo') as result")
+    for (const recipient of [B,CAROL]) {
+      const invite=await user(A,"select public.invite_user_to_team($1,$2,'member') as result",[group.id,recipient])
+      await user(recipient,"select public.respond_social_invitation($1,'accept',null) as result",[invite.id])
+    }
     const conv=(await user(A,'select public.open_or_create_team_conversation($1) as result',[group.id])).id
     const dm=(await user(B,'select public.open_or_create_dm_conversation($1) as result',[D])).id
     await user(B,'select public.list_chat_messages($1) as result',[dm])
@@ -454,8 +457,8 @@ test('DM composer availability follows authorized summaries and invalidation; bl
   let available=true, own=false, sends=0, rejectNext=false
   const rpc=async(name,args)=>{
     if(name==='list_chat_conversations')return{data:[{id:'DM',kind:'dm',is_peer_blocked:own,can_send_message:available},{id:'GROUP',kind:'team',can_send_message:true}]}
-    if(name==='list_chat_messages')return{data:[]}
-    if(name==='send_chat_message'){
+    if(name==='list_chat_history_page')return{data:[]}
+    if(name==='send_chat_message_reliable'){
       sends++
       if(rejectNext){available=false;return{error:{code:'42501',message:'USER_BLOCKED'}}}
       return{data:{id:'synthetic-message',conversation_id:args.p_conversation_id,body:args.p_body}}
@@ -490,5 +493,106 @@ test('DM composer availability follows authorized summaries and invalidation; bl
     event({payload:{}});await delay()
     assert.equal((await chat.sendMessage({conversationId:'DM',body:'synthetic restored'})).success,true)
     assert.equal(sends,3)
+  }finally{chat.reset()}
+})
+
+test('reliable send and history cursor preserve exact order, replay once, and retain authorization', async()=>{
+  const {db, owner:A, guest:B, as, rpc}=await createFullFixture()
+  const user=async(uid,sql,args=[])=>{await as(uid);return rpc(sql,args)}
+  const admin=async(sql,args=[])=>{await db.exec('reset role');return (await db.query(sql,args)).rows}
+  try {
+    for(const [uid,name] of [[A,'alice.history'],[B,'bob.history']])
+      await user(uid,'select public.claim_or_update_username($1) as result',[name])
+    await admin("insert into auth.users(id,email,email_confirmed_at) values($1,'history3@test.invalid',now())",[CAROL])
+    const conv=(await user(A,'select public.open_or_create_dm_conversation($1) as result',[B])).id
+    const send="select public.send_chat_message_reliable($1,$2,$3) as result"
+    const a=await user(A,send,[conv,LEASE_A,'reliable first'])
+    const b=await user(A,send,[conv,LEASE_A,'reliable first'])
+    assert.equal(a.id,b.id)
+    assert.equal((await admin("select count(*)::int n from public.chat_messages where conversation_id=$1",[conv]))[0].n,1)
+    assert.equal((await admin("select count(*)::int n from public.notifications where payload->>'message_id'=$1",[a.id]))[0].n,1)
+    await as(A); await assert.rejects(db.query(send,[conv,LEASE_A,'different']),/CLIENT_KEY_CONFLICT/)
+    await as(CAROL);await assert.rejects(db.query(send,[conv,LEASE_A,'reliable first']),/NOT_AUTHORIZED/)
+    await admin("insert into public.chat_messages(conversation_id,sender_id,body,created_at) select $1,$2,'history marker '||i,'2025-01-01'::timestamptz from generate_series(1,209) as i",[conv,A])
+    const all=[]
+    let before
+    while(true){
+      const rows=await user(B,'select public.list_chat_history_page($1,80,$2,$3,$4,$5) as result',[conv,'',before?.created_at??null,before?1:null,before?.id??null])
+      all.unshift(...rows)
+      if(rows.length<80)break
+      before=rows[0]
+    }
+    assert.equal(all.length,210)
+    assert.equal(new Set(all.map(m=>m.id)).size,210)
+    assert.deepEqual(all.slice(0,209).map(m=>m.id),all.slice(0,209).map(m=>m.id).sort())
+    const search=await user(B,"select public.list_chat_history_page($1,80,'history marker') as result",[conv])
+    assert.equal(search.length,80)
+    await as(CAROL);await assert.rejects(db.query('select public.list_chat_history_page($1)',[conv]),/NOT_AUTHORIZED/)
+    await user(B,'select public.clear_chat_conversation($1) as result',[conv])
+    assert.deepEqual(await user(B,'select public.list_chat_history_page($1) as result',[conv]),[])
+    await user(A,'select public.delete_chat_message($1) as result',[a.id])
+    await as(A);await assert.rejects(db.query(send,[conv,LEASE_A,'reliable first']),/MESSAGE_NOT_FOUND/)
+  } finally {await db.close()}
+})
+
+test('chat outbox keeps id on uncertain failure, paginates older history, purges on account change', async()=>{
+  const auth=vue.reactive({user:{id:'A'}})
+  const keys=[]
+  let fail=true
+  const network={onLine:true}
+  const sample=Array.from({length:210},(_,i)=>({id:String(i).padStart(5,'0'),conversation_id:'DM',body:'message',created_at:'2025-01-01T00:00:00Z'}))
+  const rpc=async(name,args)=>{
+    if(name==='list_chat_conversations')return{data:[{id:'DM',kind:'dm',can_send_message:true}]}
+    if(name==='list_chat_history_page'){
+      const found=args.p_before_id?sample.filter(m=>m.id<args.p_before_id):sample
+      return{data:found.slice(-80)}
+    }
+    if(name==='send_chat_message_reliable'){
+      keys.push(args.p_client_key)
+      if(fail)return{error:{message:'Network failure'}}
+      return{data:{id:'new-message',conversation_id:'DM',body:args.p_body,created_at:'2025-02-01T00:00:00Z'}}
+    }
+    return{data:[]}
+  }
+  const {supabase}=fakeTransport(rpc)
+  pinia.setActivePinia(pinia.createPinia())
+  const chat=sourceModule('src/stores/chat.ts',storeDeps(auth,supabase),{navigator:network}).useChatStore()
+  try{
+    await chat.loadConversations()
+    await chat.selectConversation('DM')
+    assert.equal(chat.messages.length,80)
+    assert.equal(await chat.loadOlderMessages(),true)
+    assert.equal(await chat.loadOlderMessages(),true)
+    assert.equal(chat.messages.length,210)
+    assert.equal(chat.hasOlderMessages,false)
+    await chat.loadMessages('DM','',{silent:true})
+    assert.equal(chat.messages.length,210)
+    // Simulate >2 pages missed during a disconnect; refresh reconciles the
+    // entire loaded authorized window rather than keeping a gap.
+    sample.push(...Array.from({length:165},(_,i)=>({id:String(210+i).padStart(5,'0'),conversation_id:'DM',body:'catch-up',created_at:'2025-01-01T00:00:00Z'})))
+    await chat.loadMessages('DM','',{silent:true})
+    assert.equal(chat.messages.length,375)
+    assert.equal(new Set(chat.messages.map(m=>m.id)).size,375)
+    network.onLine=false
+    const offline=await chat.sendMessage({conversationId:'DM',body:'offline cancel'})
+    assert.equal(offline.code,'OFFLINE')
+    assert.equal(chat.selectedOutbox[0].state,'queued')
+    assert.equal(keys.length,0)
+    chat.cancelQueued(chat.selectedOutbox[0].key)
+    assert.equal(chat.selectedOutbox.length,0)
+    network.onLine=true
+    const sent=await chat.sendMessage({conversationId:'DM',body:'new text'})
+    assert.equal(sent.queued,true)
+    assert.equal(chat.selectedOutbox[0].state,'failed')
+    fail=false
+    await chat.retryQueued(chat.selectedOutbox[0].key)
+    assert.equal(keys[0],keys[1])
+    assert.equal(chat.selectedOutbox.length,0)
+    assert.equal(chat.messages.filter(m=>m.id==='new-message').length,1)
+    fail=true
+    await chat.sendMessage({conversationId:'DM',body:'discard on account change'})
+    auth.user={id:'B'}
+    assert.equal(chat.selectedOutbox.length,0)
+    assert.equal(chat.messages.length,0)
   }finally{chat.reset()}
 })
