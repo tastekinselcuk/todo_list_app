@@ -300,3 +300,17 @@ test('store and controller support custom category creation, custom item add, co
   assert.equal(f.state.opened.value,'')
  }finally{f.stop()}
 })
+
+test('activity card layout preference stays independent of collection filters and order',async()=>{
+ const f=controllerFixture();try{
+  f.state.opened.value='a';await vue.nextTick()
+  const ids=f.state.filteredItems.value.map(item=>item.id)
+  assert.equal(f.state.itemLayout.value,'grid')
+  f.state.itemLayout.value='list'
+  assert.equal(f.state.itemLayoutDraft.value,'list')
+  assert.deepEqual(f.state.filteredItems.value.map(item=>item.id),ids)
+  f.state.itemLayoutDraft.value='invalid'
+  assert.equal(f.state.itemLayout.value,'grid')
+  assert.equal(f.calls.length,0)
+ }finally{f.stop()}
+})

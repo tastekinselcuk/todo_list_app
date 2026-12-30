@@ -793,15 +793,16 @@ test('device recovery survives offline edits and is scoped by workspace and writ
  h.store.draftStore.clear('a')
  assert.equal(h.store.draftStore.read('a'),null)
 })
-test('archive, pin and tag filtering compose with categories and sorting is removed',async()=>{
+test('archive and pin compose with categories, with legacy tags preserved but never filtering',async()=>{
  const h=fixture()
  h.rows.todos[0].note_tags=['team'];h.rows.todos[1].note_archived=true;h.rows.todos[2].note_pinned=true
  const b=setupState('src/features/todos/components/TodoBoard.vue',h.store)
  await settle()
  assert.equal('sort' in b.state,false)
  assert.equal(b.state.filteredTodosArray.value[0].id,'c')
- b.state.tag.value='team'
- assert.deepEqual(b.state.filteredTodosArray.value.map(n=>n.id),['a'])
+ assert.equal('tag' in b.state,false)
+ assert.deepEqual(b.state.filteredTodosArray.value.map(n=>n.id),['c','a','d'])
+ assert.deepEqual(h.store.todos.find(n=>n.id==='a').tags,['team'])
  b.state.clearFilters();b.state.archived.value=true
  assert.deepEqual(b.state.filteredTodosArray.value.map(n=>n.id),['b'])
  b.app.unmount()
@@ -810,7 +811,12 @@ test('archive, pin and tag filtering compose with categories and sorting is remo
  const transferSrc=fs.readFileSync('src/features/todos/components/NoteTransfer.vue','utf8')
  const boardSrc=fs.readFileSync('src/features/todos/components/TodoBoard.vue','utf8')
  assert.doesNotMatch(filtersSrc,/notesPlus\.sort|update:sort|SlidersHorizontal/)
- assert.match(filtersSrc,/v-if="tags\.length \|\| tag"[^>]*ref="tagTrigger"/)
+ assert.doesNotMatch(filtersSrc,/tagTrigger|notesPlus\.tagFilter|update:tag/)
+ assert.doesNotMatch(boardSrc,/v-model:tag|todo\.tags/)
+ assert.doesNotMatch(fs.readFileSync("src/features/todos/components/TodoCard.vue","utf8"),/notesPlus\.tags|v-for="tag/)
+ assert.doesNotMatch(fs.readFileSync("src/features/todos/components/TodoQuickAdd.vue","utf8"),/notesPlus\.tags|v-model="tags"/)
+ assert.doesNotMatch(transferSrc,/v-for="tag/)
+ assert.match(transferSrc,/tags: note\.tags/)
  assert.match(transferSrc,/<Teleport to="body">/)
  assert.match(transferSrc,/<dialog/)
  assert.match(transferSrc,/inspectSource/)
@@ -820,12 +826,32 @@ test('archive, pin and tag filtering compose with categories and sorting is remo
  assert.doesNotMatch(boardSrc,/v-model:sort|:sorted=/)
 })
 
+test('editing or restoring an existing note never overwrites dormant legacy tag metadata',async()=>{
+ const cache=new Map(),h=fixture({cache})
+ h.rows.todos[0].note_tags=['legacy','retain']
+ await h.store.fetchTodos()
+ const note=h.store.todos[0]
+ const card=setupState('src/features/todos/components/TodoCard.vue',h.store,{todo:note})
+ try{
+  h.store.draftStore.save(note.id,{title:'Recovered title',description:'Recovered content',categoryId:note.categoryId,tags:['obsolete'],version:note.version})
+  card.state.startEdit()
+  card.state.recover()
+  assert.deepEqual(card.state.editForm.value.tags,['legacy','retain'])
+  await card.state.saveEdit()
+  assert.equal(Object.hasOwn(h.calls.at(-1).payload,'note_tags'),false)
+  await h.store.fetchTodos()
+  assert.deepEqual(h.store.todos.find(n=>n.id===note.id).tags,['legacy','retain'])
+  card.state.restoreVersion({title:'Earlier title',description:'Earlier content',category_id:note.categoryId,note_tags:['historical'],version:1,saved_at:'2026-01-01'})
+  assert.deepEqual(card.state.editForm.value.tags,['legacy','retain'])
+ }finally{card.app.unmount()}
+})
+
 test('archive is an exclusive destination and ordinary categories return to active notes',async()=>{
   const h=fixture()
   h.rows.todos[3].note_archived=true
   const board=setupState('src/features/todos/components/TodoBoard.vue',h.store)
   await settle()
-  const props=vue.reactive({selectedCategories:['work'],showCompleted:false,isGrouped:false,tag:'tag',archived:false,transfer:false})
+  const props=vue.reactive({selectedCategories:['work'],showCompleted:false,isGrouped:false,archived:false,transfer:false})
   const filters=setupState('src/features/todos/components/TodoFilters.vue',h.store,props)
   function sync(){
     for(const [event,value] of filters.events.splice(0)){
@@ -846,4 +872,24 @@ test('archive is an exclusive destination and ordinary categories return to acti
     assert.equal(filters.state.allSelected.value,true)
     assert.deepEqual(board.state.filteredTodosArray.value.map(n=>n.id),['a','b','c'])
   }finally{filters.app.unmount();board.app.unmount()}
+})
+
+test('detailed note view preference does not alter grouped/filtered ordering or write data',async()=>{
+ const h=fixture(),f=setupState('src/features/todos/components/TodoBoard.vue',h.store)
+ try{
+  await settle()
+  const original=f.state.filteredTodosArray.value.map(todo=>todo.id)
+  const callCount=h.calls.length
+  for(const mode of ['grid','compact','list']){
+   f.state.layout.value=mode
+   assert.equal(f.state.layoutDraft.value,mode)
+   assert.deepEqual(f.state.filteredTodosArray.value.map(todo=>todo.id),original)
+  }
+  f.state.layoutDraft.value='invalid'
+  assert.equal(f.state.layout.value,'list')
+  f.state.isGrouped.value=true
+  f.state.layout.value='grid'
+  assert.equal(f.state.groupedTodos.value.reduce((n,g)=>n+g.todos.length,0),original.length)
+  assert.equal(h.calls.length,callCount)
+ }finally{f.app.unmount()}
 })

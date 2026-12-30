@@ -559,9 +559,10 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
 
   const placeholder = { setup: () => () => vue.h('span') }
   const iconsProxy = new Proxy({}, { get: () => placeholder })
+  const profileNavigation = []
   const teamsStoreStub = vue.reactive({
-    teams: [{id:'synthetic-team', name:'QA group', description:'', member_count:2, members:[], avatar_tone:'indigo'}],
-    async loadTeams() {},
+    teams: [{id:'synthetic-team', name:'QA group', description:'', member_count:2, members:[], avatar_tone:'indigo',avatar_url:'https://example.invalid/group.png',my_role:'member'}],
+    loads:0, async loadTeams() { this.loads++ },
     joinRequests:[], async createTeam(name) { this.createdGroup = name; return {success:true,id:'new-team'} },
   })
   const chatStoreStub = vue.reactive({
@@ -687,13 +688,13 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
             '@/stores/teams': { useTeamsStore: () => teamsStoreStub },
             '@/stores/ui': { useUIStore: () => ({ addToast() {}, async showConfirm() { return true } }) },
             '@/lib/accountProfile': accountProfile,
-            '@/lib/publicProfile': { openPublicProfile() {} },
+            '@/lib/publicProfile': { openPublicProfile(id) { profileNavigation.push(id) } },
             '@/stores/focusRooms': { useFocusRoomsStore: () => ({ dialogOpen: false, async openRoom() {} }) },
             '@/components/ui/CustomSelect.vue': { default: placeholder },
             '@/components/ui/GroupAvatar.vue': { default: placeholder },
             '@/components/ui/ChatSafetyDialog.vue': { default: placeholder },
             '@/components/ui/UserSearchPicker.vue': { default: placeholder },
-            '@/components/ui/ChatContactInfoPanel.vue': { default: {setup(_, {slots}){return ()=>vue.h('div', slots.default?.())}} },
+            '@/components/ui/ChatContactInfoPanel.vue': { default: {emits:['search','photo','profile','close','mute'], setup(_, {slots,emit}){return ()=>vue.h('div',[vue.h('button',{'data-contact-search':true,onClick:()=>emit('search')}),vue.h('button',{'data-contact-photo':true,onClick:()=>emit('photo')}),...(slots.default?.()||[])])}} },
             '@/components/ui/ChatAttachmentComposer.vue': { default: placeholder },
             '@/components/ui/ChatAttachmentItem.vue': { default: placeholder },
             '@/components/ui/ChatTypingIndicator.vue': { default: placeholder },
@@ -754,7 +755,30 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
     const composer = () => doc.querySelector('[data-chat-composer]')
     assert.ok(composer())
     assert.equal(composer().disabled,false)
+    conv.avatar_url = 'https://example.invalid/photo.png'
+    await vue.nextTick()
     doc.querySelector('[data-chat-header-avatar]').click()
+    await vue.nextTick()
+    assert.ok(doc.querySelector('[role="dialog"][aria-label="Profil fotoğrafı"] img'))
+    assert.equal(doc.querySelector('[data-shared-conversation]'),null)
+    doc.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+    await vue.nextTick()
+    assert.equal(doc.querySelector('[role="dialog"][aria-label="Profil fotoğrafı"]'),null)
+    doc.querySelector('[data-chat-header-info]').click()
+    await vue.nextTick()
+    assert.ok(doc.querySelector('[data-shared-conversation="conv-1"]'))
+    doc.querySelector('[data-contact-photo]').click()
+    await vue.nextTick()
+    assert.ok(doc.querySelector('[role="dialog"][aria-label="Profil fotoğrafı"] img'))
+    doc.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+    await vue.nextTick()
+    assert.ok(doc.querySelector('[data-shared-conversation="conv-1"]'))
+    doc.querySelector('[data-contact-search]').click()
+    await vue.nextTick()
+    assert.equal(doc.querySelector('[data-shared-conversation]'),null)
+    const back = doc.querySelector('button[aria-label="Kişi bilgisine geri dön"]')
+    assert.ok(back)
+    back.click()
     await vue.nextTick()
     assert.ok(doc.querySelector('[data-shared-conversation="conv-1"]'))
     doc.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
@@ -797,7 +821,30 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
     await vue.nextTick()
     assert.match(doc.querySelector('[data-chat-system-event="member_joined"]')?.textContent || '', /Chat Test One joined the group/)
     assert.equal(doc.querySelector('[data-message-id="synthetic-activity"]'), null)
-    doc.querySelector('[data-chat-header-avatar]').click()
+    doc.querySelector('[data-chat-header-info]').click()
+    await new Promise(setImmediate); await vue.nextTick()
+    assert.ok(doc.querySelector('[data-shared-conversation="conv-1"]'))
+    assert.ok(doc.querySelector('[role="dialog"][aria-label="Group info"] .h-dvh'))
+    const loadCount = teamsStoreStub.loads
+    chatStoreStub.conversations[0] = {...chatStoreStub.conversations[0], live_focus_count:1}
+    await vue.nextTick()
+    assert.equal(teamsStoreStub.loads,loadCount)
+    assert.ok(doc.querySelector('[role="dialog"][aria-label="Group info"] .h-dvh'))
+    doc.querySelector('button[aria-label="Enlarge group photo"]').click()
+    await vue.nextTick()
+    assert.equal(doc.querySelector('[role="dialog"][aria-label="Group photo"] img').getAttribute('src'),'https://example.invalid/group.png')
+    doc.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+    await vue.nextTick()
+    assert.equal(doc.querySelector('[role="dialog"][aria-label="Group photo"]'),null)
+    assert.ok(doc.querySelector('[role="dialog"][aria-label="Group info"]'))
+    assert.deepEqual(profileNavigation,[])
+    const searchGroup = [...doc.querySelectorAll('[role="dialog"] button')].find(b=>b.textContent.includes('Search in Messages'))
+    assert.ok(searchGroup)
+    searchGroup.click()
+    await new Promise(setImmediate); await vue.nextTick()
+    const groupBack = doc.querySelector('button[aria-label="Back to group info"]')
+    assert.ok(groupBack)
+    groupBack.click()
     await new Promise(setImmediate); await vue.nextTick()
     assert.ok(doc.querySelector('[data-shared-conversation="conv-1"]'))
     doc.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}))

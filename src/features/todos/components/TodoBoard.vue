@@ -8,8 +8,12 @@
       <TodoFilters
         v-model:selectedCategories="selectedCategories" v-model:showCompleted="showCompleted"
         v-model:isGrouped="isGrouped" v-model:archived="archived" v-model:transfer="transfer"
-        v-model:tag="tag"
       >
+        <div class="card-layout-selector" role="group" :aria-label="t('workspace.cardLayout')">
+  <button type="button" :aria-pressed="layout==='list'" :aria-label="t('workspace.cardLayoutList')" :title="t('workspace.cardLayoutList')" @click="layout='list'"><span aria-hidden="true" class="card-layout-icon is-list" /></button>
+  <button type="button" :aria-pressed="layout==='grid'" :aria-label="t('workspace.cardLayoutGrid')" :title="t('workspace.cardLayoutGrid')" @click="layout='grid'"><span aria-hidden="true" class="card-layout-icon is-grid" /></button>
+  <button type="button" :aria-pressed="layout==='compact'" :aria-label="t('workspace.cardLayoutCompact')" :title="t('workspace.cardLayoutCompact')" @click="layout='compact'"><span aria-hidden="true" class="card-layout-icon is-compact" /></button>
+</div>
         <slot name="sharedStatus" />
       </TodoFilters>
     </div>
@@ -30,14 +34,14 @@
             <span class="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-muted/75 px-1.5 text-[10px] font-semibold tabular-nums text-muted-foreground">{{ group.todos.length }}</span>
             <span class="h-px flex-1 bg-border/55" aria-hidden="true" />
           </header>
-          <draggable :model-value="group.todos" @update:model-value="todoStore.reorderTodos($event)" :disabled="!canWrite" item-key="id" class="ml-1 space-y-1.5 border-l-2 pl-3" :style="{ borderLeftColor: `color-mix(in srgb, ${group.category.color} 32%, transparent)` }" handle=".drag-handle" :animation="180" ghost-class="note-drag-ghost" :delay="100" :delay-on-touch-only="true">
+          <draggable :model-value="group.todos" @update:model-value="todoStore.reorderTodos($event)" :disabled="!canWrite" item-key="id" class="ml-1 border-l-2 pl-3 note-layout card-layout-collection" :data-card-layout="layout" :style="{ borderLeftColor: `color-mix(in srgb, ${group.category.color} 32%, transparent)` }" handle=".drag-handle" :animation="dragAnimation" ghost-class="note-drag-ghost" :delay="100" :delay-on-touch-only="true">
             <template #item="{ element: todo }">
               <TodoCardItem :todo="todo" :color="group.category.color" :category-name="group.category.name" :disabled="pendingIds.has(todo.id)" @move="moveTodo(todo.id, $event)" @toggle="handleToggleTodo(todo.id)" @delete="handleDeleteTodo(todo.id)" />
             </template>
           </draggable>
         </section>
       </template>
-      <draggable v-else v-model="filteredTodosArray" :disabled="!canWrite" item-key="id" class="space-y-1.5" handle=".drag-handle" :animation="180" ghost-class="note-drag-ghost" :delay="100" :delay-on-touch-only="true">
+      <draggable v-else v-model="filteredTodosArray" :disabled="!canWrite" item-key="id" class="note-layout card-layout-collection" :data-card-layout="layout" handle=".drag-handle" :animation="dragAnimation" ghost-class="note-drag-ghost" :delay="100" :delay-on-touch-only="true">
         <template #item="{ element: todo }">
           <TodoCardItem :todo="todo" :color="getCategoryColor(todo.categoryId)" :category-name="getCategoryName(todo.categoryId)" :disabled="pendingIds.has(todo.id)" @move="moveTodo(todo.id, $event)" @toggle="handleToggleTodo(todo.id)" @delete="handleDeleteTodo(todo.id)" />
         </template>
@@ -55,8 +59,8 @@
 <script setup lang="ts">
 import { useModuleLoad } from '@/lib/workspaceScope'
 import { useSearchReveal } from '@/lib/searchNavigation'
-import { useModuleAccess } from '@/lib/workspaceScope'
-import { ref, computed, onDeactivated, defineAsyncComponent } from 'vue'
+import { useModuleAccess, useWorkspaceDraft } from '@/lib/workspaceScope'
+import { ref, computed, onDeactivated, onBeforeUnmount, defineAsyncComponent } from 'vue'
 import { CheckSquare, Loader2 } from 'lucide-vue-next'
 import { useTodoStore, type Todo, type Category } from '@/features/todos/stores/todo'
 import { useUIStore } from '@/stores/ui'
@@ -69,11 +73,19 @@ import TodoCardItem from './TodoCard.vue'
 const { canWrite } = useModuleAccess('detailed')
 const todoStore = useTodoStore(), uiStore = useUIStore()
 const { t } = useI18n()
+const motionQuery = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : undefined
+const reducedMotion = ref(!!motionQuery?.matches)
+function onMotionChange(event: MediaQueryListEvent) { reducedMotion.value = event.matches }
+motionQuery?.addEventListener?.('change',onMotionChange)
+onBeforeUnmount(()=>motionQuery?.removeEventListener?.('change',onMotionChange))
+const dragAnimation = computed(()=>reducedMotion.value?0:180)
+const layoutDraft = useWorkspaceDraft('todo-card-layout', 'list')
+const layout = computed({get:()=>['grid','compact'].includes(layoutDraft.value)?layoutDraft.value:'list',set:(value:string)=>{if(['list','grid','compact'].includes(value))layoutDraft.value=value}})
 const selectedCategories = ref<string[]>([])
 const showCompleted = ref(true)
 const isGrouped = ref(false)
 const NoteTransfer=defineAsyncComponent(()=>import('./NoteTransfer.vue'))
-const transfer=ref(false),archived=ref(false),tag=ref('')
+const transfer=ref(false),archived=ref(false)
 const loading = ref(true), loadFailed = ref(false)
 const pendingIds = ref(new Set<string>())
 
@@ -92,7 +104,7 @@ useModuleLoad(loadNotes)
 const scopedTodos = computed(() => {
   const categoryIds=new Set(todoStore.categories.map(category=>category.id))
   return todoStore.todos.filter(todo => {
-    if(!!todo.archived!==archived.value || (tag.value && !todo.tags?.includes(tag.value)))return false
+    if(!!todo.archived!==archived.value)return false
     const categoryId=todo.categoryId && categoryIds.has(todo.categoryId)?todo.categoryId:'uncategorized'
     return !selectedCategories.value.length || selectedCategories.value.includes(categoryId)
   }).sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned))
@@ -101,7 +113,7 @@ const filteredTodosArray = computed({
   get:()=>scopedTodos.value.filter(todo=>showCompleted.value || !todo.completed),
   set:(newValue:Todo[])=>{todoStore.reorderTodos(newValue)},
 })
-const hasFilters = computed(() => Boolean(tag.value || archived.value || selectedCategories.value.length || !showCompleted.value))
+const hasFilters = computed(() => Boolean(archived.value || selectedCategories.value.length || !showCompleted.value))
 const groupedTodos = computed(() => {
   const groups: { category: Category; todos: Todo[] }[] = []
   for (const category of todoStore.categories) {
@@ -115,7 +127,7 @@ const groupedTodos = computed(() => {
 const getCategoryColor = (id: string | null) => todoStore.categories.find(category => category.id === id)?.color || '#94A3B8'
 const getCategoryName = (id: string | null) => todoStore.categories.find(category => category.id === id)?.name || t('todo.uncategorized')
 function clearFilters() {
-  tag.value = ''; archived.value = false; selectedCategories.value = []; showCompleted.value = true
+  archived.value = false; selectedCategories.value = []; showCompleted.value = true
 }
 onDeactivated(() => { clearFilters(); isGrouped.value = false })
 function moveTodo(id: string, direction: number) {
@@ -148,4 +160,14 @@ useSearchReveal('detailed', async (hit, isCurrent) => { await todoStore.fetchTod
 
 <style scoped>
 .note-drag-ghost { opacity: 0.3; }
+.note-layout { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; }
+.note-layout[data-card-layout="grid"] { grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr)); gap:10px; }
+.note-layout[data-card-layout="compact"] { gap:3px; }
+.note-layout[data-card-layout="grid"] :deep(.note-summary) { align-items:flex-start; flex-wrap:wrap; min-height:88px; }
+.note-layout[data-card-layout="grid"] :deep(.note-content) { flex-basis:calc(100% - 2.5rem); }
+.note-layout[data-card-layout="grid"] :deep(.note-actions) { margin-left:auto; }
+.note-layout[data-card-layout="grid"] :deep(.note-preview) { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.note-layout[data-card-layout="compact"] :deep(.note-card) { padding-block:5px; }
+.note-layout[data-card-layout="compact"] :deep(.note-summary) { min-height:36px; }
+.note-layout[data-card-layout="compact"] :deep(.note-preview) { display:none; }
 </style>

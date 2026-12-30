@@ -4,18 +4,20 @@ import { useI18n } from 'vue-i18n'
 import { ArrowUpRight,Check,Copy,FileText,History,Trash2,Play,Pause } from 'lucide-vue-next'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import { useSearchReveal } from '@/lib/searchNavigation'
-import { useModuleAccess,useModuleLoad } from '@/lib/workspaceScope'
+import { useModuleAccess,useModuleLoad,useWorkspaceDraft } from '@/lib/workspaceScope'
 import { workspaceNavigationKey,workspaceActiveViewKey } from '@/lib/workspaceNavigation'
 import { usePomodoroStore } from '@/features/pomodoro/stores/pomodoro'
 import { useSettingsStore } from '@/stores/settings'
 import { useUIStore } from '@/stores/ui'
 import { usePlansStore,type Plan } from '../stores/plans'
 import { firstPopulatedPeriod,periodStart,periods,type Period } from '../lib/periods'
-const {canWrite}=useModuleAccess('plans'),store=usePlansStore(),timer=usePomodoroStore(),settings=useSettingsStore(),ui=useUIStore(),{locale}=useI18n()
+const {canWrite}=useModuleAccess('plans'),store=usePlansStore(),timer=usePomodoroStore(),settings=useSettingsStore(),ui=useUIStore(),{locale,t}=useI18n()
 const copy=computed(()=>locale.value==='tr'?{
  timeless:'Hızlı Not',daily:'Günlük',weekly:'Haftalık',monthly:'Aylık',yearly:'Yıllık',placeholder:'Aklında ne var?',add:'Ekle',archive:'Geçmişi göster',current:'Bu dönem',done:'tamamlandı',pending:'yapılacak',carried:'Önceki dönemden',history:'Geçmiş dönemler',historyEmpty:'Henüz geçmiş bir dönem yok.',setup:'Planlar yüklenemedi. Bağlantıyı kontrol et; yeni kurulumda PLANS_SETUP.md dosyasındaki güncellemeyi tamamla.',retry:'Tekrar dene',complete:'Tamamla',undo:'Tamamlanmadı olarak işaretle',copy:'Kopyala',copied:'Kopyalandı',copyFailed:'Kopyalama başarısız',delete:'Sil',deleteFailed:'Plan silinemedi',focus:'Odaklan',pause:'Duraklat',next:'Sıradaki odak',goals:'Pomodoro ayarları',sessions:'Oturum hedefi',minutes:'Oturum süresi (dakika)',save:'Kaydet',cancel:'Vazgeç',focusFailed:'Odak başlatılamadı. Veritabanı güncellemesini ve bağlantını kontrol et.',goalHint:'Hedefe ulaşmak planı otomatik tamamlamaz.',notes:'Plan notu',notesPlaceholder:'Bu plan için detay, kontrol listesi veya AI notu ekleyin...',titleLabel:'Başlık'
 }:{timeless:'Quick Notes',daily:'Daily',weekly:'Weekly',monthly:'Monthly',yearly:'Yearly',placeholder:'What’s on your mind?',add:'Add',archive:'Show history',current:'This period',done:'completed',pending:'to do',carried:'Carried forward',history:'Past periods',historyEmpty:'No past periods yet.',setup:'Could not load plans. Check your connection and complete the update in PLANS_SETUP.md.',retry:'Retry',complete:'Complete',undo:'Mark incomplete',copy:'Copy',copied:'Copied',copyFailed:'Could not copy',delete:'Delete',deleteFailed:'Could not delete plan',focus:'Focus',pause:'Pause',next:'Next focus',goals:'Pomodoro settings',sessions:'Session goal',minutes:'Session duration (minutes)',save:'Save',cancel:'Cancel',focusFailed:'Could not start focus. Check the database update and your connection.',goalHint:'Reaching the goal does not complete the plan automatically.',notes:'Plan note',notesPlaceholder:'Add details, checklist, or AI notes for this plan...',titleLabel:'Title'})
 const selected=ref<Period>('timeless'),inputPeriod=ref<Period>('timeless'),title=ref(''),showHistory=ref(false),today=ref(new Date())
+const layoutDraft=useWorkspaceDraft('plans-card-layout','list')
+const layout=computed({get:()=>['grid','compact'].includes(layoutDraft.value)?layoutDraft.value:'list',set:(value:string)=>{if(['list','grid','compact'].includes(value))layoutDraft.value=value}})
 const editingNoteId=ref(''),titleDraft=ref(''),noteDraft=ref('')
 function plainNotePreview(raw?:string){return String(raw||'').replace(/<[^>]+>/g,' ').replace(/[#*_`~>-]/g,' ').replace(/\s+/g,' ').trim()}
 function toggleNoteEditor(plan:Plan){
@@ -75,10 +77,14 @@ useSearchReveal('plans',async(hit,isCurrent)=>{if(periods.includes(hit.meta.peri
   <div class="workspace-toolbar">
    <form v-if="canWrite" class="capture" @submit.prevent="add"><div class="capture-field"><input v-model="title" type="text" :aria-label="copy.placeholder" :placeholder="copy.placeholder" maxlength="1000" /><div class="period-select"><CustomSelect :model-value="inputPeriod" @update:model-value="inputPeriod=$event as Period" :options="periodOptions" variant="ghost" size="sm" :aria-label="copy.current + ' · ' + copy[inputPeriod]" popover /></div></div><button class="add-button" :disabled="!title.trim()||store.busy">{{ copy.add }}</button></form>
    <div v-if="store.error" role="alert" class="error-message"><p>{{ copy.setup }}</p><button :disabled="store.busy" @click="refresh(true)">{{ copy.retry }}</button></div>
-   <div class="period-toolbar"><nav class="period-tabs" :aria-label="copy.current"><button v-for="period in periods" :key="period" :class="{selected:selected===period}" :aria-pressed="selected===period" @click="selected=period">{{ copy[period] }}<span v-if="count(period)">{{ count(period) }}</span></button></nav><button v-if="selected!=='timeless'" class="history-switch" role="switch" :aria-checked="showHistory" @click="showHistory=!showHistory"><History :size="15" />{{ copy.archive }}<span class="switch-track" :class="{on:showHistory}"><i /></span></button><slot name="sharedStatus" /></div>
+   <div class="period-toolbar"><nav class="period-tabs" :aria-label="copy.current"><button v-for="period in periods" :key="period" :class="{selected:selected===period}" :aria-pressed="selected===period" @click="selected=period">{{ copy[period] }}<span v-if="count(period)">{{ count(period) }}</span></button></nav><button v-if="selected!=='timeless'" class="history-switch" role="switch" :aria-checked="showHistory" @click="showHistory=!showHistory"><History :size="15" />{{ copy.archive }}<span class="switch-track" :class="{on:showHistory}"><i /></span></button><div class="card-layout-selector" role="group" :aria-label="t('workspace.cardLayout')">
+  <button type="button" :aria-pressed="layout==='list'" :aria-label="t('workspace.cardLayoutList')" :title="t('workspace.cardLayoutList')" @click="layout='list'"><span aria-hidden="true" class="card-layout-icon is-list" /></button>
+  <button type="button" :aria-pressed="layout==='grid'" :aria-label="t('workspace.cardLayoutGrid')" :title="t('workspace.cardLayoutGrid')" @click="layout='grid'"><span aria-hidden="true" class="card-layout-icon is-grid" /></button>
+  <button type="button" :aria-pressed="layout==='compact'" :aria-label="t('workspace.cardLayoutCompact')" :title="t('workspace.cardLayoutCompact')" @click="layout='compact'"><span aria-hidden="true" class="card-layout-icon is-compact" /></button>
+</div><slot name="sharedStatus" /></div>
   </div>
   <div v-if="!currentPlans.length&&!store.busy&&!store.error" class="empty-state"><p>{{ emptyMessage }}</p></div>
-  <div class="task-list"><template v-for="plan in displayedPlans" :key="(plan.source||'plans')+plan.id"><article :data-search-record="plan.id" class="workspace-card task-row" :class="{completed:plan.completed}" @click="editable(plan)&&toggle(plan)">
+  <div class="task-list card-layout-collection" :data-card-layout="layout"><template v-for="plan in displayedPlans" :key="(plan.source||'plans')+plan.id"><article :data-search-record="plan.id" class="workspace-card task-row" :class="{completed:plan.completed}" @click="editable(plan)&&toggle(plan)">
    <button :disabled="!editable(plan)" class="task-check" :aria-disabled="store.busy||store.isSaving(plan.id)" :aria-label="plan.completed?copy.undo:copy.complete" :aria-pressed="plan.completed" @click.stop="toggle(plan)"><Check v-if="plan.completed" :size="13" /></button>
    <button :disabled="!editable(plan)" class="task-content" :aria-disabled="store.busy||store.isSaving(plan.id)" :aria-pressed="plan.completed" @click.stop="toggle(plan)"><span>{{ plan.title }}</span><small v-if="plan.notes" class="plan-note-preview">{{ plainNotePreview(plan.notes) }}</small><small v-if="plan.period!=='timeless'&&plan.history.length&&!plan.completed"><ArrowUpRight :size="11" />{{ copy.carried }}</small></button>
    <div class="task-actions" @click.stop>
@@ -553,4 +559,11 @@ button:disabled {
     transition:none!important
   }
 }
+.task-list[data-card-layout="grid"] { grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr)); gap:10px }
+.task-list[data-card-layout="grid"] .task-row { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:8px; min-height:105px; padding:12px }
+.task-list[data-card-layout="grid"] .task-actions { grid-column:2; justify-content:flex-end; flex-wrap:wrap; align-self:end }
+.task-list[data-card-layout="grid"] .plan-note-panel { grid-column:1/-1 }
+.task-list[data-card-layout="compact"] { gap:3px }
+.task-list[data-card-layout="compact"] .task-row { padding-block:4px; gap:6px }
+.task-list[data-card-layout="compact"] .task-content .plan-note-preview { display:none }
 </style>

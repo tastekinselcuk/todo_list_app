@@ -541,14 +541,14 @@
         <template v-else>
           <!-- Clean Active Chat Header (Search + 3-Dot Menu, Above Message Stacking Context) -->
           <header class="chat-detail-header relative z-30 flex min-h-[64px] shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/50 bg-card/95 px-5 py-3 backdrop-blur-md">
-            <div class="flex min-w-0 items-center gap-3">
+            <div class="flex min-w-0 flex-1 items-stretch gap-3">
               <button
                 type="button"
                 data-chat-header-avatar
                 class="relative shrink-0 outline-none transition-transform"
                 :class="selectedConv.kind === 'dm' || selectedConv.avatar_url ? 'cursor-pointer hover:scale-105' : 'cursor-default'"
-                :title="selectedConv.kind === 'dm' ? 'Profili görüntüle' : selectedConv.avatar_url ? 'Fotoğrafı büyüt' : undefined"
-                @click="selectedConv.kind === 'dm' && selectedConv.peer_user_id ? openContactInfo() : selectedConv.team_id && openGroupInfo(selectedConv.team_id)"
+                :title="selectedConv.kind === 'dm' ? (selectedConv.avatar_url ? (locale==='tr'?'Profil fotoğrafını büyüt':'Enlarge profile photo') : (locale==='tr'?'Kişi bilgisi':'Contact info')) : selectedConv.avatar_url ? 'Fotoğrafı büyüt' : undefined"
+                @click="selectedConv.avatar_url ? openContactPhoto() : selectedConv.kind === 'dm' && selectedConv.peer_user_id ? openContactInfo() : selectedConv.team_id && openGroupInfo(selectedConv.team_id)"
               >
                 <GroupAvatar
                   v-if="selectedConv.kind === 'team'"
@@ -576,14 +576,11 @@
                 />
               </button>
 
-              <div class="min-w-0">
+              <component :is="(selectedConv.kind === 'dm' && selectedConv.peer_user_id) || selectedConv.team_id ? 'button' : 'div'" :type="(selectedConv.kind === 'dm' && selectedConv.peer_user_id) || selectedConv.team_id ? 'button' : undefined" data-chat-header-info class="min-w-0 flex-1 text-left rounded-lg px-1 py-0.5" :class="(selectedConv.kind === 'dm' && selectedConv.peer_user_id) || selectedConv.team_id ? 'hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-primary' : ''" :title="selectedConv.kind === 'dm' && selectedConv.peer_user_id ? (locale==='tr'?'Kişi bilgisi':'Contact info') : selectedConv.team_id ? groupText.info : undefined" @click="selectedConv.kind === 'dm' && selectedConv.peer_user_id ? openContactInfo() : selectedConv.team_id && openGroupInfo(selectedConv.team_id)">
                 <div class="flex items-center gap-2">
-                  <button
+                  <div
                     v-if="selectedConv.kind === 'dm' && selectedConv.peer_user_id"
-                    type="button"
-                    class="flex min-w-0 items-center gap-2 text-left transition-colors hover:text-primary"
-                    title="Kişi bilgisi"
-                    @click="openContactInfo()"
+                    class="flex min-w-0 items-center gap-2 text-left"
                   >
                     <h2 class="truncate text-sm font-semibold tracking-tight text-inherit">{{ selectedConv.title }}</h2>
                     <span
@@ -592,10 +589,10 @@
                     >
                       @{{ selectedConv.peer_username }}
                     </span>
-                  </button>
-                  <button v-else-if="selectedConv.team_id" type="button" class="flex min-w-0 items-center text-left hover:text-primary" @click="openGroupInfo(selectedConv.team_id)">
+                  </div>
+                  <div v-else-if="selectedConv.team_id" class="flex min-w-0 items-center text-left">
                     <h2 class="truncate text-sm font-semibold tracking-tight text-inherit">{{ selectedConv.title }}</h2>
-                  </button>
+                  </div>
                   <h2 v-else class="truncate text-sm font-semibold tracking-tight text-foreground">{{ selectedConv.title }}</h2>
                 </div>
 
@@ -639,7 +636,7 @@
                     </span>
                   </span>
                 </div>
-              </div>
+              </component>
             </div>
 
             <!-- Right Header Controls: Only Search & 3-Dot Menu (+ Group Workspace link) -->
@@ -1407,8 +1404,8 @@
                     type="button"
                     class="outline-none transition-transform"
                     :class="selectedConv.kind === 'dm' || selectedConv.avatar_url ? 'cursor-pointer hover:scale-105' : 'cursor-default'"
-                    :title="selectedConv.kind === 'dm' ? 'Profili görüntüle' : selectedConv.avatar_url ? 'Fotoğrafı büyüt' : undefined"
-                    @click="selectedConv.kind === 'dm' && selectedConv.peer_user_id ? openContactInfo() : selectedConv.team_id && openGroupInfo(selectedConv.team_id)"
+                    :title="selectedConv.kind === 'dm' ? (selectedConv.avatar_url ? (locale==='tr'?'Profil fotoğrafını büyüt':'Enlarge profile photo') : (locale==='tr'?'Kişi bilgisi':'Contact info')) : selectedConv.avatar_url ? 'Fotoğrafı büyüt' : undefined"
+                    @click="selectedConv.avatar_url ? openContactPhoto() : selectedConv.kind === 'dm' && selectedConv.peer_user_id ? openContactInfo() : selectedConv.team_id && openGroupInfo(selectedConv.team_id)"
                   >
                     <GroupAvatar
                       v-if="selectedConv.kind === 'team'"
@@ -1614,10 +1611,11 @@
             <button
               type="button"
               class="inline-flex h-8 w-8 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-              :aria-label="t('common.close')"
+              :aria-label="searchReturnContact ? (searchReturnContact.teamId ? (locale==='tr'?'Grup bilgisine geri dön':'Back to group info') : (locale==='tr'?'Kişi bilgisine geri dön':'Back to contact info')) : t('common.close')"
               @click="closeMessageSearch"
             >
-              <X class="h-4 w-4" />
+              <CornerUpLeft v-if="searchReturnContact" class="h-4 w-4" />
+              <X v-else class="h-4 w-4" />
             </button>
             <h2 class="text-sm font-semibold tracking-tight text-foreground">
               {{ uiCopy.searchInMessagesTitle }}
@@ -1741,11 +1739,17 @@
       </main>
     </section>
 
-    <ChatContactInfoPanel v-if="contactInfoOpen && selectedConv?.kind === 'dm'" :key="selectedConv.id" :conversation="selectedConv" :messages="chatStore.messages" @close="closeContactInfo" @profile="viewContactProfile" @search="openMessageSearch" @mute="runConvAction('mute', selectedConv)"><ChatSharedContent :conversation-id="selectedConv.id" :messages="chatStore.messages" /></ChatContactInfoPanel>
+    <ChatContactInfoPanel v-if="contactInfoOpen && selectedConv?.kind === 'dm'" :key="selectedConv.id" :conversation="selectedConv" :messages="chatStore.messages" @close="closeContactInfo" @profile="viewContactProfile" @search="openMessageSearchFromContact" @photo="openContactPhoto" @mute="runConvAction('mute', selectedConv)"><ChatSharedContent :conversation-id="selectedConv.id" :messages="chatStore.messages" /></ChatContactInfoPanel>
+    <div v-if="contactPhoto && (contactPhoto.id===selectedConv?.id || (contactPhoto.teamId && contactPhoto.teamId===groupInfoId))" class="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4" role="dialog" aria-modal="true" :aria-label="contactPhoto.teamId ? (locale==='tr'?'Grup fotoğrafı':'Group photo') : (locale==='tr'?'Profil fotoğrafı':'Profile photo')" @click.self="closeContactPhoto" @keydown.esc.stop="closeContactPhoto" @keydown.tab.prevent="photoCloseEl?.focus()">
+      <div class="relative max-h-full max-w-full">
+        <img :src="contactPhoto.url" :alt="contactPhoto.title" class="max-h-[82dvh] max-w-[90vw] rounded-xl object-contain" />
+        <button ref="photoCloseEl" type="button" class="absolute right-2 top-2 rounded-full bg-black/70 p-2 text-white hover:bg-black focus-visible:ring-2 focus-visible:ring-white" :aria-label="t('common.close')" @click="closeContactPhoto"><X class="h-5 w-5"/></button>
+      </div>
+    </div>
     <!-- Private group chat creation / legacy group-code joining / management -->
-    <div v-if="newGroupModalOpen || joinGroupModalOpen || groupInfoId" class="fixed inset-0 z-[90] flex items-center justify-center bg-background/60 p-4 backdrop-blur-sm" @click.self="closeGroupModal" role="dialog" aria-modal="true" :aria-label="newGroupModalOpen ? groupText.newGroup : joinGroupModalOpen ? groupText.join : groupText.info">
-      <div class="max-h-[85vh] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl border border-border/65 bg-card p-5 shadow-xl">
-        <header class="flex items-center justify-between"><h2 class="text-sm font-semibold">{{ newGroupModalOpen ? groupText.newGroup : joinGroupModalOpen ? groupText.join : groupText.info }}</h2><button type="button" :aria-label="t('common.close')" @click="closeGroupModal"><X class="h-4 w-4" /></button></header>
+    <div v-if="newGroupModalOpen || joinGroupModalOpen || groupInfoId" class="fixed inset-0 z-[90] flex" :class="groupInfoId && !newGroupModalOpen && !joinGroupModalOpen ? 'justify-end bg-background/45' : 'items-center justify-center bg-background/60 p-4 backdrop-blur-sm'" @click.self="closeGroupModal" role="dialog" aria-modal="true" :aria-label="newGroupModalOpen ? groupText.newGroup : joinGroupModalOpen ? groupText.join : groupText.info">
+      <div class="w-full overflow-y-auto bg-card shadow-xl" :class="groupInfoId && !newGroupModalOpen && !joinGroupModalOpen ? 'h-dvh max-w-[24rem] border-l border-border/60' : 'max-h-[85vh] max-w-md space-y-4 rounded-2xl border border-border/65 p-5'">
+        <header class="flex items-center justify-between" :class="groupInfoId && !newGroupModalOpen && !joinGroupModalOpen ? 'sticky top-0 z-10 border-b border-border/50 bg-card p-4' : ''"><h2 class="text-sm font-semibold">{{ newGroupModalOpen ? groupText.newGroup : joinGroupModalOpen ? groupText.join : groupText.info }}</h2><button type="button" :aria-label="t('common.close')" @click="closeGroupModal"><X class="h-4 w-4" /></button></header>
         <form v-if="newGroupModalOpen" class="space-y-3" @submit.prevent="submitCreateGroup">
           <input v-model="newGroupName" :aria-label="groupText.name" :placeholder="groupText.name" required maxlength="80" class="w-full rounded-xl border border-border/60 bg-background px-3 py-2 text-xs" />
           <textarea v-model="newGroupDescription" :aria-label="groupText.description" :placeholder="groupText.description" maxlength="240" class="w-full rounded-xl border border-border/60 bg-background px-3 py-2 text-xs" />
@@ -1758,8 +1762,21 @@
           <button type="submit" :disabled="!groupCode.trim() || teamsStore.busy" class="rounded-xl bg-primary px-4 py-2 text-xs text-primary-foreground">{{ groupText.join }}</button>
         </form>
         <template v-else-if="groupInfo">
-          <h3 class="text-sm font-semibold">{{ groupInfo.name }}</h3>
-          <p v-if="groupInfo.description" class="text-xs text-muted-foreground">{{ groupInfo.description }}</p>
+          <section class="flex flex-col items-center gap-2 border-b border-border/50 p-5 text-center">
+            <button v-if="groupInfo.avatar_url" type="button" class="rounded-full focus-visible:ring-2 focus-visible:ring-primary" :aria-label="locale==='tr'?'Grup fotoğrafını büyüt':'Enlarge group photo'" @click="openGroupPhoto">
+              <GroupAvatar :name="groupInfo.name" :tone="groupInfo.avatar_tone" :url="groupInfo.avatar_url" size="xl"/>
+            </button>
+            <GroupAvatar v-else :name="groupInfo.name" :tone="groupInfo.avatar_tone" size="xl"/>
+            <h3 class="max-w-full break-words text-base font-semibold">{{ groupInfo.name }}</h3>
+            <p v-if="groupInfo.description" class="max-w-full break-words text-xs text-muted-foreground">{{ groupInfo.description }}</p>
+            <p class="text-xs text-muted-foreground">{{ t('chat.groupMembersCount',{members:groupInfo.members.length}) }}</p>
+          </section>
+          <section v-if="groupInfoConversation" class="grid gap-1 border-b border-border/50 p-4 text-sm">
+            <button type="button" class="flex items-center justify-between rounded-lg px-3 py-2 hover:bg-muted" @click="openMessageSearchFromGroup"><span>{{ uiCopy.searchInMessagesTitle }}</span><Search class="h-4 w-4"/></button>
+            <button type="button" class="flex items-center justify-between rounded-lg px-3 py-2 hover:bg-muted" @click="runConvAction('mute',groupInfoConversation)"><span>{{groupInfoConversation.muted ? (locale==='tr'?'Bildirim sesini aç':'Unmute notifications') : (locale==='tr'?'Bildirimleri sessize al':'Mute notifications')}}</span><BellOff class="h-4 w-4"/></button>
+          </section>
+          <section class="space-y-3 border-b border-border/50 p-4">
+          <h3 class="text-sm font-semibold">{{locale==='tr'?'Grup ayarları':'Group settings'}}</h3>
           <p v-if="groupInfo.group_code && groupInfo.visibility !== 'private'" class="rounded-lg bg-muted/50 px-2 py-1 text-xs">{{ groupText.code }}: {{ groupInfo.group_code }}</p>
           <form v-if="canManageGroup" class="space-y-2" @submit.prevent="saveGroupInfo">
             <input v-model="editGroupName" :aria-label="groupText.name" maxlength="80" required class="w-full rounded-xl border border-border/60 bg-background px-3 py-2 text-xs" />
@@ -1772,6 +1789,9 @@
           </div>
           <UserSearchPicker v-if="canManageGroup" :placeholder="t('teams.inviteMemberPlaceholder')" :action-label="t('social.sendInvite')" :exclude-ids="groupInfo.members.map(m=>m.user_id)" :disabled="teamsStore.busy" @select="inviteGroupMember" />
           <div v-for="invite in groupInvites" :key="invite.id" class="flex justify-between gap-2 text-xs"><span>{{invite.display_name || invite.username}} · {{ locale==='tr'?'Davet bekliyor':'Invitation pending' }}</span><button v-if="invite.can_revoke" type="button" @click="revokeGroupInvite(invite.id)">{{locale==='tr'?'İptal et':'Revoke'}}</button></div>
+          </section>
+          <section class="space-y-2 border-b border-border/50 p-4">
+          <h3 class="text-sm font-semibold">{{locale==='tr'?'Üyeler':'Members'}}</h3>
           <ul class="divide-y divide-border/50">
             <li v-for="member in groupInfo.members" :key="member.user_id" class="flex items-center justify-between gap-2 py-2 text-xs">
               <span>{{ member.display_name || member.username }}</span><span>{{ t('teams.roles.'+member.role) }}</span>
@@ -1781,9 +1801,11 @@
               <button v-if="canManageGroup && member.role !== 'owner' && member.user_id !== auth.user?.id && (groupInfo.my_role==='owner' || member.role!=='admin')" type="button" class="text-destructive" :disabled="teamsStore.busy" @click="removeGroupMember(member.user_id)">{{ t('sharing.removeMember') }}</button>
             </li>
           </ul>
-          <ChatSharedContent v-if="groupInfoConversation" :key="groupInfoConversation.id" :conversation-id="groupInfoConversation.id" :messages="chatStore.messages" />
+          </section>
+          <section class="border-b border-border/50 p-4"><ChatSharedContent v-if="groupInfoConversation" :key="groupInfoConversation.id" :conversation-id="groupInfoConversation.id" :messages="chatStore.messages" /></section>
+          <section v-if="groupInfoConversation && groupInfo.my_role !== 'owner'" class="p-4"><button type="button" class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-destructive hover:bg-muted" @click="runConvAction('leave-group',groupInfoConversation)"><LogOut class="h-4 w-4"/>{{uiCopy.leaveGroupAction}}</button></section>
         </template>
-        <p v-else class="text-xs text-muted-foreground">{{ t('app.loading') }}</p>
+        <p v-else class="p-4 text-xs text-muted-foreground">{{ t('app.loading') }}</p>
       </div>
     </div>
 
@@ -2217,9 +2239,28 @@ const conversationSearchInput = ref('')
 const messageSearchInput = ref('')
 const messageSearchOpen = ref(false)
 const contactInfoOpen = ref(false)
-function openContactInfo(){ closeMessageSearch(); contactInfoOpen.value=true }
+const searchReturnContact = ref<{conversationId:string;peerId?:string;teamId?:string;accountId:string}|null>(null)
+const contactPhoto=ref<{id:string;url:string;title:string;teamId?:string}|null>(null)
+const photoCloseEl=ref<HTMLButtonElement>()
+let photoTrigger: HTMLElement|null=null
+function openContactPhoto(){
+  const conv=selectedConv.value
+  if(!conv || !conv.avatar_url)return
+  photoTrigger=document.activeElement instanceof window.HTMLElement ? document.activeElement : null
+  contactPhoto.value={id:conv.id,url:conv.avatar_url,title:conv.title,teamId:conv.team_id||undefined}
+  void nextTick(()=>photoCloseEl.value?.focus())
+}
+function openGroupPhoto(){
+  const info=groupInfo.value
+  if(!info?.avatar_url)return
+  photoTrigger=document.activeElement instanceof window.HTMLElement ? document.activeElement : null
+  contactPhoto.value={id:groupInfoConversation.value?.id||'',teamId:info.id,url:info.avatar_url,title:info.name}
+  void nextTick(()=>photoCloseEl.value?.focus())
+}
+function closeContactPhoto(){contactPhoto.value=null;void nextTick(()=>{if(photoTrigger?.isConnected)photoTrigger.focus();photoTrigger=null})}
+function openContactInfo(){ searchReturnContact.value=null; closeMessageSearch(); contactInfoOpen.value=true }
 function closeContactInfo(){ contactInfoOpen.value=false }
-function viewContactProfile(id:string){ closeContactInfo(); openPublicProfile(id) }
+function viewContactProfile(id:string){ if(!id || selectedConv.value?.peer_user_id!==id)return; closeContactInfo(); openPublicProfile(id) }
 const messageSearchEl = ref<HTMLInputElement>()
 const datePickerEl = ref<HTMLInputElement>()
 const dateFilterValue = ref('')
@@ -2698,6 +2739,8 @@ async function scrollToBottom() {
 
 async function handleSelectConversation(conv: ChatConversation) {
   closeContactInfo()
+  closeContactPhoto()
+  searchReturnContact.value=null
   closeAllChatPopovers()
   replyTarget.value = null
   editingMessageId.value = null
@@ -2744,7 +2787,24 @@ function clearConversationSearch() {
   void chatStore.loadConversations('', chatStore.filter)
 }
 
-async function openMessageSearch() {
+function openMessageSearchFromContact(){
+  const conv=selectedConv.value
+  if(conv?.kind==='dm'&&conv.peer_user_id&&auth.user?.id){
+    searchReturnContact.value={conversationId:conv.id,peerId:conv.peer_user_id,accountId:auth.user.id}
+    void openMessageSearch(true)
+  }
+}
+async function openMessageSearchFromGroup(){
+  const conv=groupInfoConversation.value, accountId=auth.user?.id
+  if(!conv?.team_id || !accountId)return
+  closeGroupModal()
+  if(selectedConv.value?.id!==conv.id)await handleSelectConversation(conv)
+  if(auth.user?.id!==accountId || selectedConv.value?.id!==conv.id)return
+  searchReturnContact.value={conversationId:conv.id,teamId:conv.team_id,accountId}
+  await openMessageSearch(true)
+}
+async function openMessageSearch(fromContact=false) {
+  if(!fromContact)searchReturnContact.value=null
   closeContactInfo()
   messageSearchOpen.value = true
   await nextTick()
@@ -2756,6 +2816,12 @@ function closeMessageSearch() {
   messageSearchInput.value = ''
   dateFilterValue.value = ''
   highlightedMessageId.value = null
+  const back=searchReturnContact.value
+  searchReturnContact.value=null
+  if(back && selectedConv.value?.id===back.conversationId && auth.user?.id===back.accountId){
+    if(back.teamId && selectedConv.value.team_id===back.teamId)void openGroupInfo(back.teamId)
+    else if(back.peerId && selectedConv.value.peer_user_id===back.peerId)contactInfoOpen.value=true
+  }
 }
 
 function openDatePicker() {
@@ -2928,6 +2994,7 @@ function onDocumentPointerDown(event: PointerEvent) {
 
 function onDocumentKeyDown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
+  if (contactPhoto.value) { closeContactPhoto(); return }
   if (forwardModalMessage.value) {
     forwardModalMessage.value = null
     return
@@ -3201,6 +3268,7 @@ async function runConvAction(action: ConversationMenuAction, conv: ChatConversat
     if (!ok) return
     const leaveRes = await teamsStore.leaveGroup(conv.team_id)
     if (leaveRes.success) {
+      if(groupInfoId.value===conv.team_id)closeGroupModal()
       await chatStore.deleteConversation(conv.id)
       await chatStore.loadConversations(conversationSearchInput.value, chatStore.filter)
       ui.addToast(uiCopy.value.leftGroupToast, 'info')
@@ -3503,7 +3571,7 @@ async function startDmWithUser(user: ProfileSearchHit) {
 }
 
 async function refreshActiveTab() { await refreshConversations() }
-function closeGroupModal() { newGroupModalOpen.value = false; joinGroupModalOpen.value = false; groupInfoId.value = null; groupInvites.value=[] }
+function closeGroupModal() { if(contactPhoto.value?.teamId===groupInfoId.value)closeContactPhoto(); newGroupModalOpen.value = false; joinGroupModalOpen.value = false; groupInfoId.value = null; groupInvites.value=[] }
 function openCreateGroupModal() { closeGroupModal(); newGroupName.value = ''; newGroupDescription.value=''; newGroupInvitees.value=[]; newGroupModalOpen.value = true }
 async function submitCreateGroup() {
   if (!newGroupName.value.trim() || teamsStore.busy) return
@@ -3536,6 +3604,9 @@ async function jumpToGroupChat(teamId: string) {
   if (res.conversation) await handleSelectConversation(res.conversation)
 }
 async function openGroupInfo(teamId: string) {
+  closeContactInfo()
+  searchReturnContact.value=null
+  closeMessageSearch()
   groupInfoId.value = teamId
   teamsStore.selectedTeamId = teamId
   await teamsStore.loadTeams()
@@ -3604,6 +3675,8 @@ watch(composerUnavailable, unavailable => {
 watch(
   () => chatStore.selectedConversationId,
   (id) => {
+    if(searchReturnContact.value?.conversationId!==id)searchReturnContact.value=null
+    if(contactPhoto.value?.id!==id)closeContactPhoto()
     const conv = chatStore.conversations.find((c) => c.id === id)
     if (conv?.kind === 'team' && conv.team_id && !teamsStore.teams.some(team => team.id === conv.team_id)) {
       void teamsStore.loadTeams()
@@ -3615,6 +3688,8 @@ watch(
   () => auth.user?.id,
   () => {
     closeContactInfo()
+    closeContactPhoto()
+    searchReturnContact.value=null
     closeGroupModal()
     loadStarredMessages()
   },

@@ -843,6 +843,11 @@ app: {
     setup: 'İçerik araması henüz etkinleştirilmemiş. Veritabanı kurulumunu tamamla.', failed: 'Arama tamamlanamadı. Bağlantını kontrol edip tekrar dene.'
   },
   workspace: {
+    cardLayout: 'Kart görünümü',
+    cardLayoutList: 'Liste görünümü',
+    cardLayoutGrid: 'Izgara görünümü',
+    cardLayoutCompact: 'Kompakt liste',
+
     title: 'Çalışma Alanı Ayarları',
     subtitle: 'Genel tercihlerinizi yönetin ve ortamınızı kişiselleştirin. İhtiyacınız olan modülleri seçin ve kullanmadıklarınızı gizleyin.',
     general: 'Genel Tercihler',

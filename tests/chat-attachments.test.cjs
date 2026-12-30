@@ -121,13 +121,16 @@ test('attachment reservation is bounded, finalized once, scoped to current chat 
 
 test('attachment components compile and expose opt-in typing, secure downloads and explicit send/retry',()=>{
  const {parse,compileScript,compileTemplate}=require('@vue/compiler-sfc')
- for(const file of ['ChatAttachmentComposer','ChatAttachmentItem','ChatSharedContent','ChatTypingIndicator']){
+ for(const file of ['ChatAttachmentComposer','ChatAttachmentItem','ChatSharedContent','ChatTypingIndicator','ChatContactInfoPanel']){
    const filename='src/components/ui/'+file+'.vue'
    const {descriptor,errors}=parse(fs.readFileSync(filename,'utf8'),{filename})
    assert.equal(errors.length,0)
    compileScript(descriptor,{id:file})
    assert.equal(compileTemplate({source:descriptor.template.content,filename,id:file}).errors.length,0)
  }
- assert.match(fs.readFileSync('src/components/ui/ChatTypingIndicator.vue','utf8'),/enabled=ref\(false\)/)
+ assert.match(fs.readFileSync('src/components/ui/ChatTypingIndicator.vue','utf8'),/useChatTypingPreference\(\)/)
+ assert.match(fs.readFileSync('src/lib/chatTypingPreference.ts','utf8'),/if\(!id\)return false/)
+ assert.doesNotMatch(fs.readFileSync('src/components/ui/ChatTypingIndicator.vue','utf8'),/type="checkbox"/)
+ assert.match(fs.readFileSync('src/components/ui/ChatContactInfoPanel.vue','utf8'),/watch\(\[\(\)=>props.conversation.id,\(\)=>props.conversation.peer_user_id\]/)
  assert.match(fs.readFileSync('src/components/ui/ChatAttachmentItem.vue','utf8'),/application\/octet-stream/)
 })

@@ -39,12 +39,12 @@
                 :key="tab.id"
                 type="button"
                 :data-settings-tab="tab.id"
-                :aria-current="activeTab === tab.id ? 'page' : undefined"
+                :aria-current="navigationTab === tab.id ? 'page' : undefined"
                 class="flex shrink-0 items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium transition-colors md:w-full"
-                :class="activeTab === tab.id
+                :class="navigationTab === tab.id
                   ? 'bg-primary/10 text-primary'
                   : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'"
-                @click="activeTab = tab.id"
+                @click="selectNavTab(tab.id)"
               >
                 <component :is="tab.icon" class="h-3.5 w-3.5 shrink-0" />
                 <span class="truncate">{{ t(`settingsNav.tabs.${tab.id}.label`) }}</span>
@@ -60,9 +60,26 @@
       <!-- Right Focused Detail Panel -->
       <main class="min-w-0 flex-1 space-y-4">
         <header class="space-y-0.5">
-          <h2 class="text-sm font-semibold tracking-tight text-foreground">{{ t(`settingsNav.tabs.${activeTab}.label`) }}</h2>
-          <p class="text-xs text-muted-foreground">{{ t(`settingsNav.tabs.${activeTab}.description`) }}</p>
+          <h2 class="text-sm font-semibold tracking-tight text-foreground">{{ t(`settingsNav.tabs.${navigationTab}.label`) }}</h2>
+          <p class="text-xs text-muted-foreground">{{ workspaceSection ? copy.workspaceDescription : t(`settingsNav.tabs.${activeTab}.description`) }}</p>
         </header>
+
+        <div v-if="workspaceSection" class="flex flex-wrap gap-1 rounded-xl border border-border/50 bg-muted/30 p-1" role="group" :aria-label="t('settingsNav.tabs.workspaces.label')">
+          <button
+            v-for="section in workspaceSections"
+            :key="section.id"
+            type="button"
+            :data-settings-tab="section.id === 'modules' ? 'modules' : undefined"
+            :data-workspace-section="section.id"
+            :aria-pressed="activeTab === section.id"
+            class="inline-flex min-h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors sm:flex-none"
+            :class="activeTab === section.id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:bg-card/60 hover:text-foreground'"
+            @click="activeTab = section.id"
+          >
+            <component :is="section.icon" class="h-4 w-4 shrink-0" />
+            {{ section.id === 'workspaces' ? copy.manageWorkspaces : t('settingsNav.tabs.modules.label') }}
+          </button>
+        </div>
 
         <!-- 1. Appearance & Language -->
         <div v-if="activeTab === 'appearance'" class="space-y-4">
@@ -140,7 +157,24 @@
         />
 
         <!-- 3. Social & Privacy -->
-        <SocialIdentitySettings v-else-if="activeTab === 'social'" section="privacy" />
+        <div v-else-if="activeTab === 'social'" class="space-y-4">
+          <SocialIdentitySettings section="privacy" />
+          <section class="min-w-0 rounded-2xl border border-border/60 bg-card/60 shadow-sm" aria-labelledby="chat-privacy-preferences">
+            <header class="border-b border-border/40 px-4 py-3">
+              <h3 id="chat-privacy-preferences" class="flex items-center gap-2 text-sm font-semibold">
+                <MessageCircle class="h-4 w-4 text-muted-foreground" />
+                {{ copy.chatPrivacy }}
+              </h3>
+            </header>
+            <label class="flex min-h-14 items-center justify-between gap-4 px-4 py-3">
+              <span class="min-w-0">
+                <span class="block text-xs font-medium text-foreground">{{ copy.shareTyping }}</span>
+                <span id="typing-privacy-hint" class="mt-1 block text-[11px] leading-4 text-muted-foreground">{{ copy.shareTypingHint }}</span>
+              </span>
+              <input v-model="shareTypingStatus" type="checkbox" class="h-4 w-4 shrink-0 accent-primary" aria-describedby="typing-privacy-hint" />
+            </label>
+          </section>
+        </div>
 
         <!-- 4. Workspaces -->
         <div v-else-if="activeTab === 'workspaces'">
@@ -232,7 +266,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ArrowUpRight, CalendarDays, Check, CheckSquare, Clapperboard, Code2, Dumbbell, Eye, FolderKanban, Globe, Layers, LayoutGrid, Link2, ListTodo, Loader2, Moon, Palette, Repeat, Search, ShieldCheck, SlidersHorizontal, Sun, Target, Timer, UserRound, Users, Wallet, X, Zap } from 'lucide-vue-next'
+import { ArrowUpRight, CalendarDays, Check, CheckSquare, Clapperboard, Code2, Dumbbell, Eye, FolderKanban, Globe, Layers, LayoutGrid, Link2, ListTodo, Loader2, MessageCircle, Moon, Palette, Repeat, Search, ShieldCheck, SlidersHorizontal, Sun, Target, Timer, UserRound, Users, Wallet, X, Zap } from 'lucide-vue-next'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import WorkspaceManager from '@/components/WorkspaceManager.vue'
 import TeamsManager from '@/components/TeamsManager.vue'
@@ -245,6 +279,7 @@ import { useWorkspacesStore } from '@/stores/workspaces'
 import { useSharingStore } from '@/stores/sharing'
 import { shareableModules } from '@/lib/sharing'
 import { moduleCatalog } from '@/lib/moduleCatalog'
+import { useChatTypingPreference } from '@/lib/chatTypingPreference'
 import { getThemePalette, isThemePaletteId, themePalettes } from '@/lib/themePalettes'
 
 type SettingsTabId = 'appearance' | 'security' | 'social' | 'workspaces' | 'modules' | 'teams'
@@ -260,6 +295,28 @@ const { t, locale } = useI18n()
 
 const activeTab = ref<SettingsTabId>('appearance')
 const navSearch = ref('')
+const { enabled: shareTypingStatus } = useChatTypingPreference()
+const copy = computed(() => locale.value === 'tr' ? {
+  workspaceDescription: 'Çalışma alanlarını, etkin sekmeleri ve paylaşımları tek yerden yönet.',
+  manageWorkspaces: 'Alan yönetimi',
+  chatPrivacy: 'Sohbet gizliliği',
+  shareTyping: 'Yazıyor bilgimi paylaş',
+  shareTypingHint: 'Mesaj yazarken sohbet katılımcıları yazıyor durumunu görebilir.',
+  typingKeywords: 'sohbet mesaj yazıyor paylaş durum',
+} : {
+  workspaceDescription: 'Manage workspaces, active tabs and shared access in one place.',
+  manageWorkspaces: 'Manage workspaces',
+  chatPrivacy: 'Chat privacy',
+  shareTyping: 'Share typing status',
+  shareTypingHint: 'Conversation participants can see when you are typing a message.',
+  typingKeywords: 'chat messages typing sharing status',
+})
+const workspaceSections = [
+  { id: 'workspaces' as const, icon: FolderKanban },
+  { id: 'modules' as const, icon: LayoutGrid },
+]
+const workspaceSection = computed(() => activeTab.value === 'workspaces' || activeTab.value === 'modules')
+const navigationTab = computed(() => activeTab.value === 'modules' ? 'workspaces' : activeTab.value)
 
 const navGroups = [
   {
@@ -274,31 +331,37 @@ const navGroups = [
     id: 'workspace' as const,
     items: [
       { id: 'workspaces' as const, icon: FolderKanban },
-      { id: 'modules' as const, icon: LayoutGrid },
       { id: 'teams' as const, icon: Users },
     ],
   },
 ]
 
+function matchesTab(id: SettingsTabId, q: string) {
+  const hay = `${t(`settingsNav.tabs.${id}.label`)} ${t(`settingsNav.tabs.${id}.description`)} ${t(`settingsNav.tabs.${id}.keywords`)} ${id === 'social' ? copy.value.typingKeywords : ''}`.toLocaleLowerCase()
+  return hay.includes(q)
+}
+function matchingWorkspaceSection() {
+  const q = navSearch.value.trim().toLocaleLowerCase()
+  return q && matchesTab('modules', q) && !matchesTab('workspaces', q) ? 'modules' : 'workspaces'
+}
+function selectNavTab(id: SettingsTabId) {
+  activeTab.value = id === 'workspaces' ? matchingWorkspaceSection() : id
+}
 const visibleGroups = computed(() => {
   const q = navSearch.value.trim().toLocaleLowerCase()
   if (!q) return navGroups
   return navGroups
-    .map((group) => ({
+    .map(group => ({
       ...group,
-      items: group.items.filter((item) => {
-        const hay = `${t(`settingsNav.tabs.${item.id}.label`)} ${t(`settingsNav.tabs.${item.id}.description`)} ${t(`settingsNav.tabs.${item.id}.keywords`)}`.toLocaleLowerCase()
-        return hay.includes(q)
-      }),
+      items: group.items.filter(item => matchesTab(item.id, q) || (item.id === 'workspaces' && matchesTab('modules', q))),
     }))
-    .filter((group) => group.items.length > 0)
+    .filter(group => group.items.length > 0)
 })
 
-watch(visibleGroups, (groups) => {
-  const flat = groups.flatMap((g) => g.items.map((i) => i.id))
-  if (flat.length && !flat.includes(activeTab.value)) {
-    activeTab.value = flat[0]!
-  }
+watch(visibleGroups, groups => {
+  const flat = groups.flatMap(group => group.items.map(item => item.id))
+  if (flat.length && !flat.includes(navigationTab.value)) selectNavTab(flat[0]!)
+  else if (navSearch.value.trim() && workspaceSection.value && flat.includes('workspaces')) activeTab.value = matchingWorkspaceSection()
 })
 
 function applyRequestedSection(section?: string) {

@@ -111,6 +111,46 @@
   gap: 12px;
 }
 
+/* Explicit layout toggles for compatible card collections only. */
+.card-layout-selector {
+  display:inline-flex; flex-shrink:0; gap:2px; align-items:center;
+  padding:2px; border:1px solid hsl(var(--border)/.65);
+  border-radius:9px; background:hsl(var(--card)/.6);
+}
+.card-layout-selector button {
+  display:grid; place-items:center; width:32px; height:32px; border-radius:6px;
+  color:hsl(var(--muted-foreground)); transition:color 150ms,background 150ms;
+}
+.card-layout-selector button[aria-pressed="true"] {
+  color:hsl(var(--primary)); background:hsl(var(--primary)/.1);
+}
+.card-layout-selector button:hover { color:hsl(var(--foreground)); background:hsl(var(--muted)/.6); }
+.card-layout-selector button:focus-visible { outline:2px solid hsl(var(--primary)); outline-offset:2px; }
+.card-layout-icon { width:16px; height:14px; display:block; }
+.card-layout-icon.is-list,.card-layout-icon.is-compact {
+  background:repeating-linear-gradient(to bottom,currentColor 0 2px,transparent 2px 6px);
+}
+.card-layout-icon.is-compact {
+  background:repeating-linear-gradient(to bottom,currentColor 0 1px,transparent 1px 4px);
+}
+.card-layout-icon.is-grid {
+  background:
+  linear-gradient(currentColor,currentColor) top left/7px 6px no-repeat,
+  linear-gradient(currentColor,currentColor) top right/7px 6px no-repeat,
+  linear-gradient(currentColor,currentColor) bottom left/7px 6px no-repeat,
+  linear-gradient(currentColor,currentColor) bottom right/7px 6px no-repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .card-layout-collection[data-card-layout="list"] > * { animation:card-layout-list 180ms ease-out; }
+  .card-layout-collection[data-card-layout="grid"] > * { animation:card-layout-grid 220ms cubic-bezier(.22,1,.36,1); }
+  .card-layout-collection[data-card-layout="compact"] > * { animation:card-layout-compact 160ms ease-out; }
+  @keyframes card-layout-list { from { opacity:.82; translate:0 3px } to { opacity:1; translate:0 0 } }
+  @keyframes card-layout-grid { from { opacity:.82; scale:.985 } to { opacity:1; scale:1 } }
+  @keyframes card-layout-compact { from { opacity:.82; translate:0 -2px } to { opacity:1; translate:0 0 } }
+}
+@media (pointer:coarse) { .card-layout-selector button { width:44px; height:44px; } }
+@media (prefers-reduced-motion:reduce) { .card-layout-selector button { transition:none; } }
+
 /* A temporary search destination marker; card colors and dimensions stay intact. */
 .search-revealed { outline: 2px solid hsl(var(--primary) / .4);outline-offset: 3px;scroll-margin-top: 6rem; }
 

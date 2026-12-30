@@ -839,6 +839,11 @@ app: {
     setup: 'Content search is not enabled yet. Complete the database setup.', failed: 'Search could not finish. Check your connection and try again.'
   },
   workspace: {
+    cardLayout: 'Card layout',
+    cardLayoutList: 'List view',
+    cardLayoutGrid: 'Grid view',
+    cardLayoutCompact: 'Compact list',
+
     title: 'Workspace Settings',
     subtitle: 'Manage your general preferences and tailor your environment. Select the modules you need and hide the ones you don\'t.',
     general: 'General Preferences',

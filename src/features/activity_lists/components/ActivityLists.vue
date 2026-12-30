@@ -64,7 +64,10 @@
     <div class="activity-list-filters">
      <CustomSelect v-model="typeFilter" :options="filterTypes" size="sm" variant="ghost" popover :aria-label="t('activityLibrary.filterType')" class="w-[130px]" />
      <CustomSelect v-model="statusFilter" :options="statusOptions" size="sm" variant="ghost" popover :aria-label="t('activityLibrary.filterStatus')" class="w-[130px]" />
-     <span class="activity-hint ml-auto">{{ t('activityLibrary.itemCount',{count:currentItems.length}) }}</span>
+     <span class="activity-hint ml-auto">{{ t('activityLibrary.itemCount',{count:currentItems.length}) }}</span><div class="card-layout-selector" role="group" :aria-label="t('workspace.cardLayout')">
+  <button type="button" :aria-pressed="itemLayout==='list'" :aria-label="t('workspace.cardLayoutList')" :title="t('workspace.cardLayoutList')" @click="itemLayout='list'"><span aria-hidden="true" class="card-layout-icon is-list" /></button>
+  <button type="button" :aria-pressed="itemLayout==='grid'" :aria-label="t('workspace.cardLayoutGrid')" :title="t('workspace.cardLayoutGrid')" @click="itemLayout='grid'"><span aria-hidden="true" class="card-layout-icon is-grid" /></button>
+</div>
      <slot name="sharedStatus" />
     </div>
    </template>
@@ -105,7 +108,7 @@
    </div>
    <div v-else :key="opened" class="space-y-3">
     <section v-if="searched" class="activity-results" :aria-label="t('activities.searchResults')"><div class="flex items-center justify-between mb-2"><span class="activity-hint">{{ t('activities.searchResults') }}</span><button type="button" class="activity-icon" :aria-label="t('common.close')" @click="clearSearch"><X :size="15" /></button></div><p v-if="isSearching" class="activity-hint py-2" role="status">{{ t('activityLibrary.loading') }}</p><div v-else-if="!searchResults.length" class="space-y-2 py-1"><p class="activity-hint">{{ t('activities.noSearchResults') }}</p><div v-if="selectedType==='place'" class="space-y-2 pt-1 border-t border-border/50"><p class="activity-hint">{{ t('activityLibrary.manualPlaceHint') }}</p><div class="flex flex-col sm:flex-row gap-2"><input v-model="manualMapUrl" type="url" class="activity-input flex-1" maxlength="1000" :placeholder="t('activityLibrary.manualMapUrlPlaceholder')" :aria-label="t('activityLibrary.manualMapUrlPlaceholder')" /><button type="button" class="activity-button is-primary shrink-0" :disabled="working||(!searchQuery.trim()&&!manualMapUrl.trim())" @click="addManualPlaceWithUrl">{{ t('activityLibrary.addManualPlace') }}</button></div></div></div><div v-else class="activity-results-grid"><button v-for="result in searchResults" :key="result.externalSource+result.externalId" type="button" class="activity-result" :disabled="working||resultAdded(result)" @click="addResult(result)"><span class="activity-result-image"><img v-if="resultImage(result)" :src="resultImage(result)!" alt="" loading="lazy" referrerpolicy="no-referrer" /><component v-else :is="typeIcons[result.type]" :size="17" /></span><span class="flex-1 min-w-0"><span class="block text-xs line-clamp-2">{{ result.title }}</span><span class="activity-hint block truncate">{{ result.subtitle }}</span></span><Check v-if="resultAdded(result)" :size="15" class="text-primary shrink-0" /><Plus v-else :size="15" class="text-muted-foreground shrink-0" /></button></div></section>
-    <div v-if="filteredItems.length" class="workspace-card-grid activity-items-grid"><ActivityCard v-for="item in filteredItems" :key="item.id" :item="item" :custom-category="customCategoryFor(item)" :busy="store.pending.includes(item.id)||working" :can-organize="!store.setupRequired" :read-only="!!currentCollection?.archived_at" @toggle="toggleItem" @delete="removeItem" @organize="organizeItem" /></div>
+    <div v-if="filteredItems.length" class="workspace-card-grid activity-items-grid card-layout-collection" :data-card-layout="itemLayout"><ActivityCard v-for="item in filteredItems" :key="item.id" :item="item" :custom-category="customCategoryFor(item)" :busy="store.pending.includes(item.id)||working" :can-organize="!store.setupRequired" :read-only="!!currentCollection?.archived_at" @toggle="toggleItem" @delete="removeItem" @organize="organizeItem" /></div>
     <div v-else class="activity-empty"><FolderOpen :size="26" :stroke-width="1.2" class="mx-auto mb-3 opacity-50" /><p>{{ t(currentItems.length?'activityLibrary.noMatches':'activityLibrary.emptyHint') }}</p></div>
    </div>
   </Transition>
@@ -131,6 +134,8 @@ import ActivityCard from './ActivityCard.vue'
 import ActivityCollectionEditor from './ActivityCollectionEditor.vue'
 const {t}=useI18n(),{canWrite}=useModuleAccess('activities'),auth=useAuthStore(),store=useActivityListsStore(),ui=useUIStore(),workspaces=useWorkspacesStore(),scope=workspaces.sessionKey
 const libraryRoot=ref<HTMLElement>(),reveal=inject(searchScrollKey,null)
+const itemLayoutDraft=useWorkspaceDraft('activity-item-card-layout','grid')
+const itemLayout=computed({get:()=>itemLayoutDraft.value==='list'?'list':'grid',set:(value:string)=>{if(['list','grid'].includes(value))itemLayoutDraft.value=value}})
 const opened=ref(''),selectedType=useWorkspaceDraft<string>('activity-type','movie'),searchQuery=ref(''),manualMapUrl=ref('')
 const customSubtitle=ref(''),customLinkUrl=ref(''),customImageUrl=ref(''),uploadingCustomCover=ref(false),customCoverInput=ref<HTMLInputElement>()
 const statusFilter=ref('all'),typeFilter=ref('all'),showArchived=ref(false),newName=ref(''),working=ref(false),createId=ref(crypto.randomUUID())
@@ -440,4 +445,5 @@ useSearchReveal('activities',async(hit,isCurrent)=>{await store.loadItems(hit.re
 .activity-collection-card:hover .activity-mini-cover:last-child:not(:only-child) { transform:rotate(10deg) translate(2px, -1px); }
 .activity-collection-card:hover .activity-mini-cover:nth-child(2):not(:last-child) { transform:translateY(-10px) scale(1.02); }
 .activity-collection-card:hover .activity-mini-cover:only-child { transform:translateY(-4px) scale(1.02); }
+.activity-items-grid[data-card-layout="list"] { grid-template-columns:minmax(0,1fr); gap:8px }
 </style>

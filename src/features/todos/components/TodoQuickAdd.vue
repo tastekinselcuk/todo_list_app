@@ -22,7 +22,6 @@
               <option value="">{{ t('notesPlus.template') }}</option>
               <option v-for="name in ['meeting','project','research','tasks']" :key="name" :value="name">{{ t('notesPlus.'+name) }}</option>
             </select>
-            <input v-model="tags" :disabled="saving || categorySaving" class="min-w-24 flex-1 rounded-lg border bg-background p-2" :aria-label="t('notesPlus.tags')" :placeholder="t('notesPlus.tags')" />
             <span role="status">{{ draftStatus && t('notesPlus.'+draftStatus) }}</span>
           </div>
           <div class="flex min-h-0 flex-1 flex-col"><RichTextEditor ref="editorRef" @source-change="sourceMode=$event" v-model="quickTodoDescription" :fit-height="true" :disabled="saving || categorySaving" :placeholder="t('todo.descriptionPlaceholder')" @busy-change="mediaBusy=$event" /></div>
@@ -50,7 +49,7 @@ const todoStore=useTodoStore(),uiStore=useUIStore(),{t}=useI18n()
 const titleInputRef=ref<HTMLInputElement|null>(null),dialogTitleRef=ref<HTMLInputElement|null>(null),draftDialogRef=ref<HTMLDialogElement|null>(null),editorRef=ref<InstanceType<typeof RichTextEditor>|null>(null)
 const recovery=ref(todoStore.draftStore?.read('new'))
 const sourceMode=ref(false)
-const tags=ref(''),draftStatus=ref('')
+const draftStatus=ref('')
 function discard(){recovery.value=null;todoStore.draftStore?.clear('new');draftStatus.value=''}
 function recover(){
  const d=recovery.value
@@ -59,7 +58,6 @@ function recover(){
  quickTodoTitle.value=d.title||''
  quickTodoCategoryId.value=d.categoryId||''
  quickTodoDescription.value=d.description||''
- tags.value=d.tags?.join(', ')||''
  isDraftingTodo.value=true;isFocused.value=true
 }
 function insertTemplate(event:Event){
@@ -77,11 +75,10 @@ const isDraftingTodo=ref(false),saving=ref(false),mediaBusy=ref(false)
 const isFocused=ref(false)
 const categoryOpen=ref(false),categorySaving=ref(false)
 let dialogEpoch=0,disposed=false,active=true,scrollLock:{body:string;root:string;gutter:string}|null=null
-const tagValues=computed(()=>[...new Set(tags.value.split(',').map(v=>v.trim()).filter(Boolean))])
-watch([quickTodoTitle,quickTodoDescription,quickTodoCategoryId,tags,isFocused],()=>{
+watch([quickTodoTitle,quickTodoDescription,quickTodoCategoryId,isFocused],()=>{
  if(!active || saving.value || !isFocused.value || !todoStore.draftStore || recovery.value)return
  draftStatus.value='saving'
- const ok=todoStore.draftStore.save('new',{title:quickTodoTitle.value,description:quickTodoDescription.value,categoryId:quickTodoCategoryId.value,tags:tagValues.value})
+ const ok=todoStore.draftStore.save('new',{title:quickTodoTitle.value,description:quickTodoDescription.value,categoryId:quickTodoCategoryId.value})
  void nextTick(()=>{draftStatus.value=ok?'saved':'draftError'})
 },{flush:'sync'})
 function releaseScroll(){if(scrollLock){document.body.style.overflow=scrollLock.body;document.documentElement.style.overflow=scrollLock.root;document.documentElement.style.scrollbarGutter=scrollLock.gutter;scrollLock=null}}
@@ -106,23 +103,23 @@ watch(isFocused,async focused=>{
 })
 watch(editorRef,editor=>{if(editor && active && isFocused.value && draftDialogRef.value?.open)editor.focus()},{flush:'post'})
 onActivated(()=>{active=true})
-onDeactivated(()=>{active=false;recovery.value=todoStore.draftStore?.read('new');tags.value='';quickTodoTitle.value='';quickTodoDescription.value='';quickTodoCategoryId.value='';isFocused.value=false;isDraftingTodo.value=false;categoryOpen.value=false;categorySaving.value=false;draftDialogRef.value?.close();releaseScroll()})
+onDeactivated(()=>{active=false;recovery.value=todoStore.draftStore?.read('new');quickTodoTitle.value='';quickTodoDescription.value='';quickTodoCategoryId.value='';isFocused.value=false;isDraftingTodo.value=false;categoryOpen.value=false;categorySaving.value=false;draftDialogRef.value?.close();releaseScroll()})
 onUnmounted(()=>{disposed=true;dialogEpoch++;draftDialogRef.value?.close();releaseScroll()})
 watch(()=>todoStore.categories,categories=>{if(quickTodoCategoryId.value && !categories.some(category=>category.id===quickTodoCategoryId.value))quickTodoCategoryId.value=''},{deep:true})
 const categoryOptions=computed(()=>[{value:'',label:t('todo.uncategorized')},...todoStore.categories.map(category=>({value:category.id,label:category.name}))])
 function cancelDraft(){
  if(saving.value || mediaBusy.value || categorySaving.value)return
- discard();isFocused.value=false;tags.value='';isDraftingTodo.value=false;quickTodoTitle.value='';quickTodoDescription.value=''
+ discard();isFocused.value=false;isDraftingTodo.value=false;quickTodoTitle.value='';quickTodoDescription.value=''
 }
 async function saveDraft(){
  if(saving.value || mediaBusy.value || categorySaving.value || !quickTodoTitle.value.trim())return
  if(quickTodoTitle.value.trim().length>TODO_TITLE_MAX_LENGTH){uiStore.addToast(t('todo.titleTooLong',{count:TODO_TITLE_MAX_LENGTH}),'error');return}
  saving.value=true
  try{
-  const result=await todoStore.addTodo({...(tagValues.value.length?{tags:tagValues.value}:{}),title:quickTodoTitle.value.trim(),description:quickTodoDescription.value.trim(),categoryId:quickTodoCategoryId.value,priority:'low',dueDate:null,completed:false})
+  const result=await todoStore.addTodo({title:quickTodoTitle.value.trim(),description:quickTodoDescription.value.trim(),categoryId:quickTodoCategoryId.value,priority:'low',dueDate:null,completed:false})
   if(!result.success){uiStore.addToast(result.message || t('todo.saveFailed'),'error');return}
   uiStore.addToast(t('todo.taskAdded'),'success')
-  discard();tags.value='';quickTodoTitle.value='';quickTodoDescription.value='';isFocused.value=false;isDraftingTodo.value=false
+  discard();quickTodoTitle.value='';quickTodoDescription.value='';isFocused.value=false;isDraftingTodo.value=false
  }catch{uiStore.addToast(t('todo.saveFailed'),'error')}
  finally{saving.value=false}
 }
