@@ -86,6 +86,7 @@ function fixture(view = 'src/views/WorkspaceCustomizer.vue', count = 2, viewProp
       '@/stores/workspaces': { useWorkspacesStore: () => store },
       '@/stores/sharing': { useSharingStore: () => ({}) },
       '@/lib/sharing': { shareableModules: ['quick','code','detailed','activities'] },
+      '@/lib/chatTypingPreference': { useChatTypingPreference: () => ({ enabled: vue.ref(false) }) },
       '@/stores/theme': { useThemeStore: () => load(fs.readFileSync('src/stores/theme.ts', 'utf8'), {
         './settings': { useSettingsStore: () => settings },
       }).useThemeStore() },
@@ -128,6 +129,28 @@ test('workspace and account requests activate the matching settings tab', async 
     await vue.nextTick()
     assert.equal(f.state.activeTab.value, 'appearance')
     assert.equal(f.calls.length, 0)
+  } finally {
+    f.close()
+  }
+})
+
+test('workspace navigation consolidates modules, keeps deep links, and searches their keywords', async () => {
+  const f = fixture()
+  try {
+    assert.deepEqual(Array.from(f.state.navGroups[1].items, item => item.id), ['workspaces', 'teams'])
+    f.state.navSearch.value = 'modules'
+    await vue.nextTick()
+    assert.equal(f.state.activeTab.value, 'modules')
+    assert.equal(f.state.navigationTab.value, 'workspaces')
+    assert.deepEqual(Array.from(f.state.visibleGroups.value[0].items, item => item.id), ['workspaces'])
+    f.state.navSearch.value = ''
+    await vue.nextTick()
+    assert.equal(f.state.navigationTab.value, 'workspaces')
+    f.state.selectNavTab('workspaces')
+    assert.equal(f.state.activeTab.value, 'workspaces')
+    f.state.navSearch.value = 'yazıyor'
+    await vue.nextTick()
+    assert.equal(f.state.activeTab.value, 'social')
   } finally {
     f.close()
   }

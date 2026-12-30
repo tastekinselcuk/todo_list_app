@@ -68,7 +68,7 @@ test('detailed-note filters start clear and reset after leaving while the saved 
  const f=cachedController('src/features/todos/components/TodoBoard.vue',{'@/features/todos/stores/todo':{useTodoStore:()=>store},vuedraggable:{},'./TodoQuickAdd.vue':{},'./TodoFilters.vue':{},'./TodoCard.vue':{},'./CategoryModal.vue':{}},{'todo-categories':['old-category'],'todo-show-completed':false})
  try{
   assert.equal(f.state.filteredTodosArray.value.length,1,'old stored filters cannot hide notes on entry')
-  f.state.selectedCategories.value=['other'];f.state.showCompleted.value=false;f.state.tag.value='missing';f.state.archived.value=true;f.state.isGrouped.value=true
+  f.state.selectedCategories.value=['other'];f.state.showCompleted.value=false;f.state.archived.value=true;f.state.isGrouped.value=true
   assert.equal(f.state.filteredTodosArray.value.length,0)
   await f.leave();await f.return()
   assert.equal(f.mounts,1);assert.equal(f.state.filteredTodosArray.value.length,1);assert.equal(f.state.isGrouped.value,false)

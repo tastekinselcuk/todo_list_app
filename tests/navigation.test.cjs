@@ -883,6 +883,8 @@ test('settings renders appearance, security, workspaces and module controls acro
  const h=harness()
  h.dependencies['@/lib/themePalettes']=load(fs.readFileSync('src/lib/themePalettes.ts','utf8'))
  h.dependencies['@/lib/sharing']={shareableModules:['plans','detailed']}
+ const shareTypingStatus=vue.ref(false)
+ h.dependencies['@/lib/chatTypingPreference']={useChatTypingPreference:()=>({enabled:shareTypingStatus})}
  h.dependencies['@/components/ui/CustomSelect.vue']={default:{}}
  h.dependencies['@/components/AccountSettings.vue']={default:{props:['focusRequest','section'],setup:(props,{slots})=>()=>vue.h('section',{'data-account-settings':props.section||'all'},slots.preferences?.())}}
  h.dependencies['@/components/SocialIdentitySettings.vue']={default:{props:['section'],setup:(props)=>()=>vue.h('section',{'data-social-settings':props.section||'all'})}}
@@ -899,15 +901,23 @@ test('settings renders appearance, security, workspaces and module controls acro
   h.find(node=>node.props['data-settings-tab']==='security').props.onClick()
   await settle()
   assert.ok(h.find(node=>node.props['data-account-settings']==='security'))
+  h.find(node=>node.props['data-settings-tab']==='social').props.onClick()
+  await settle()
+  assert.ok(h.find(node=>node.props['data-social-settings']==='privacy'))
+  assert.ok(h.find(node=>node.props.id==='chat-privacy-preferences'))
+  assert.ok(h.find(node=>node.props['aria-describedby']==='typing-privacy-hint'))
   // Switch to workspaces tab
   h.find(node=>node.props['data-settings-tab']==='workspaces').props.onClick()
   await settle()
   assert.ok(h.find(node=>node.props['data-workspace-manager']!==undefined))
+  assert.equal(h.find(node=>node.props['data-workspace-section']==='workspaces').props['aria-pressed'],true)
   // Switch to modules tab
   h.find(node=>node.props['data-settings-tab']==='modules').props.onClick()
   await settle()
   assert.ok(h.find(node=>node.props.id==='workspace-tools'))
   assert.ok(h.find(node=>node.props.role==='switch'))
+  assert.equal(h.find(node=>node.props['data-settings-tab']==='workspaces').props['aria-current'],'page')
+  assert.equal(h.find(node=>node.props['data-workspace-section']==='modules').props['aria-pressed'],true)
   // Switch to teams tab
   h.find(node=>node.props['data-settings-tab']==='teams').props.onClick()
   await settle()

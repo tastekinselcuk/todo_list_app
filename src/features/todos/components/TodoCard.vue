@@ -5,7 +5,6 @@
       <div class="note-content">
         <button ref="openButtonRef" type="button" class="note-heading" :class="{ 'line-through text-muted-foreground':todo.completed }" :aria-label="`${t('todo.viewNote')}: ${todo.title}`" aria-haspopup="dialog" :aria-expanded="isOpen" :disabled="disabled || saving || mediaBusy" :title="todo.title" @click.stop="onCardClick()">{{ todo.title }}</button>
         <span v-if="todo.pinned" class="ml-2 text-[10px] text-primary">{{ t('notesPlus.pinned') }}</span>
-        <span v-for="tag in todo.tags" :key="tag" class="ml-2 text-[11px] text-muted-foreground">#{{ tag }}</span>
         <p v-if="descriptionPreview" class="note-preview">{{ descriptionPreview }}</p>
       </div>
       <div class="note-actions" @click.stop>
@@ -53,7 +52,6 @@
               </div>
               <CategoryModal :open="categoryOpen" @update:open="categoryOpen=$event" @created="editForm.categoryId=$event" @busy-change="categorySaving=$event" />
               <div class="flex gap-2 items-center text-xs flex-wrap">
-                <input class="note-input h-8 flex-1 min-w-24" :disabled="saving || categorySaving || !!pendingDraft" :value="editForm.tags?.join(', ')" :placeholder="t('notesPlus.tags')" :aria-label="t('notesPlus.tags')" @change="editForm.tags=tagList(($event.target as HTMLInputElement).value)" />
                 <span role="status" class="text-muted-foreground">{{ draftStatus && t('notesPlus.'+draftStatus) }}</span>
                 <button v-if="pendingDraft" type="button" class="text-primary" @click="recover">{{ t('notesPlus.recover') }}</button>
                 <button v-if="pendingDraft" type="button" @click="discard">{{ t('notesPlus.discard') }}</button>
@@ -150,11 +148,10 @@ function restoreVersion(v:Revision){
  if(!canWrite.value || saving.value)return
  startEdit()
  if(!isEditing.value || pendingDraft.value)return
- editForm.value={...props.todo,title:v.title,description:v.description,tags:v.note_tags,
+ editForm.value={...props.todo,title:v.title,description:v.description,
   categoryId:todoStore.categories.some(c=>c.id===v.category_id)?v.category_id:null}
  historyOpen.value=false
 }
-function tagList(value:string){return [...new Set(value.split(',').map(s=>s.trim()).filter(Boolean))]}
 async function saveQuickChange(changes:Partial<Todo>){
  if(!canWrite.value || saving.value || props.disabled || isEditing.value || !isOpen.value)return
  saving.value=true
@@ -180,7 +177,7 @@ function recover(){
  const d=pendingDraft.value
  if(!d || !canWrite.value)return
  pendingDraft.value=null
- editForm.value={...props.todo,title:d.title!,description:d.description!,categoryId:d.categoryId??null,tags:d.tags,version:d.version}
+ editForm.value={...props.todo,title:d.title!,description:d.description!,categoryId:d.categoryId??null,version:d.version}
  editConflict.value=d.version!==props.todo.version
  draftRefreshed.value=false
 }
@@ -301,7 +298,7 @@ const refreshDraftVersion = async () => {
   if (!await todoStore.fetchTodos()) return
   const latest = todoStore.todos.find(todo => todo.id === props.todo.id)
   if (!latest) return
-  editForm.value={...latest,title:editForm.value.title,description:editForm.value.description,categoryId:editForm.value.categoryId,tags:editForm.value.tags}
+  editForm.value={...latest,title:editForm.value.title,description:editForm.value.description,categoryId:editForm.value.categoryId}
   draftRefreshed.value = true
   uiStore.addToast(t('sharing.draftReady'), 'info')
 }

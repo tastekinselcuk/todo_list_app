@@ -106,7 +106,7 @@ test('DM header opens a dismissible info panel; profile CTA uses verified identi
  assert.match(source,/openContactInfo\(\)/)
  assert.doesNotMatch(source,/openPublicProfile\(selectedConv\.peer_user_id\)/)
  assert.match(panel,/found\.profile\?\.id===id/)
- assert.match(panel,/\$emit\('profile', profile\.id\)/)
+ assert.match(panel,/profile\.value\.id===props\.conversation\.peer_user_id\)emit\('profile',profile\.value\.id\)/)
  assert.match(panel,/@click\.self="\$emit\('close'\)"/)
  for(const file of ['src/views/ChatView.vue','src/components/ui/ChatContactInfoPanel.vue']) {
    const {descriptor,errors}=parse(fs.readFileSync(file,'utf8'));assert.equal(errors.length,0)
@@ -123,18 +123,23 @@ test('contact drawer renders verified profile, dismisses on backdrop and rejects
  const panelSource=compileScript(parse(fs.readFileSync('src/components/ui/ChatContactInfoPanel.vue','utf8')).descriptor,{id:'contact-info',inlineTemplate:true}).content
  const conv=vue.ref({id:'conversation',peer_user_id:BOB,peer_username:'bob.eng',title:'Bob',avatar_url:'',muted:false})
  const events=[], ex={}
+ let profileReads=0
  vm.runInNewContext(ts.transpileModule(panelSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{exports:ex,require:n=>({
    vue,'lucide-vue-next':new Proxy({},{get:()=>placeholder}),'vue-i18n':{useI18n:()=>({locale:vue.ref('en')})},
-   '@/stores/profile':{useProfileStore:()=>({getPublicProfile:async()=>({profile:{id:BOB,bio:'Approved public bio'}}),getPublicProfileByUsername:async()=>({profile:null})})}
+   '@/stores/profile':{useProfileStore:()=>({getPublicProfile:async()=>{profileReads++;return {profile:{id:BOB,bio:'Approved public bio'}}},getPublicProfileByUsername:async()=>({profile:null})})}
  }[n]||require(n)),console})
  const app=renderer.createApp({setup:()=>()=>vue.h(ex.default,{conversation:conv.value,messages:[],onProfile:id=>events.push(id),onClose:()=>events.push('closed')})})
  try{
   app.mount(doc.querySelector('main')); await vue.nextTick();await new Promise(setImmediate);await vue.nextTick()
   assert.ok(doc.querySelector('[role=dialog]'))
   const profileButton=Array.from(doc.querySelectorAll('button')).find(b=>b.textContent.includes('View profile'))
-  assert.ok(profileButton);profileButton.click();assert.deepEqual(events,[BOB])
+  assert.ok(profileButton);assert.equal(profileButton.disabled,false);assert.equal(profileReads,1)
+  conv.value={...conv.value,muted:true};await vue.nextTick();await new Promise(setImmediate);await vue.nextTick()
+  assert.equal(profileReads,1);assert.equal(doc.body.contains(profileButton),true);assert.equal(profileButton.disabled,false)
+  profileButton.click();assert.deepEqual(events,[BOB])
   doc.querySelector('main > div').click();assert.deepEqual(events,[BOB,'closed'])
   conv.value={...conv.value,peer_user_id:CAROL};await vue.nextTick();await new Promise(setImmediate);await vue.nextTick()
-  assert.equal(Array.from(doc.querySelectorAll('button')).some(b=>b.textContent.includes('View profile')),false)
+  assert.equal(profileReads,2);assert.equal(doc.body.contains(profileButton),true);assert.equal(profileButton.disabled,true)
+  profileButton.click();assert.deepEqual(events,[BOB,'closed'])
  }finally{app.unmount();for(const [k,d] of prev){if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k]}dom.window.close()}
 })

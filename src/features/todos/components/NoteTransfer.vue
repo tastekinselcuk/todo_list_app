@@ -234,13 +234,6 @@
                           <span class="rounded-md bg-muted/75 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                             {{ row.category || t('todo.uncategorized') }}
                           </span>
-                          <span
-                            v-for="tag in row.tags.slice(0, 4)"
-                            :key="tag"
-                            class="text-[10px] text-muted-foreground"
-                          >
-                            #{{ tag }}
-                          </span>
                         </span>
                       </span>
                     </label>
@@ -340,7 +333,7 @@ const schema = getSchema(createNoteExtensions())
 const dialogRef = ref<HTMLDialogElement | null>(null)
 const activeTab = ref<'export' | 'import'>(!canWrite.value || props.notes.length ? 'export' : 'import')
 const isDragging = ref(false)
-const example = JSON.stringify([{ title: 'Note', category: 'Work', tags: ['project'], document: '<p>…</p>' }], null, 2)
+const example = JSON.stringify([{ title: 'Note', category: 'Work', document: '<p>…</p>' }], null, 2)
 const source = ref('')
 const busy = ref(false)
 const message = ref('')
