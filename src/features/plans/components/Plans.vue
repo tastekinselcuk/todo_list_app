@@ -17,7 +17,9 @@ const copy=computed(()=>locale.value==='tr'?{
 }:{timeless:'Quick Notes',daily:'Daily',weekly:'Weekly',monthly:'Monthly',yearly:'Yearly',placeholder:'What’s on your mind?',add:'Add',archive:'Show history',current:'This period',done:'completed',pending:'to do',carried:'Carried forward',history:'Past periods',historyEmpty:'No past periods yet.',setup:'Could not load plans. Check your connection and complete the update in PLANS_SETUP.md.',retry:'Retry',complete:'Complete',undo:'Mark incomplete',copy:'Copy',copied:'Copied',copyFailed:'Could not copy',delete:'Delete',deleteFailed:'Could not delete plan',focus:'Focus',pause:'Pause',next:'Next focus',goals:'Pomodoro settings',sessions:'Session goal',minutes:'Session duration (minutes)',save:'Save',cancel:'Cancel',focusFailed:'Could not start focus. Check the database update and your connection.',goalHint:'Reaching the goal does not complete the plan automatically.',notes:'Plan note',notesPlaceholder:'Add details, checklist, or AI notes for this plan...',titleLabel:'Title'})
 const selected=ref<Period>('timeless'),inputPeriod=ref<Period>('timeless'),title=ref(''),showHistory=ref(false),today=ref(new Date())
 const layoutDraft=useWorkspaceDraft('plans-card-layout','list')
-const layout=computed({get:()=>['grid','compact'].includes(layoutDraft.value)?layoutDraft.value:'list',set:(value:string)=>{if(['list','grid','compact'].includes(value))layoutDraft.value=value}})
+// Retire the old compact preference without changing this workspace's records.
+watch(layoutDraft,value=>{if(value!=='list'&&value!=='grid')layoutDraft.value='list'},{immediate:true})
+const layout=computed({get:()=>layoutDraft.value==='grid'?'grid':'list',set:(value:string)=>{if(value==='list'||value==='grid')layoutDraft.value=value}})
 const editingNoteId=ref(''),titleDraft=ref(''),noteDraft=ref('')
 function plainNotePreview(raw?:string){return String(raw||'').replace(/<[^>]+>/g,' ').replace(/[#*_`~>-]/g,' ').replace(/\s+/g,' ').trim()}
 function toggleNoteEditor(plan:Plan){
@@ -77,11 +79,10 @@ useSearchReveal('plans',async(hit,isCurrent)=>{if(periods.includes(hit.meta.peri
   <div class="workspace-toolbar">
    <form v-if="canWrite" class="capture" @submit.prevent="add"><div class="capture-field"><input v-model="title" type="text" :aria-label="copy.placeholder" :placeholder="copy.placeholder" maxlength="1000" /><div class="period-select"><CustomSelect :model-value="inputPeriod" @update:model-value="inputPeriod=$event as Period" :options="periodOptions" variant="ghost" size="sm" :aria-label="copy.current + ' · ' + copy[inputPeriod]" popover /></div></div><button class="add-button" :disabled="!title.trim()||store.busy">{{ copy.add }}</button></form>
    <div v-if="store.error" role="alert" class="error-message"><p>{{ copy.setup }}</p><button :disabled="store.busy" @click="refresh(true)">{{ copy.retry }}</button></div>
-   <div class="period-toolbar"><nav class="period-tabs" :aria-label="copy.current"><button v-for="period in periods" :key="period" :class="{selected:selected===period}" :aria-pressed="selected===period" @click="selected=period">{{ copy[period] }}<span v-if="count(period)">{{ count(period) }}</span></button></nav><button v-if="selected!=='timeless'" class="history-switch" role="switch" :aria-checked="showHistory" @click="showHistory=!showHistory"><History :size="15" />{{ copy.archive }}<span class="switch-track" :class="{on:showHistory}"><i /></span></button><div class="card-layout-selector" role="group" :aria-label="t('workspace.cardLayout')">
+   <div class="period-toolbar"><nav class="period-tabs" :aria-label="copy.current"><button v-for="period in periods" :key="period" :class="{selected:selected===period}" :aria-pressed="selected===period" @click="selected=period">{{ copy[period] }}<span v-if="count(period)">{{ count(period) }}</span></button></nav><div class="period-view-controls"><button v-if="selected!=='timeless'" class="history-switch" role="switch" :aria-checked="showHistory" @click="showHistory=!showHistory"><History :size="15" />{{ copy.archive }}<span class="switch-track" :class="{on:showHistory}"><i /></span></button><div class="card-layout-selector" role="group" :aria-label="t('workspace.cardLayout')">
   <button type="button" :aria-pressed="layout==='list'" :aria-label="t('workspace.cardLayoutList')" :title="t('workspace.cardLayoutList')" @click="layout='list'"><span aria-hidden="true" class="card-layout-icon is-list" /></button>
   <button type="button" :aria-pressed="layout==='grid'" :aria-label="t('workspace.cardLayoutGrid')" :title="t('workspace.cardLayoutGrid')" @click="layout='grid'"><span aria-hidden="true" class="card-layout-icon is-grid" /></button>
-  <button type="button" :aria-pressed="layout==='compact'" :aria-label="t('workspace.cardLayoutCompact')" :title="t('workspace.cardLayoutCompact')" @click="layout='compact'"><span aria-hidden="true" class="card-layout-icon is-compact" /></button>
-</div><slot name="sharedStatus" /></div>
+</div></div><slot name="sharedStatus" /></div>
   </div>
   <div v-if="!currentPlans.length&&!store.busy&&!store.error" class="empty-state"><p>{{ emptyMessage }}</p></div>
   <div class="task-list card-layout-collection" :data-card-layout="layout"><template v-for="plan in displayedPlans" :key="(plan.source||'plans')+plan.id"><article :data-search-record="plan.id" class="workspace-card task-row" :class="{completed:plan.completed}" @click="editable(plan)&&toggle(plan)">
@@ -193,15 +194,28 @@ useSearchReveal('plans',async(hit,isCurrent)=>{if(periods.includes(hit.meta.peri
 }
 .period-toolbar {
   display:flex;
-  justify-content:space-between;
   align-items:center;
   gap:12px;
   margin:10px 0 0;
   padding-bottom:0;
   flex-wrap:wrap
 }
+.period-view-controls {
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  gap:10px;
+  max-width:100%;
+  margin-inline-start:auto;
+  flex-wrap:wrap
+}
+.period-toolbar :deep(.workspace-shared-status) {
+  flex-basis:100%;
+  margin:0
+}
 .period-tabs {
   display:flex;
+  min-width:0;
   gap:5px;
   flex-wrap:wrap
 }
@@ -228,11 +242,14 @@ useSearchReveal('plans',async(hit,isCurrent)=>{if(periods.includes(hit.meta.peri
   align-items:center;
   gap:7px;
   font-size:11px;
-  color:hsl(var(--muted-foreground))
+  color:hsl(var(--muted-foreground));
+  white-space:nowrap;
+  min-height:36px
 }
 .switch-track {
   width:28px;
   height:16px;
+  flex-shrink:0;
   border-radius:20px;
   background:hsl(var(--muted));
   padding:3px
@@ -266,13 +283,16 @@ useSearchReveal('plans',async(hit,isCurrent)=>{if(periods.includes(hit.meta.peri
   gap:6px
 }
 .task-row:hover,.task-row:focus-within {
-  background:hsl(var(--muted)/.5)
+  background:color-mix(in srgb,var(--workspace-surface) 94%,hsl(var(--foreground)) 6%);
+  border-color:hsl(var(--primary)/.24)
 }
 .task-row.completed {
-  background:hsl(var(--muted)/.25)
+  background:color-mix(in srgb,var(--workspace-surface) 93%,var(--plan-accent) 7%);
+  border-color:hsl(var(--primary)/.16)
 }
 .task-row.completed:hover,.task-row.completed:focus-within {
-  background:hsl(var(--muted)/.5)
+  background:color-mix(in srgb,var(--workspace-surface) 88%,var(--plan-accent) 12%);
+  border-color:hsl(var(--primary)/.28)
 }
 .task-check {
   height:19px;
@@ -306,7 +326,7 @@ useSearchReveal('plans',async(hit,isCurrent)=>{if(periods.includes(hit.meta.peri
   margin-top:5px
 }
 .completed .task-content>span {
-  color:hsl(var(--muted-foreground));
+  color:color-mix(in srgb,hsl(var(--foreground)) 80%,hsl(var(--muted-foreground)) 20%);
   text-decoration:line-through
 }
 .task-actions {
@@ -447,6 +467,9 @@ button:disabled {
   outline:2px solid hsl(var(--primary));
   outline-offset:1px
 }
+@media(pointer:coarse) {
+  .history-switch { min-height:44px }
+}
 @container(max-width:640px) {
   .period-toolbar {
     gap:10px
@@ -456,9 +479,6 @@ button:disabled {
   }
   .period-tabs button {
     padding:6px 9px
-  }
-  .history-switch {
-    margin-left:auto
   }
   .archive-group summary span {
     float:none;
@@ -477,6 +497,7 @@ button:disabled {
   .add-button { padding-inline:12px }
   .period-tabs { flex-wrap:nowrap; overflow-x:auto; padding:3px; max-width:100% }
   .period-tabs button { white-space:nowrap }
+  .period-view-controls { flex-basis:100%; gap:8px }
 }
 @container(max-width:310px) {
   .capture input { padding-inline:7px; font-size:14px }
@@ -563,7 +584,4 @@ button:disabled {
 .task-list[data-card-layout="grid"] .task-row { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:8px; min-height:105px; padding:12px }
 .task-list[data-card-layout="grid"] .task-actions { grid-column:2; justify-content:flex-end; flex-wrap:wrap; align-self:end }
 .task-list[data-card-layout="grid"] .plan-note-panel { grid-column:1/-1 }
-.task-list[data-card-layout="compact"] { gap:3px }
-.task-list[data-card-layout="compact"] .task-row { padding-block:4px; gap:6px }
-.task-list[data-card-layout="compact"] .task-content .plan-note-preview { display:none }
 </style>

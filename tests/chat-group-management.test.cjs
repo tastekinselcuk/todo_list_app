@@ -125,7 +125,7 @@ test('contact drawer renders verified profile, dismisses on backdrop and rejects
  const events=[], ex={}
  let profileReads=0
  vm.runInNewContext(ts.transpileModule(panelSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{exports:ex,require:n=>({
-   vue,'lucide-vue-next':new Proxy({},{get:()=>placeholder}),'vue-i18n':{useI18n:()=>({locale:vue.ref('en')})},
+   vue,'lucide-vue-next':new Proxy({},{get:(_,name)=>({setup:()=>()=>vue.h('span',{'data-icon':String(name)})})}),'vue-i18n':{useI18n:()=>({locale:vue.ref('en')})},
    '@/stores/profile':{useProfileStore:()=>({getPublicProfile:async()=>{profileReads++;return {profile:{id:BOB,bio:'Approved public bio'}}},getPublicProfileByUsername:async()=>({profile:null})})}
  }[n]||require(n)),console})
  const app=renderer.createApp({setup:()=>()=>vue.h(ex.default,{conversation:conv.value,messages:[],onProfile:id=>events.push(id),onClose:()=>events.push('closed')})})
@@ -134,7 +134,11 @@ test('contact drawer renders verified profile, dismisses on backdrop and rejects
   assert.ok(doc.querySelector('[role=dialog]'))
   const profileButton=Array.from(doc.querySelectorAll('button')).find(b=>b.textContent.includes('View profile'))
   assert.ok(profileButton);assert.equal(profileButton.disabled,false);assert.equal(profileReads,1)
+  const muteButton=doc.querySelector('button[aria-label="Mute notifications"]')
+  assert.ok(muteButton.querySelector('[data-icon="Bell"]'))
   conv.value={...conv.value,muted:true};await vue.nextTick();await new Promise(setImmediate);await vue.nextTick()
+  assert.equal(muteButton.getAttribute('aria-label'),'Unmute notifications')
+  assert.ok(muteButton.querySelector('[data-icon="BellOff"]'))
   assert.equal(profileReads,1);assert.equal(doc.body.contains(profileButton),true);assert.equal(profileButton.disabled,false)
   profileButton.click();assert.deepEqual(events,[BOB])
   doc.querySelector('main > div').click();assert.deepEqual(events,[BOB,'closed'])

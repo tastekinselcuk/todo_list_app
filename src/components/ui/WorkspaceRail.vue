@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { BarChart3, BookOpen, CalendarDays, ChevronsLeft, ChevronsRight, Heart, MessageSquare, NotebookPen, PanelLeft, Radio, Search, Settings2, Trash2, Wallet, X } from 'lucide-vue-next'
+import { BookOpen, CalendarDays, ChevronsLeft, ChevronsRight, Heart, MessageSquare, NotebookPen, PanelLeft, Radio, Search, Settings2, Trash2, Wallet, X } from 'lucide-vue-next'
 import type { WorkspaceSectionId } from '@/lib/workspaceSections'
 import { useWorkspaceTabsStore, workspaceTab, type TabSection } from '@/stores/workspaceTabs'
 import { useWorkspaceDraft } from '@/lib/workspaceScope'
 import WorkspacePicker from './WorkspacePicker.vue'
 
 const props = withDefaults(defineProps<{ modelValue: string; activeView?: string; enabled?: string[]; workspaceName?: string; activePage?: 'workspace' | 'voice' | 'chat' | 'analytics' | 'settings' | 'profile'; chatUnreadCount?: number }>(),{enabled:()=>[], activePage:'workspace', chatUnreadCount:0})
-const emit = defineEmits<{ 'update:modelValue': [id: string, view?: string]; search: []; manage: []; trash: []; voice: []; chat: []; analytics: []; settings: [] }>()
+const emit = defineEmits<{ 'update:modelValue': [id: string, view?: string]; search: []; manage: []; trash: []; voice: []; chat: []; settings: [] }>()
 const { t } = useI18n()
 const layout = useWorkspaceTabsStore()
 const sections = computed(() => layout.sections(props.enabled).filter(section => layout.dragging || section.tabs.length))
@@ -113,16 +113,15 @@ function closeMobile() {
   mobileOpen.value = false; drawer.value?.close(); restoreScroll()
   if (!disposed) (previousFocus?.isConnected ? previousFocus : mobileTrigger.value)?.focus({ preventScroll: true })
 }
-function action(name: 'search' | 'manage' | 'trash' | 'voice' | 'chat' | 'analytics' | 'settings') {
+function action(name: 'search' | 'manage' | 'trash' | 'voice' | 'chat' | 'settings') {
   closeMobile()
-  if (name === 'voice' || name === 'chat' || name === 'analytics' || name === 'settings') desktopPicker.value?.close()
+  if (name === 'voice' || name === 'chat' || name === 'settings') desktopPicker.value?.close()
   else closeDesktop()
   if (name === 'search') emit('search')
   else if (name === 'manage') emit('manage')
   else if (name === 'trash') emit('trash')
   else if (name === 'voice') emit('voice')
   else if (name === 'chat') emit('chat')
-  else if (name === 'analytics') emit('analytics')
   else emit('settings')
 }
 function drawerKeys(event: KeyboardEvent) {
@@ -206,7 +205,6 @@ onBeforeUnmount(() => {
     <footer class="rail-footer">
       <button type="button" class="rail-action" :aria-label="t('workspaceNav.search')" @click="action('search')" @pointerenter="showTooltip($event, t('workspaceNav.search'), searchShortcut)" @pointerleave="hideTooltip" @focusin="focusTooltip($event, t('workspaceNav.search'), searchShortcut)" @focusout="hideTooltip"><Search :size="19" :stroke-width="1.65" /><span>{{ t('workspaceNav.search') }}</span><kbd>{{ searchShortcut }}</kbd></button>
       <button type="button" class="rail-action" :aria-label="t('workspaceNav.trash')" @click="action('trash')" @pointerenter="showTooltip($event, t('workspaceNav.trash'))" @pointerleave="hideTooltip" @focusin="focusTooltip($event, t('workspaceNav.trash'))" @focusout="hideTooltip"><Trash2 :size="18" :stroke-width="1.65" /><span>{{ t('workspaceNav.trash') }}</span></button>
-      <button type="button" class="rail-action" :class="{ 'is-active': activePage === 'analytics' }" :aria-current="activePage === 'analytics' ? 'page' : undefined" :aria-label="t('app.analytics')" @click="action('analytics')" @pointerenter="showTooltip($event, t('app.analytics'))" @pointerleave="hideTooltip" @focusin="focusTooltip($event, t('app.analytics'))" @focusout="hideTooltip"><BarChart3 :size="19" :stroke-width="1.65" /><span>{{ t('app.analytics') }}</span></button>
       <button type="button" class="rail-action" :class="{ 'is-active': activePage === 'settings' }" :aria-current="activePage === 'settings' ? 'page' : undefined" :aria-label="t('app.settings')" @click="action('settings')" @pointerenter="showTooltip($event, t('app.settings'))" @pointerleave="hideTooltip" @focusin="focusTooltip($event, t('app.settings'))" @focusout="hideTooltip"><Settings2 :size="19" :stroke-width="1.65" /><span>{{ t('app.settings') }}</span></button>
     </footer>
   </aside>
@@ -237,7 +235,7 @@ onBeforeUnmount(() => {
           <button type="button" data-drawer-voice class="rail-module" :class="{ 'is-active': activePage === 'voice' }" :aria-current="activePage === 'voice' ? 'page' : undefined" @click="action('voice')"><Radio :size="19" :stroke-width="1.65" /><span>{{ t('voiceRooms.title') }}</span></button>
           <button type="button" data-drawer-chat class="rail-module" :class="{ 'is-active': activePage === 'chat' }" :aria-current="activePage === 'chat' ? 'page' : undefined" @click="action('chat')"><MessageSquare :size="19" :stroke-width="1.65" /><span>{{ t('chat.navTitle') }}</span><span v-if="chatUnreadCount > 0" class="rounded-full bg-primary px-1.5 py-0.2 text-[10px] font-semibold text-primary-foreground">{{ chatUnreadCount > 99 ? '99+' : chatUnreadCount }}</span></button>
         </div>
-        <footer class="drawer-footer"><button type="button" @click="action('search')"><Search :size="18" />{{ t('workspaceNav.search') }}</button><button type="button" @click="action('trash')"><Trash2 :size="18" />{{ t('workspaceNav.trash') }}</button><button type="button" :class="{ 'is-active': activePage === 'analytics' }" :aria-current="activePage === 'analytics' ? 'page' : undefined" @click="action('analytics')"><BarChart3 :size="18" />{{ t('app.analytics') }}</button><button type="button" :class="{ 'is-active': activePage === 'settings' }" :aria-current="activePage === 'settings' ? 'page' : undefined" @click="action('settings')"><Settings2 :size="18" />{{ t('app.settings') }}</button></footer>
+        <footer class="drawer-footer"><button type="button" @click="action('search')"><Search :size="18" />{{ t('workspaceNav.search') }}</button><button type="button" @click="action('trash')"><Trash2 :size="18" />{{ t('workspaceNav.trash') }}</button><button type="button" :class="{ 'is-active': activePage === 'settings' }" :aria-current="activePage === 'settings' ? 'page' : undefined" @click="action('settings')"><Settings2 :size="18" />{{ t('app.settings') }}</button></footer>
       </div>
     </dialog>
   </Teleport>

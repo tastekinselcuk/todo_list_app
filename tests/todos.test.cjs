@@ -149,7 +149,7 @@ const settle = async () => { await new Promise(resolve => setImmediate(resolve))
 function setupState(file, store, props = {}, viewer = false, globals = {}) {
   const toasts = [], events = []
   const dependencies = {
-    '@/lib/workspaceScope': { useModuleLoad: callback => vue.onMounted(callback), useModuleAccess: () => ({ canWrite: vue.computed(() => !viewer) }), useWorkspaceDraft: (_key, value) => vue.ref(copy(value)) },
+    '@/lib/workspaceScope': { useModuleLoad: callback => vue.onMounted(callback), useModuleAccess: () => ({ canWrite: vue.computed(() => !viewer) }), useWorkspaceDraft: (key, value) => vue.ref(copy(globals.workspaceDrafts?.[key] ?? value)) },
     '@/features/todos/stores/todo': { useTodoStore: () => store, TODO_TITLE_MAX_LENGTH:120 },
     '@/stores/ui': { useUIStore: () => ({ addToast: (...args) => toasts.push(args), showConfirm: async () => assert.fail('note deletion must not open a confirmation') }) },
     'vue-i18n': { useI18n: () => ({ t: key => key, locale: vue.ref('tr') }) },
@@ -880,11 +880,13 @@ test('detailed note view preference does not alter grouped/filtered ordering or 
   await settle()
   const original=f.state.filteredTodosArray.value.map(todo=>todo.id)
   const callCount=h.calls.length
-  for(const mode of ['grid','compact','list']){
+  for(const mode of ['grid','list']){
    f.state.layout.value=mode
    assert.equal(f.state.layoutDraft.value,mode)
    assert.deepEqual(f.state.filteredTodosArray.value.map(todo=>todo.id),original)
   }
+  f.state.layout.value='compact'
+  assert.equal(f.state.layoutDraft.value,'list')
   f.state.layoutDraft.value='invalid'
   assert.equal(f.state.layout.value,'list')
   f.state.isGrouped.value=true
@@ -892,4 +894,30 @@ test('detailed note view preference does not alter grouped/filtered ordering or 
   assert.equal(f.state.groupedTodos.value.reduce((n,g)=>n+g.todos.length,0),original.length)
   assert.equal(h.calls.length,callCount)
  }finally{f.app.unmount()}
+})
+
+
+test('detailed notes migrate obsolete layout preferences without altering grid dimensions',async()=>{
+ const h=fixture()
+ for(const [stored,expected] of [['compact','list'],['grid','grid'],['list','list'],['invalid','list']]){
+  const f=setupState('src/features/todos/components/TodoBoard.vue',h.store,{},false,{workspaceDrafts:{'todo-card-layout':stored}})
+  try {
+   await settle()
+   assert.equal(f.state.layout.value,expected)
+   assert.equal(f.state.layoutDraft.value,expected)
+  }finally{f.app.unmount()}
+ }
+ const src=fs.readFileSync('src/features/todos/components/TodoBoard.vue','utf8')
+ assert.doesNotMatch(src,/cardLayoutCompact|data-card-layout="compact"/)
+ assert.match(src,/grid-template-columns:repeat\(auto-fill,minmax\(min\(100%,22rem\),1fr\)\); gap:10px/)
+})
+
+test('detailed notes retain theme-based readable hover and completed styling',()=>{
+ const card=fs.readFileSync('src/features/todos/components/TodoCard.vue','utf8')
+ assert.match(card,/note-card\.is-complete[\s\S]*?--note-surface: color-mix\(in srgb, hsl\(var\(--card\)\) 70%, hsl\(var\(--muted\)\)\)/)
+ assert.match(card,/\.note-card:hover,\.note-card:focus-within[\s\S]*?background:color-mix\(in srgb, var\(--note-surface\) 95%, hsl\(var\(--foreground\)\)\)/)
+ assert.match(card,/note-card\.is-complete \.note-heading \{ color:color-mix/)
+ assert.match(card,/note-preview[^\n]*color:color-mix/)
+ assert.match(card,/'line-through':todo\.completed/)
+ assert.match(card,/prefers-reduced-motion:reduce/)
 })

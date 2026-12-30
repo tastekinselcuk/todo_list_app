@@ -101,7 +101,7 @@ function harness(authOverride) {
     '@/lib/workspaceSections': workspaceSections, '@/lib/workspaceNavigation': workspaceNavigation,
     '@/stores/workspaceTabs': { useWorkspaceTabsStore: () => ({ isModulePromoted: () => false }) },
     '@/lib/publicProfile': { PUBLIC_PROFILE_EVENT: 'app-open-public-profile', openPublicProfile() {} },
-    '@/lib/appRouter': appRouter,
+    '@/lib/appRouter': {...appRouter,readBrowserPath:()=>window.location?.pathname||'/'},
     '@/features/analytics/lib/focusService': { focusJournal: () => undefined },
     '@/lib/supabase': { supabase: { rpc: async () => ({error:{code:'PGRST202'}}) } },
     '@/views/VoiceRoomsView.vue': { __esModule:true,default: placeholder('Voice Rooms') },
@@ -110,9 +110,9 @@ function harness(authOverride) {
     '@/views/ProfileView.vue': { __esModule:true,default: placeholder('Profile') },
     '@/views/WorkspaceCustomizer.vue': { __esModule:true,default: placeholder('Settings') },
     '@/components/ui/WorkspaceSearch.vue': { default: placeholder('Search') },
-    '@/components/ui/WorkspaceRail.vue': { default: {props:['modelValue','enabled','activePage','chatUnreadCount'],emits:['update:modelValue','search','trash','voice','chat','analytics','settings','manage'],setup(props,{emit}){return()=>vue.h('aside',{'data-workspace-rail':'', 'data-active-page':props.activePage},[
+    '@/components/ui/WorkspaceRail.vue': { default: {props:['modelValue','enabled','activePage','chatUnreadCount'],emits:['update:modelValue','search','trash','voice','chat','settings','manage'],setup(props,{emit}){return()=>vue.h('aside',{'data-workspace-rail':'', 'data-active-page':props.activePage},[
       ...workspaceSections.getWorkspaceSections(props.enabled).map(section=>vue.h('button',{'aria-label':`workspaceNav.sections.${section.id}`,'aria-current':props.activePage==='workspace'&&workspaceSections.workspaceSectionFor(props.modelValue)===section.id?'page':undefined,onClick:()=>emit('update:modelValue',workspaceSections.chooseWorkspaceSectionModule(section))},section.id)),
-      ...['voice','chat','search','trash','analytics','settings'].map(action=>vue.h('button',{'aria-label':action==='voice'?'voiceRooms.title':action==='chat'?'chat.navTitle':['analytics','settings'].includes(action)?`app.${action}`:`workspaceNav.${action}`,'aria-current':props.activePage===action?'page':undefined,onClick:()=>emit(action)},action))
+      ...['voice','chat','search','trash','settings'].map(action=>vue.h('button',{'aria-label':action==='voice'?'voiceRooms.title':action==='chat'?'chat.navTitle':action==='settings'?`app.${action}`:`workspaceNav.${action}`,'aria-current':props.activePage===action?'page':undefined,onClick:()=>emit(action)},action))
     ])}} },
     '@/components/ui/WorkspaceModulePicker.vue': { default: placeholder('Module picker') },
     '@/views/WorkspaceTabs.vue': { default: placeholder('Workspace') }, '@/views/LoginSignup.vue': { default: placeholder('Login') },
@@ -155,6 +155,7 @@ function harness(authOverride) {
   const text = node => String(node?.text || '') + (node?.children || []).map(text).join('')
   const click = node => { assert.ok(node, 'interactive node exists'); node.props.onClick?.({}) }
   return { root, renderer, component, dependencies, globals, enabled, intervals, documentListeners, listeners, window, find, text, click,
+    goToPath(path){window.location={...window.location,pathname:path};listeners.get('popstate')?.()},
     advance(ms) { clock += ms; for (const callback of intervals.values()) callback() },
     scrollTo(y) { window.scrollY = y; listeners.get('scroll')?.(); for (const [id, callback] of frames) { frames.delete(id); callback() } },
   }
@@ -304,9 +305,10 @@ test('the fixed sidebar survives page changes while the docked timer keeps runni
   h.click(h.find(node=>node.props['aria-label']==='pomodoro.expandToNavbar'));await settle()
   assert.equal(h.find(node=>node.props['data-app-navigation']!==undefined),undefined)
   for(const view of ['settings','analytics']){
-   h.click(h.find(node=>node.props['aria-label']===`app.${view}`));await settle()
+   if(view==='analytics')h.goToPath('/analytics');else h.click(h.find(node=>node.props['aria-label']===`app.${view}`));await settle()
    assert.equal(h.find(node=>node.props['data-workspace-rail']!==undefined),rail,'the same sidebar stays mounted')
-   assert.equal(h.find(node=>node.props['aria-label']===`app.${view}`).props['aria-current'],'page')
+   if(view==='analytics')assert.equal(h.find(node=>node.props['aria-label']==='app.analytics'),undefined);else assert.equal(h.find(node=>node.props['aria-label']===`app.${view}`).props['aria-current'],'page')
+   assert.equal(rail.props['data-active-page'],view)
    assert.equal(h.find(node=>node.props['aria-label']==='workspaceNav.sections.notes').props['aria-current'],undefined)
    assert.equal(h.intervals.size,1);h.advance(5_000);await settle()
   }
@@ -315,7 +317,7 @@ test('the fixed sidebar survives page changes while the docked timer keeps runni
   assert.equal(rail.props.inert,undefined,'sidebar stays usable while the dock hides')
   h.scrollTo(290);await settle();assert.equal(h.find(node=>node.props['data-pomodoro-navigation']!==undefined).props.inert,false)
   h.click(h.find(node=>node.props['aria-label']==='pomodoro.collapse'));await settle()
-  assert.equal(h.find(node=>node.props['aria-label']==='app.analytics').props['aria-current'],'page','undocking stays on the current page')
+  assert.equal(rail.props['data-active-page'],'analytics','undocking stays on the current page')
   assert.ok(h.find(node=>node.props['data-teleport']==='compact'));assert.equal(h.intervals.size,1)
   h.click(h.find(node=>node.props['aria-label']==='pomodoro.hidePanel'));await settle()
   assert.equal(h.find(node=>node.props.id==='pomodoro-panel'),undefined)
@@ -511,7 +513,7 @@ test('workspace and standalone pages use stable widths without a size switch',as
     assert.equal(layout().props['data-workspace-wide'],undefined)
     assert.doesNotMatch(fs.readFileSync('src/views/WorkspaceTabs.vue','utf8'),/workspace-width-button|isFullScreen/)
     for(const view of ['app.analytics','app.settings']){
-      h.click(h.find(node=>node.props['aria-label']===view));await settle()
+      if(view==='app.analytics')h.goToPath('/analytics');else h.click(h.find(node=>node.props['aria-label']===view));await settle()
       assert.equal(layout().props['data-page-layout'],'')
       assert.equal(layout().props['data-workspace-wide'],undefined)
     }
@@ -840,7 +842,7 @@ test('global search and trash open after the workspace mounts from analytics and
  const app=h.renderer.createApp(h.component('src/App.vue'));app.config.globalProperties.$t=key=>key
  try{
   app.mount(h.root);await settle()
-  h.click(h.find(node=>node.props['aria-label']==='app.analytics'));await settle()
+  h.goToPath('/analytics');await settle()
   h.click(h.find(node=>node.props['aria-label']==='workspaceNav.search'));await settle();await settle()
   assert.deepEqual(calls,['search']);assert.deepEqual(propsSeen.at(-1),{module:'tasks',view:'calendar'})
   h.click(h.find(node=>node.props['aria-label']==='app.settings'));await settle()
@@ -849,7 +851,7 @@ test('global search and trash open after the workspace mounts from analytics and
   h.click(h.find(node=>node.props['aria-label']==='app.settings'));await settle()
   let prevented=0;h.listeners.get('keydown')({key:'k',ctrlKey:true,preventDefault(){prevented++}});await settle();await settle()
   assert.equal(prevented,1);assert.deepEqual(calls,['search','trash','search'])
-  h.click(h.find(node=>node.props['aria-label']==='app.analytics'));await settle()
+  h.goToPath('/analytics');await settle()
   h.click(h.find(node=>node.props['aria-label']==='workspaceNav.search'))
   h.click(h.find(node=>node.props['aria-label']==='app.settings'));await settle();await settle()
   assert.deepEqual(calls,['search','trash','search'],'a quick switch cancels a queued search')

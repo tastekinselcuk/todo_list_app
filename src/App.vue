@@ -19,7 +19,7 @@
 
   <div v-else :data-app-screen="currentView" class="bg-gradient-to-br from-background to-muted relative selection:bg-primary/30" :class="currentView === 'chat' ? 'h-dvh max-h-dvh overflow-hidden' : 'min-h-screen'">
     
-    <WorkspaceRail :model-value="currentWorkspaceModule" :active-view="currentWorkspaceView || targetWorkspaceView" :active-page="currentView" :enabled="enabledModules" :workspace-name="workspaces.active?.name" :chat-unread-count="chatStore.totalUnreadCount" @update:model-value="goToWorkspace" @search="openWorkspaceAction('search')" @trash="openWorkspaceAction('trash')" @voice="navigate('voice')" @chat="navigate('chat')" @analytics="navigate('analytics')" @settings="navigate('settings')" @manage="openWorkspaceSettings" />
+    <WorkspaceRail :model-value="currentWorkspaceModule" :active-view="currentWorkspaceView || targetWorkspaceView" :active-page="currentView" :enabled="enabledModules" :workspace-name="workspaces.active?.name" :chat-unread-count="chatStore.totalUnreadCount" @update:model-value="goToWorkspace" @search="openWorkspaceAction('search')" @trash="openWorkspaceAction('trash')" @voice="navigate('voice')" @chat="navigate('chat')" @settings="navigate('settings')" @manage="openWorkspaceSettings" />
 
     <Teleport :to="actionsHost" :disabled="!actionsHost">
       <UserProfileMenu :class="{ 'app-profile': !actionsHost }" :active-view="currentView" :visible="!!actionsHost || isNavbarVisible" :embedded="!!actionsHost" :docked="isTimerDocked" @profile="openProfile()" @settings="navigate('settings')" @edit="openProfile()" @logout="handleLogout('local')" @reveal="revealNavigation">

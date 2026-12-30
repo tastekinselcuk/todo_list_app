@@ -558,7 +558,7 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
   })
 
   const placeholder = { setup: () => () => vue.h('span') }
-  const iconsProxy = new Proxy({}, { get: () => placeholder })
+  const iconsProxy = new Proxy({}, { get: (_, name) => ({ setup: () => () => vue.h('span', {'data-icon': String(name)}) }) })
   const profileNavigation = []
   const teamsStoreStub = vue.reactive({
     teams: [{id:'synthetic-team', name:'QA group', description:'', member_count:2, members:[], avatar_tone:'indigo',avatar_url:'https://example.invalid/group.png',my_role:'member'}],
@@ -642,7 +642,15 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
     async deleteMessage() { return { success: true } },
     async toggleReaction() { return { success: true } },
     async togglePinMessage() { return { success: true } },
-    async updateConversationState() { return { success: true } },
+    async updateConversationState(id, patch) {
+      if(patch.muted !== undefined) return new Promise(resolve=> {
+        this.finishMute = success=> {
+          if(success) this.conversations.find(c=>c.id===id).muted=patch.muted
+          resolve({success,code:success?'':'CHAT_SETUP_REQUIRED'})
+        }
+      })
+      return {success:true}
+    },
     async loadCustomLists() {},
     async createCustomList() { return { success: true } },
     async deleteCustomList() { return { success: true } },
@@ -755,6 +763,11 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
     const composer = () => doc.querySelector('[data-chat-composer]')
     assert.ok(composer())
     assert.equal(composer().disabled,false)
+    assert.equal(doc.querySelector('[data-chat-header-avatar]').disabled,true)
+    assert.equal(doc.querySelector('[data-chat-header-info]').tagName,'BUTTON')
+    assert.equal(doc.querySelector('[data-chat-header-info]').contains(doc.querySelector('[data-chat-header-avatar]')),false)
+    assert.ok(doc.querySelector('[data-chat-header-info]').classList.contains('self-stretch'))
+    assert.ok(doc.querySelector('[data-chat-header-info]').classList.contains('flex-1'))
     conv.avatar_url = 'https://example.invalid/photo.png'
     await vue.nextTick()
     doc.querySelector('[data-chat-header-avatar]').click()
@@ -825,6 +838,28 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
     await new Promise(setImmediate); await vue.nextTick()
     assert.ok(doc.querySelector('[data-shared-conversation="conv-1"]'))
     assert.ok(doc.querySelector('[role="dialog"][aria-label="Group info"] .h-dvh'))
+    const groupMute=()=>doc.querySelector('[role="dialog"] button[aria-label="Mute notifications"],[role="dialog"] button[aria-label="Unmute notifications"]')
+    const muteButton=groupMute()
+    assert.equal(muteButton.getAttribute('aria-label'),'Mute notifications')
+    assert.ok(muteButton.querySelector('[data-icon="Bell"]'))
+    muteButton.click();await vue.nextTick()
+    assert.equal(groupMute(),muteButton)
+    assert.equal(muteButton.getAttribute('aria-label'),'Unmute notifications')
+    assert.ok(muteButton.querySelector('[data-icon="BellOff"]'))
+    assert.equal(muteButton.disabled,true)
+    chatStoreStub.finishMute(false);await new Promise(setImmediate);await vue.nextTick()
+    assert.equal(muteButton.getAttribute('aria-label'),'Mute notifications')
+    assert.ok(muteButton.querySelector('[data-icon="Bell"]'))
+    assert.equal(muteButton.disabled,false)
+    muteButton.click();await vue.nextTick()
+    chatStoreStub.finishMute(true);await new Promise(setImmediate);await vue.nextTick()
+    assert.equal(muteButton.getAttribute('aria-label'),'Unmute notifications')
+    assert.ok(muteButton.querySelector('[data-icon="BellOff"]'))
+    assert.equal(muteButton.disabled,false)
+    muteButton.click();await vue.nextTick()
+    chatStoreStub.finishMute(true);await new Promise(setImmediate);await vue.nextTick()
+    assert.equal(muteButton.getAttribute('aria-label'),'Mute notifications')
+    assert.ok(muteButton.querySelector('[data-icon="Bell"]'))
     const loadCount = teamsStoreStub.loads
     chatStoreStub.conversations[0] = {...chatStoreStub.conversations[0], live_focus_count:1}
     await vue.nextTick()
