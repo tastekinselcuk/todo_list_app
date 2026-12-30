@@ -509,6 +509,18 @@ test('reliable send and history cursor preserve exact order, replay once, and re
     const a=await user(A,send,[conv,LEASE_A,'reliable first'])
     const b=await user(A,send,[conv,LEASE_A,'reliable first'])
     assert.equal(a.id,b.id)
+    // The retry ledger is default-deny at both the RLS and privilege layers.
+    // Its owner-matched SECURITY DEFINER RPC must still replay successfully.
+    const ledger=(await admin(`select c.relrowsecurity as rls,c.relforcerowsecurity as forced,
+      c.relowner=(select proowner from pg_proc where oid='public.send_chat_message_reliable(uuid,uuid,text,uuid,text,uuid,text,text)'::regprocedure) as same_owner,
+      not has_table_privilege('anon',c.oid,'select') and not has_table_privilege('authenticated',c.oid,'select') as private_read,
+      not has_table_privilege('anon',c.oid,'insert') and not has_table_privilege('authenticated',c.oid,'insert') as private_write,
+      not exists(select 1 from pg_policy p where p.polrelid=c.oid) as default_deny
+      from pg_class c where c.oid='private.chat_send_keys'::regclass`))[0]
+    assert.deepEqual(ledger,{rls:true,forced:false,same_owner:true,private_read:true,private_write:true,default_deny:true})
+    assert.equal((await admin('select count(*)::int n from private.chat_send_keys'))[0].n,1)
+    await as(A);await assert.rejects(db.query('select * from private.chat_send_keys'),/permission denied/)
+    await as(null,'anon');await assert.rejects(db.query('select * from private.chat_send_keys'),/permission denied/)
     assert.equal((await admin("select count(*)::int n from public.chat_messages where conversation_id=$1",[conv]))[0].n,1)
     assert.equal((await admin("select count(*)::int n from public.notifications where payload->>'message_id'=$1",[a.id]))[0].n,1)
     await as(A); await assert.rejects(db.query(send,[conv,LEASE_A,'different']),/CLIENT_KEY_CONFLICT/)
