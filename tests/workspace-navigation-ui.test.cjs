@@ -30,7 +30,7 @@ function fixture({mobile=false,cache=new Map(),storageFailed=false}={}){
  const Rail=compile('WorkspaceRail'),Picker=compile('WorkspaceModulePicker'),enabled=vue.ref(deps['./moduleCatalog'].moduleCatalog.map(item=>item.id))
  const choose=(module,view)=>{props.page='workspace';events.push(['module',module]);props.module=module;props.view=view||''}
  const app=renderer.createApp({setup:()=>()=>vue.h('header',[
-  vue.h(Rail,{modelValue:props.module,activeView:props.view,activePage:props.page,enabled:enabled.value,workspaceName:workspaces.active?.name,'onUpdate:modelValue':choose,onSearch:()=>events.push(['search']),onTrash:()=>events.push(['trash']),onManage:()=>events.push(['manage']),onAnalytics:()=>{props.page='analytics';events.push(['analytics'])},onSettings:()=>{props.page='settings';events.push(['settings'])}}),
+  vue.h(Rail,{modelValue:props.module,activeView:props.view,activePage:props.page,enabled:enabled.value,workspaceName:workspaces.active?.name,'onUpdate:modelValue':choose,onSearch:()=>events.push(['search']),onTrash:()=>events.push(['trash']),onManage:()=>events.push(['manage']),onSettings:()=>{props.page='settings';events.push(['settings'])}}),
   vue.h(Picker,{modelValue:props.module,enabled:enabled.value,activeView:props.view,'onUpdate:modelValue':choose,onNavigate:(module,view)=>{props.module=module;props.view=view;events.push(['view',module,view])}}),
  ])})
  app.mount(doc.querySelector('main'))
@@ -148,39 +148,46 @@ test('touch opening the workspace menu avoids the keyboard and viewport changes 
 })
 
 
-test('the same desktop rail keeps its pin and entries while only the active page changes',async()=>{
+test('desktop rail footer contains only search, trash and settings in order; analytics page remains supported',async()=>{
  const f=fixture();try{
-  const rail=f.doc.querySelector('.workspace-rail'),buttons=()=>Array.from(rail.querySelectorAll('nav button,.rail-footer button'))
-  const labels=buttons().map(button=>button.getAttribute('aria-label'))
-  assert.deepEqual(labels.slice(-2),['app.analytics','app.settings'])
+  const rail=f.doc.querySelector('.workspace-rail')
+  const buttons=()=>Array.from(rail.querySelectorAll('.rail-footer button'))
+  const labels=()=>buttons().map(button=>button.getAttribute('aria-label'))
+  assert.deepEqual(labels(),['workspaceNav.search','workspaceNav.trash','app.settings'])
+  assert.equal(rail.querySelector('[aria-label="app.analytics"]'),null)
   rail.querySelector('.rail-mark').click();await f.flush();assert.equal(rail.hasAttribute('data-pinned-open'),true)
-  for(const page of ['analytics','settings']){
-   rail.querySelector(`[aria-label="app.${page}"]`).click();await f.flush()
-   assert.equal(f.doc.querySelector('.workspace-rail'),rail)
-   assert.deepEqual(buttons().map(button=>button.getAttribute('aria-label')),labels)
-   assert.equal(rail.querySelectorAll('[aria-current="page"]').length,1)
-   assert.equal(rail.querySelector('[aria-current="page"]').getAttribute('aria-label'),`app.${page}`)
-   assert.equal(rail.hasAttribute('data-pinned-open'),true)
-  }
+  f.props.page='analytics';await f.flush()
+  assert.equal(rail.querySelectorAll('[aria-current="page"]').length,0)
+  buttons()[0].click();await f.flush();assert.deepEqual(f.events.at(-1),['search'])
+  buttons()[1].click();await f.flush();assert.deepEqual(f.events.at(-1),['trash'])
+  buttons()[2].click();await f.flush();assert.deepEqual(f.events.at(-1),['settings'])
+  assert.equal(f.doc.querySelector('.workspace-rail'),rail)
+  assert.deepEqual(labels(),['workspaceNav.search','workspaceNav.trash','app.settings'])
+  assert.equal(rail.querySelector('[aria-current="page"]').getAttribute('aria-label'),'app.settings')
+  assert.equal(rail.hasAttribute('data-pinned-open'),true)
   rail.querySelector('[data-section="notes"]').click();await f.flush()
   assert.equal(rail.querySelector('[aria-current="page"]').getAttribute('data-section'),'notes')
  }finally{f.close()}
 })
 
-test('mobile analytics and settings actions close the drawer and highlight the chosen page',async()=>{
+test('mobile footer preserves search and trash and places settings last; each closes drawer',async()=>{
  const f=fixture({mobile:true});try{
   const trigger=f.doc.querySelector('.rail-mobile-trigger'),drawer=f.doc.querySelector('.rail-drawer')
-  for(const page of ['analytics','settings']){
+  for(const [label,action] of [['workspaceNav.search','search'],['workspaceNav.trash','trash'],['app.settings','settings']]){
    trigger.focus();trigger.click();await f.flush()
-   const button=Array.from(drawer.querySelectorAll('.drawer-footer button')).find(button=>button.textContent.includes(`app.${page}`))
+   const buttons=Array.from(drawer.querySelectorAll('.drawer-footer button'))
+   assert.deepEqual(buttons.map(button=>button.textContent.trim()),['workspaceNav.search','workspaceNav.trash','app.settings'])
+   const button=buttons.find(button=>button.textContent.includes(label))
    button.click();await f.flush()
+   assert.deepEqual(f.events.at(-1),[action])
    assert.equal(drawer.open,false);assert.equal(f.doc.body.style.overflow,'');assert.equal(f.doc.activeElement,trigger)
-   assert.equal(drawer.querySelectorAll('[aria-current="page"]').length,1)
-   assert.equal(button.getAttribute('aria-current'),'page')
+   if(action==='settings'){
+    assert.equal(drawer.querySelectorAll('[aria-current="page"]').length,1)
+    assert.equal(button.getAttribute('aria-current'),'page')
+   }
   }
  }finally{f.close()}
 })
-
 
 test('every main section can reorder sibling tabs by dragging without changing selection and restores each saved order',async()=>{
  const cache=new Map(),f=fixture({cache})

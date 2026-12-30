@@ -98,8 +98,10 @@ test('fixed sidebar keeps workspace groups on every page and clears their active
    f.props.activePage=page;await vue.nextTick()
    assert.deepEqual(copy(s.sections.value),sections)
    assert.equal(s.activeSection.value,page==='workspace'?'notes':undefined)
-   s.action(page==='workspace'?'search':page)
-   assert.deepEqual(f.events.at(-1),[page==='workspace'?'search':page])
+   if(page!=='analytics'){
+    s.action(page==='workspace'?'search':page)
+    assert.deepEqual(f.events.at(-1),[page==='workspace'?'search':page])
+   }
   }
   f.props.activePage='analytics';s.selectSection(s.sections.value.find(item=>item.id==='planning'))
   assert.deepEqual(f.events.at(-1),['update:modelValue','tasks'])

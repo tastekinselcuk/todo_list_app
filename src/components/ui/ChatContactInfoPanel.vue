@@ -20,7 +20,7 @@
       </section>
       <section class="grid gap-2 border-b border-border/50 p-4 text-sm">
         <button type="button" class="flex items-center justify-between rounded-lg px-3 py-2 hover:bg-muted" @click="$emit('search')"><span>{{ copy.search }}</span><Search class="h-4 w-4"/></button>
-        <button type="button" class="flex items-center justify-between rounded-lg px-3 py-2 hover:bg-muted" @click="$emit('mute')"><span>{{ conversation.muted ? copy.unmute : copy.mute }}</span><BellOff class="h-4 w-4"/></button>
+        <button type="button" class="flex items-center justify-between rounded-lg px-3 py-2 hover:bg-muted disabled:opacity-60" :disabled="mutePending" :aria-label="shownMuted ? copy.unmute : copy.mute" @click="$emit('mute')"><span>{{ shownMuted ? copy.unmute : copy.mute }}</span><BellOff v-if="shownMuted" class="h-4 w-4" aria-hidden="true"/><Bell v-else class="h-4 w-4" aria-hidden="true"/></button>
       </section>
       <section class="p-4"><slot>
         <h3 class="text-sm font-semibold">{{ copy.shared }}</h3>
@@ -34,18 +34,19 @@
 </template>
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { X, Search, BellOff } from 'lucide-vue-next'
+import { X, Search, Bell, BellOff } from 'lucide-vue-next'
 import type { ChatConversation, ChatMessage } from '@/stores/chat'
 import type { PublicProfile } from '@/stores/profile'
 import { useProfileStore } from '@/stores/profile'
 import { useI18n } from 'vue-i18n'
-const props = defineProps<{ conversation: ChatConversation; messages: ChatMessage[] }>()
+const props = withDefaults(defineProps<{ conversation: ChatConversation; messages: ChatMessage[]; muted?: boolean; mutePending?: boolean }>(), { muted: undefined })
 const emit = defineEmits<{ close: []; profile:[id:string]; search:[]; mute:[]; photo:[] }>()
 const store = useProfileStore()
 const { locale } = useI18n()
 const profile = ref<PublicProfile|null>(null)
 const pending = ref(false)
 const closeEl = ref<HTMLButtonElement>()
+const shownMuted = computed(() => props.muted ?? props.conversation.muted)
 let generation = 0
 const copy = computed(()=>locale.value==='tr' ? {
   heading:'Kişi bilgisi',photo:'Profil fotoğrafını büyüt',close:'Kapat',profile:'Profili görüntüle',loading:'Profil yükleniyor…',unavailable:'Profil bilgisi şu anda görüntülenemiyor.',

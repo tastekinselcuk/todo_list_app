@@ -268,7 +268,7 @@
                     <p class="truncate text-[13px] font-semibold leading-5 tracking-tight">{{ conv.title }}</p>
                     <Pin v-if="conv.pinned" class="h-3 w-3 shrink-0 text-primary/80" />
                     <Heart v-if="conv.favorited" class="h-3 w-3 shrink-0 fill-rose-500 text-rose-500" />
-                    <BellOff v-if="conv.muted" class="h-3 w-3 shrink-0 text-muted-foreground/70" />
+                    <BellOff v-if="displayedMuted(conv)" class="h-3 w-3 shrink-0 text-muted-foreground/70" />
                     <Ban v-if="conv.kind === 'dm' && conv.is_peer_blocked" class="h-3 w-3 shrink-0 text-destructive" />
                   </div>
                   <!-- Show timestamp ONLY if there is an actual message (no fake creation timestamps) -->
@@ -347,11 +347,13 @@
                   type="button"
                   data-conv-action="mute"
                   class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/65"
+                  :disabled="mutePending(conv)"
+                  :aria-label="displayedMuted(conv) ? uiCopy.unmuteConvAction : uiCopy.muteConvAction"
                   @click="runConvAction('mute', conv)"
                 >
-                  <BellOff v-if="!conv.muted" class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <BellOff v-if="displayedMuted(conv)" class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                   <Bell v-else class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                  <span>{{ conv.muted ? uiCopy.unmuteConvAction : uiCopy.muteConvAction }}</span>
+                  <span>{{ displayedMuted(conv) ? uiCopy.unmuteConvAction : uiCopy.muteConvAction }}</span>
                 </button>
 
                 <!-- 3. Sohbeti sabitle / Sabitlemeyi kaldır -->
@@ -540,15 +542,16 @@
 
         <template v-else>
           <!-- Clean Active Chat Header (Search + 3-Dot Menu, Above Message Stacking Context) -->
-          <header class="chat-detail-header relative z-30 flex min-h-[64px] shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/50 bg-card/95 px-5 py-3 backdrop-blur-md">
-            <div class="flex min-w-0 flex-1 items-stretch gap-3">
+          <header class="chat-detail-header relative z-30 flex min-h-[64px] shrink-0 items-center gap-2 border-b border-border/50 bg-card/95 px-5 py-3 backdrop-blur-md">
+            <div class="flex min-w-0 flex-1 self-stretch items-center gap-2">
               <button
                 type="button"
                 data-chat-header-avatar
-                class="relative shrink-0 outline-none transition-transform"
-                :class="selectedConv.kind === 'dm' || selectedConv.avatar_url ? 'cursor-pointer hover:scale-105' : 'cursor-default'"
-                :title="selectedConv.kind === 'dm' ? (selectedConv.avatar_url ? (locale==='tr'?'Profil fotoğrafını büyüt':'Enlarge profile photo') : (locale==='tr'?'Kişi bilgisi':'Contact info')) : selectedConv.avatar_url ? 'Fotoğrafı büyüt' : undefined"
-                @click="selectedConv.avatar_url ? openContactPhoto() : selectedConv.kind === 'dm' && selectedConv.peer_user_id ? openContactInfo() : selectedConv.team_id && openGroupInfo(selectedConv.team_id)"
+                class="relative shrink-0 rounded-full outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-primary enabled:hover:ring-2 enabled:hover:ring-primary/25 disabled:cursor-default"
+                :disabled="!selectedConv.avatar_url"
+                :title="locale==='tr'?'Fotoğrafı büyüt':'Enlarge photo'"
+                :aria-label="locale==='tr'?'Fotoğrafı büyüt':'Enlarge photo'"
+                @click="openContactPhoto()"
               >
                 <GroupAvatar
                   v-if="selectedConv.kind === 'team'"
@@ -576,8 +579,8 @@
                 />
               </button>
 
-              <component :is="(selectedConv.kind === 'dm' && selectedConv.peer_user_id) || selectedConv.team_id ? 'button' : 'div'" :type="(selectedConv.kind === 'dm' && selectedConv.peer_user_id) || selectedConv.team_id ? 'button' : undefined" data-chat-header-info class="min-w-0 flex-1 text-left rounded-lg px-1 py-0.5" :class="(selectedConv.kind === 'dm' && selectedConv.peer_user_id) || selectedConv.team_id ? 'hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-primary' : ''" :title="selectedConv.kind === 'dm' && selectedConv.peer_user_id ? (locale==='tr'?'Kişi bilgisi':'Contact info') : selectedConv.team_id ? groupText.info : undefined" @click="selectedConv.kind === 'dm' && selectedConv.peer_user_id ? openContactInfo() : selectedConv.team_id && openGroupInfo(selectedConv.team_id)">
-                <div class="flex items-center gap-2">
+              <component :is="(selectedConv.kind === 'dm' && selectedConv.peer_user_id) || selectedConv.team_id ? 'button' : 'div'" :type="(selectedConv.kind === 'dm' && selectedConv.peer_user_id) || selectedConv.team_id ? 'button' : undefined" data-chat-header-info class="flex min-w-0 flex-1 self-stretch flex-col justify-center rounded-xl px-2 py-1 text-left outline-none transition-colors motion-reduce:transition-none" :class="(selectedConv.kind === 'dm' && selectedConv.peer_user_id) || selectedConv.team_id ? 'cursor-pointer hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary' : ''" :title="selectedConv.kind === 'dm' && selectedConv.peer_user_id ? (locale==='tr'?'Kişi bilgisi':'Contact info') : selectedConv.team_id ? groupText.info : undefined" @click="selectedConv.kind === 'dm' && selectedConv.peer_user_id ? openContactInfo() : selectedConv.team_id && openGroupInfo(selectedConv.team_id)">
+                <div class="flex min-w-0 items-center gap-2">
                   <div
                     v-if="selectedConv.kind === 'dm' && selectedConv.peer_user_id"
                     class="flex min-w-0 items-center gap-2 text-left"
@@ -714,11 +717,13 @@
                   <button
                     type="button"
                     class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-foreground transition-colors hover:bg-muted/65"
+                    :disabled="mutePending(selectedConv)"
+                    :aria-label="displayedMuted(selectedConv) ? uiCopy.unmuteConvAction : uiCopy.muteConvAction"
                     @click="runConvAction('mute', selectedConv)"
                   >
-                    <BellOff v-if="!selectedConv.muted" class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    <BellOff v-if="displayedMuted(selectedConv)" class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                     <Bell v-else class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                    <span>{{ selectedConv.muted ? uiCopy.unmuteConvAction : uiCopy.muteConvAction }}</span>
+                    <span>{{ displayedMuted(selectedConv) ? uiCopy.unmuteConvAction : uiCopy.muteConvAction }}</span>
                   </button>
                   <button
                     type="button"
@@ -1739,7 +1744,7 @@
       </main>
     </section>
 
-    <ChatContactInfoPanel v-if="contactInfoOpen && selectedConv?.kind === 'dm'" :key="selectedConv.id" :conversation="selectedConv" :messages="chatStore.messages" @close="closeContactInfo" @profile="viewContactProfile" @search="openMessageSearchFromContact" @photo="openContactPhoto" @mute="runConvAction('mute', selectedConv)"><ChatSharedContent :conversation-id="selectedConv.id" :messages="chatStore.messages" /></ChatContactInfoPanel>
+    <ChatContactInfoPanel v-if="contactInfoOpen && selectedConv?.kind === 'dm'" :key="selectedConv.id" :conversation="selectedConv" :messages="chatStore.messages" :muted="displayedMuted(selectedConv)" :mute-pending="mutePending(selectedConv)" @close="closeContactInfo" @profile="viewContactProfile" @search="openMessageSearchFromContact" @photo="openContactPhoto" @mute="runConvAction('mute', selectedConv)"><ChatSharedContent :conversation-id="selectedConv.id" :messages="chatStore.messages" /></ChatContactInfoPanel>
     <div v-if="contactPhoto && (contactPhoto.id===selectedConv?.id || (contactPhoto.teamId && contactPhoto.teamId===groupInfoId))" class="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4" role="dialog" aria-modal="true" :aria-label="contactPhoto.teamId ? (locale==='tr'?'Grup fotoğrafı':'Group photo') : (locale==='tr'?'Profil fotoğrafı':'Profile photo')" @click.self="closeContactPhoto" @keydown.esc.stop="closeContactPhoto" @keydown.tab.prevent="photoCloseEl?.focus()">
       <div class="relative max-h-full max-w-full">
         <img :src="contactPhoto.url" :alt="contactPhoto.title" class="max-h-[82dvh] max-w-[90vw] rounded-xl object-contain" />
@@ -1773,7 +1778,7 @@
           </section>
           <section v-if="groupInfoConversation" class="grid gap-1 border-b border-border/50 p-4 text-sm">
             <button type="button" class="flex items-center justify-between rounded-lg px-3 py-2 hover:bg-muted" @click="openMessageSearchFromGroup"><span>{{ uiCopy.searchInMessagesTitle }}</span><Search class="h-4 w-4"/></button>
-            <button type="button" class="flex items-center justify-between rounded-lg px-3 py-2 hover:bg-muted" @click="runConvAction('mute',groupInfoConversation)"><span>{{groupInfoConversation.muted ? (locale==='tr'?'Bildirim sesini aç':'Unmute notifications') : (locale==='tr'?'Bildirimleri sessize al':'Mute notifications')}}</span><BellOff class="h-4 w-4"/></button>
+            <button type="button" class="flex items-center justify-between rounded-lg px-3 py-2 hover:bg-muted disabled:opacity-60" :disabled="mutePending(groupInfoConversation)" :aria-label="displayedMuted(groupInfoConversation) ? uiCopy.unmuteConvAction : uiCopy.muteConvAction" @click="runConvAction('mute',groupInfoConversation)"><span>{{ displayedMuted(groupInfoConversation) ? uiCopy.unmuteConvAction : uiCopy.muteConvAction }}</span><BellOff v-if="displayedMuted(groupInfoConversation)" class="h-4 w-4" aria-hidden="true"/><Bell v-else class="h-4 w-4" aria-hidden="true"/></button>
           </section>
           <section class="space-y-3 border-b border-border/50 p-4">
           <h3 class="text-sm font-semibold">{{locale==='tr'?'Grup ayarları':'Group settings'}}</h3>
@@ -2276,6 +2281,15 @@ const expandedReactionsFor = ref<string | null>(null)
 const openMessageMenuFor = ref<string | null>(null)
 const openConvMenuId = ref<string | null>(null)
 const headerConvMenuOpen = ref(false)
+// A pending state is conversation-scoped and never written to the server store
+// until its normal RPC confirms the change. It prevents repeated toggles in flight.
+const pendingMuteStates = ref<Record<string, boolean>>({})
+function displayedMuted(conv: ChatConversation) {
+  return pendingMuteStates.value[conv.id] ?? conv.muted
+}
+function mutePending(conv: ChatConversation) {
+  return pendingMuteStates.value[conv.id] !== undefined
+}
 const seenByMessageId = ref<string | null>(null)
 const composerEmojiOpen = ref(false)
 const mentionPickerOpen = ref(false)
@@ -3156,8 +3170,17 @@ async function runConvAction(action: ConversationMenuAction, conv: ChatConversat
   } else if (action === 'pin') {
     await toggleSpecificConversationPin(conv)
   } else if (action === 'mute') {
-    const res = await chatStore.updateConversationState(conv.id, { muted: !conv.muted })
-    if (!res.success) showErrorToast(res.code)
+    if (mutePending(conv)) return
+    const owner = auth.user?.id
+    const nextMuted = !displayedMuted(conv)
+    const pending = pendingMuteStates.value
+    pending[conv.id] = nextMuted
+    try {
+      const res = await chatStore.updateConversationState(conv.id, { muted: nextMuted })
+      if (auth.user?.id === owner && pendingMuteStates.value === pending && !res.success) showErrorToast(res.code)
+    } finally {
+      if (pendingMuteStates.value === pending) delete pending[conv.id]
+    }
   } else if (action === 'read') {
     await chatStore.markRead(conv.id)
     ui.addToast(uiCopy.value.markedReadToast, 'success')
@@ -3690,6 +3713,7 @@ watch(
     closeContactInfo()
     closeContactPhoto()
     searchReturnContact.value=null
+    pendingMuteStates.value={}
     closeGroupModal()
     loadStarredMessages()
   },

@@ -2,7 +2,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const vue=require('vue'),runtime=require('@vue/runtime-dom'),{JSDOM}=require('jsdom'),{parse,compileScript}=require('@vue/compiler-sfc')
 function load(source,deps={},globals={}){const exports={};vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{exports,require:name=>deps[name]||require(name),console,Date,...globals});return exports}
 const periods=load(fs.readFileSync('src/features/plans/lib/periods.ts','utf8'))
-async function fixture(){
+async function fixture(initialLayout='list'){
  const dom=new JSDOM('<main></main>',{url:'http://localhost/'}),doc=dom.window.document
  const names=['window','document','Document','ShadowRoot','Element','HTMLElement','SVGElement','Node'],previous=new Map(names.map(name=>[name,globalThis[name]]));for(const name of names)globalThis[name]=dom.window[name]
  dom.window.HTMLDialogElement.prototype.showModal=function(){this.open=true};dom.window.HTMLDialogElement.prototype.close=function(){this.open=false}
@@ -11,14 +11,14 @@ async function fixture(){
  const rows=periods.periods.map((period,index)=>({id:'plan-'+index,title:'Title '+period,period,period_date:periods.periodStart(period),completed:false,history:[],source:index===0?'quick':'plans',can_write:true}))
  const store=vue.reactive({plans:rows,busy:false,error:'',isSaving:()=>false,isFocusing:()=>false,async load(){return true},async add(title,period){calls.push(['add',title,period]);return true},async update(plan,updates){Object.assign(plan,updates);calls.push(['update',plan.id,updates]);return true},async remove(id,source){calls.push(['remove',id,source]);this.plans=this.plans.filter(p=>p.id!==id);return true},async prepareFocus(plan,seconds,estimate){calls.push(['focus',plan.id,plan.source,seconds,estimate]);plan.focus={id:'target-'+plan.id,sessions:0,estimated_sessions:estimate||1,focus_seconds:seconds||1500};return {...plan.focus,title:plan.title,workspace_id:'workspace',collection_id:'collection'}}})
  const timer=vue.reactive({planSettings:null,openPlanSettings(input){this.planSettings={...input,workspace_id:'workspace'}},async startConfiguredFocus(target){this.currentTarget=target;this.isRunning=true},durations:{focus:25},currentTarget:null,queuedTarget:null,isRunning:false,modeKey:'focus',starting:false,clearing:false,remote:false,error:'',taskStatsSequence:0,async focusOn(target){this.currentTarget=target;this.isRunning=true},pauseTimer(){this.isRunning=false},completedTask(id){calls.push(['complete',id]);this.currentTarget={...this.currentTarget,completed:true}},async clearFocus(){calls.push(['clear']);if(failures.has('stop')){this.error='FOCUS_STOP_FAILED';return}this.error='';this.currentTarget=null;this.isRunning=false},forgetTask(id){calls.push(['forget',id])},updateTarget(target){if(this.currentTarget?.id===target.id)this.currentTarget=target}})
- const settings=vue.reactive({enabled:true,isModuleActive(){return this.enabled}}),canWrite=vue.ref(true)
- const deps={vue,'vue-i18n':{useI18n:()=>({locale:vue.ref('en'),t:key=>key})},'@/lib/workspaceScope':{useModuleAccess:()=>({canWrite}),useModuleLoad:fn=>vue.onMounted(fn),useWorkspaceDraft:(_key,value)=>vue.ref(value)},'@/lib/workspaceNavigation':{workspaceNavigationKey:Symbol(),workspaceActiveViewKey:Symbol()},'@/lib/searchNavigation':{useSearchReveal(){}},'@/lib/utils':{isDialogBackdropDoubleClick:()=>false},'@/features/pomodoro/stores/pomodoro':{usePomodoroStore:()=>timer},'@/stores/settings':{useSettingsStore:()=>settings},'@/stores/ui':{useUIStore:()=>({addToast(...args){calls.push(['toast',...args])}})},'../stores/pomodoro':{usePomodoroStore:()=>timer},'@/stores/auth':{useAuthStore:()=>({user:{id:'owner'}})},'@/lib/supabase':{supabase:{async rpc(name,args){if(failures.has(name))return {error:Error('OFFLINE')};if(name==='plan_focus_prepare'){const plan=store.plans.find(p=>p.id===args.rid);return {data:await store.prepareFocus(plan,args.seconds,args.estimate)}}if(name==='plan_focus_target'){const plan=store.plans.find(p=>p.focus?.id===args.tid);return {data:plan?{...plan,source:plan.source||'plans'}:null}}if(name==='plan_focus_remove'){const plan=store.plans.find(p=>p.id===args.rid);plan.focus=null;calls.push(['unlink',args.rid]);return {data:{ok:true}}}throw Error(name)}}},'../stores/plans':{usePlansStore:()=>store},'../lib/periods':periods,'@/components/ui/CustomSelect.vue':{default:{props:['modelValue','options'],emits:['update:modelValue'],setup(props,{emit}){return()=>vue.h('select',{value:props.modelValue,onChange:event=>emit('update:modelValue',event.target.value)},props.options.map(o=>vue.h('option',{value:o.value},o.label)))}}}}
+ const settings=vue.reactive({enabled:true,isModuleActive(){return this.enabled}}),canWrite=vue.ref(true),layoutDraft=vue.ref(initialLayout)
+ const deps={vue,'vue-i18n':{useI18n:()=>({locale:vue.ref('en'),t:key=>key})},'@/lib/workspaceScope':{useModuleAccess:()=>({canWrite}),useModuleLoad:fn=>vue.onMounted(fn),useWorkspaceDraft:()=>layoutDraft},'@/lib/workspaceNavigation':{workspaceNavigationKey:Symbol(),workspaceActiveViewKey:Symbol()},'@/lib/searchNavigation':{useSearchReveal(){}},'@/lib/utils':{isDialogBackdropDoubleClick:()=>false},'@/features/pomodoro/stores/pomodoro':{usePomodoroStore:()=>timer},'@/stores/settings':{useSettingsStore:()=>settings},'@/stores/ui':{useUIStore:()=>({addToast(...args){calls.push(['toast',...args])}})},'../stores/pomodoro':{usePomodoroStore:()=>timer},'@/stores/auth':{useAuthStore:()=>({user:{id:'owner'}})},'@/lib/supabase':{supabase:{async rpc(name,args){if(failures.has(name))return {error:Error('OFFLINE')};if(name==='plan_focus_prepare'){const plan=store.plans.find(p=>p.id===args.rid);return {data:await store.prepareFocus(plan,args.seconds,args.estimate)}}if(name==='plan_focus_target'){const plan=store.plans.find(p=>p.focus?.id===args.tid);return {data:plan?{...plan,source:plan.source||'plans'}:null}}if(name==='plan_focus_remove'){const plan=store.plans.find(p=>p.id===args.rid);plan.focus=null;calls.push(['unlink',args.rid]);return {data:{ok:true}}}throw Error(name)}}},'../stores/plans':{usePlansStore:()=>store},'../lib/periods':periods,'@/components/ui/CustomSelect.vue':{default:{props:['modelValue','options'],emits:['update:modelValue'],setup(props,{emit}){return()=>vue.h('select',{value:props.modelValue,onChange:event=>emit('update:modelValue',event.target.value)},props.options.map(o=>vue.h('option',{value:o.value},o.label)))}}}}
  const descriptor=parse(fs.readFileSync('src/features/plans/components/Plans.vue','utf8')).descriptor
  const Component=load(compileScript(descriptor,{id:'plans-focus',inlineTemplate:true}).content,deps,{document:doc,navigator:{clipboard:{async writeText(){}}},setInterval:fn=>{timers.set(++nextTimer,fn);return nextTimer},clearInterval:id=>timers.delete(id)}).default
  const Settings=load(compileScript(parse(fs.readFileSync('src/features/pomodoro/components/PlanFocusSettings.vue','utf8')).descriptor,{id:'focus-settings',inlineTemplate:true}).content,deps,{document:doc,HTMLElement:dom.window.HTMLElement}).default
  const visible=vue.ref(true),app=renderer.createApp({setup:()=>()=>vue.h('div',[vue.h(vue.KeepAlive,null,{default:()=>visible.value?vue.h(Component):vue.h('div','Other')}),vue.h(Settings)])})
  app.mount(doc.querySelector('main'));const flush=async()=>{await vue.nextTick();await new Promise(resolve=>setImmediate(resolve));await vue.nextTick()};await flush()
- return {doc,store,timer,settings,calls,failures,canWrite,visible,flush,timers,async close(){app.unmount();await flush();dom.window.close();for(const [name,value]of previous)globalThis[name]=value}}
+ return {doc,store,timer,settings,layoutDraft,calls,failures,canWrite,visible,flush,timers,async close(){app.unmount();await flush();dom.window.close();for(const [name,value]of previous)globalThis[name]=value}}
 }
 test('Timeless is first and has no history or deferral; every dated period keeps history and focus',async()=>{
  const f=await fixture();try{
@@ -133,10 +133,34 @@ test('plan card view controls switch without replacing cards, reordering or muta
   assert.equal(list.dataset.cardLayout,'grid')
   assert.equal(toggle('Grid').getAttribute('aria-pressed'),'true')
   assert.strictEqual(f.doc.querySelector('.task-row'),card)
-  toggle('Compact').click();await f.flush()
-  assert.equal(list.dataset.cardLayout,'compact')
+  assert.equal(toggle('Compact'),null)
+  assert.equal(f.doc.querySelectorAll('.card-layout-selector button').length,2)
+  toggle('List').click();await f.flush()
+  assert.equal(list.dataset.cardLayout,'list')
   f.visible.value=false;await f.flush();f.visible.value=true;await f.flush()
-  assert.equal(f.doc.querySelector('.task-list').dataset.cardLayout,'compact')
+  assert.equal(f.doc.querySelector('.task-list').dataset.cardLayout,'list')
+  assert.equal(f.calls.length,0)
+ }finally{await f.close()}
+})
+
+test('retired compact preference migrates to normal list without record writes; history remains beside view choices',async()=>{
+ const f=await fixture('compact');try{
+  assert.equal(f.layoutDraft.value,'list')
+  assert.equal(f.doc.querySelector('.task-list').dataset.cardLayout,'list')
+  const controls=f.doc.querySelector('.period-view-controls')
+  assert.ok(controls.querySelector('.card-layout-selector'))
+  assert.equal(controls.querySelector('.history-switch'),null)
+  const tabs=f.doc.querySelectorAll('.period-tabs button')
+  for(let index=1;index<tabs.length;index++){
+   tabs[index].click();await f.flush()
+   const history=controls.querySelector('.history-switch')
+   assert.ok(history);assert.equal(history.nextElementSibling.className,'card-layout-selector')
+   if(history.getAttribute('aria-checked')==='false')history.click()
+   await f.flush();assert.ok(f.doc.querySelector('.archive-section'))
+  }
+  tabs[0].click();await f.flush()
+  assert.equal(controls.querySelector('.history-switch'),null)
+  assert.equal(f.doc.querySelector('.archive-section'),null)
   assert.equal(f.calls.length,0)
  }finally{await f.close()}
 })

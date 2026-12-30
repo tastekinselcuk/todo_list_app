@@ -12,7 +12,6 @@
         <div class="card-layout-selector" role="group" :aria-label="t('workspace.cardLayout')">
   <button type="button" :aria-pressed="layout==='list'" :aria-label="t('workspace.cardLayoutList')" :title="t('workspace.cardLayoutList')" @click="layout='list'"><span aria-hidden="true" class="card-layout-icon is-list" /></button>
   <button type="button" :aria-pressed="layout==='grid'" :aria-label="t('workspace.cardLayoutGrid')" :title="t('workspace.cardLayoutGrid')" @click="layout='grid'"><span aria-hidden="true" class="card-layout-icon is-grid" /></button>
-  <button type="button" :aria-pressed="layout==='compact'" :aria-label="t('workspace.cardLayoutCompact')" :title="t('workspace.cardLayoutCompact')" @click="layout='compact'"><span aria-hidden="true" class="card-layout-icon is-compact" /></button>
 </div>
         <slot name="sharedStatus" />
       </TodoFilters>
@@ -80,7 +79,12 @@ motionQuery?.addEventListener?.('change',onMotionChange)
 onBeforeUnmount(()=>motionQuery?.removeEventListener?.('change',onMotionChange))
 const dragAnimation = computed(()=>reducedMotion.value?0:180)
 const layoutDraft = useWorkspaceDraft('todo-card-layout', 'list')
-const layout = computed({get:()=>['grid','compact'].includes(layoutDraft.value)?layoutDraft.value:'list',set:(value:string)=>{if(['list','grid','compact'].includes(value))layoutDraft.value=value}})
+// Compact was previously selectable; migrate this workspace's old preference to List.
+if (layoutDraft.value !== 'list' && layoutDraft.value !== 'grid') layoutDraft.value = 'list'
+const layout = computed({
+  get: () => layoutDraft.value === 'grid' ? 'grid' : 'list',
+  set: (value: string) => { if (value === 'list' || value === 'grid') layoutDraft.value = value },
+})
 const selectedCategories = ref<string[]>([])
 const showCompleted = ref(true)
 const isGrouped = ref(false)
@@ -162,12 +166,8 @@ useSearchReveal('detailed', async (hit, isCurrent) => { await todoStore.fetchTod
 .note-drag-ghost { opacity: 0.3; }
 .note-layout { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; }
 .note-layout[data-card-layout="grid"] { grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr)); gap:10px; }
-.note-layout[data-card-layout="compact"] { gap:3px; }
 .note-layout[data-card-layout="grid"] :deep(.note-summary) { align-items:flex-start; flex-wrap:wrap; min-height:88px; }
 .note-layout[data-card-layout="grid"] :deep(.note-content) { flex-basis:calc(100% - 2.5rem); }
 .note-layout[data-card-layout="grid"] :deep(.note-actions) { margin-left:auto; }
 .note-layout[data-card-layout="grid"] :deep(.note-preview) { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
-.note-layout[data-card-layout="compact"] :deep(.note-card) { padding-block:5px; }
-.note-layout[data-card-layout="compact"] :deep(.note-summary) { min-height:36px; }
-.note-layout[data-card-layout="compact"] :deep(.note-preview) { display:none; }
 </style>

@@ -3,7 +3,7 @@
     <div class="note-summary">
       <button v-if="canWrite" type="button" class="note-drag-handle" :class="{ 'drag-handle':!disabled && !saving && !mediaBusy && !isOpen }" :disabled="disabled || saving || mediaBusy || isOpen" :aria-label="`${t('todo.dragToReorder')}: ${todo.title}`" :title="t('todo.reorderHint')" aria-keyshortcuts="ArrowUp ArrowDown" @click.stop @keydown.up.stop.prevent="$emit('move', -1)" @keydown.down.stop.prevent="$emit('move', 1)"><GripVertical class="h-4 w-4" /></button>
       <div class="note-content">
-        <button ref="openButtonRef" type="button" class="note-heading" :class="{ 'line-through text-muted-foreground':todo.completed }" :aria-label="`${t('todo.viewNote')}: ${todo.title}`" aria-haspopup="dialog" :aria-expanded="isOpen" :disabled="disabled || saving || mediaBusy" :title="todo.title" @click.stop="onCardClick()">{{ todo.title }}</button>
+        <button ref="openButtonRef" type="button" class="note-heading" :class="{ 'line-through':todo.completed }" :aria-label="`${t('todo.viewNote')}: ${todo.title}`" aria-haspopup="dialog" :aria-expanded="isOpen" :disabled="disabled || saving || mediaBusy" :title="todo.title" @click.stop="onCardClick()">{{ todo.title }}</button>
         <span v-if="todo.pinned" class="ml-2 text-[10px] text-primary">{{ t('notesPlus.pinned') }}</span>
         <p v-if="descriptionPreview" class="note-preview">{{ descriptionPreview }}</p>
       </div>
@@ -322,9 +322,21 @@ const formatDate = (date: string | null) => date ? new Date(date).toLocaleDateSt
 
 <style scoped>
 
-.note-card { padding:10px 12px; background:var(--workspace-surface); cursor:pointer; }
-.note-card:hover,.note-card:focus-within { background:hsl(var(--muted)/.5); }
-.note-card.is-complete { background:hsl(var(--muted)/.25); }
+.note-card {
+  --note-surface: hsl(var(--card));
+  padding:10px 12px; background:var(--workspace-surface); cursor:pointer;
+}
+.note-card.is-complete {
+  --note-surface: color-mix(in srgb, hsl(var(--card)) 70%, hsl(var(--muted)));
+  background:var(--note-surface);
+}
+/* Mix from the card surface instead of revealing the canvas through a translucent
+   muted background. This keeps the highlight consistent across theme palettes. */
+.note-card:hover,.note-card:focus-within {
+  background:color-mix(in srgb, var(--note-surface) 95%, hsl(var(--foreground)));
+  border-color:color-mix(in srgb, hsl(var(--border)) 80%, hsl(var(--foreground)));
+}
+.note-card.is-complete .note-heading { color:color-mix(in srgb, hsl(var(--foreground)) 80%, hsl(var(--muted-foreground))); }
 .note-summary { display:flex; align-items:center; gap:13px; min-height:44px; }
 .note-drag-handle { display:inline-flex; flex-shrink:0; align-items:center; justify-content:center; width:1.25rem; height:2.25rem; margin-inline:-.25rem; border-radius:.375rem; color:hsl(var(--muted-foreground)/.45); cursor:grab; touch-action:none; }
 .note-drag-handle:hover:not(:disabled) { color:hsl(var(--foreground)); background:hsl(var(--muted)/.6); }
@@ -332,7 +344,7 @@ const formatDate = (date: string | null) => date ? new Date(date).toLocaleDateSt
 .note-drag-handle:disabled { cursor:default; opacity:.4; }
 .note-content { flex:1; min-width:0; }
 .note-heading { display:block; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; font-size:13px; font-weight:400; line-height:20px; }
-.note-preview { margin-top:3px; font-size:12px; line-height:17px; color:hsl(var(--muted-foreground)); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.note-preview { margin-top:3px; font-size:12px; line-height:17px; color:color-mix(in srgb, hsl(var(--muted-foreground)) 60%, hsl(var(--foreground))); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .note-actions { display:flex; align-items:center; gap:2px; flex-shrink:0; }
 .note-icon { @apply inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-40; }
 .delete-action:hover { @apply bg-destructive/10 text-destructive; }
