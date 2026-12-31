@@ -73,13 +73,37 @@ jobs:
       - name: Install official Android SDK and free AOSP image
         shell: bash
         run: |
-          test -n "$JAVA_HOME_21_X64"
-          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          set -euo pipefail
+          test -n "${JAVA_HOME_21_X64:-}"
           export JAVA_HOME="$JAVA_HOME_21_X64"
-          sdkmanager --install 'platforms;android-37.0' 'build-tools;36.0.0' 'emulator' 'system-images;android-33;default;x86_64'
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          printf '%s\n' "JAVA_HOME=$JAVA_HOME" "ANDROID_HOME=$ANDROID_HOME" "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
           test -c /dev/kvm
           sudo chmod 666 /dev/kvm
-          echo no | avdmanager create avd --name pomodolist-ci --package 'system-images;android-33;default;x86_64' --force
+          # GitHub's Android tools may be installed but absent from PATH.
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          if [[ ! -x "$tools/sdkmanager" || ! -x "$tools/avdmanager" || ! -f "$ANDROID_HOME/platforms/android-37.0/android.jar" ]]; then
+            # Official command-line tools 22.0, pinned to Google's repository checksum.
+            bootstrap="$RUNNER_TEMP/pomodolist-android-tools"
+            mkdir -p "$bootstrap" "$ANDROID_HOME"
+            curl --fail --location --retry 3 --max-time 180 https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip -o "$bootstrap/tools.zip"
+            printf '040d3996a65543d22ec4bf73e4c37aa37a8d4af4  %s\n' "$bootstrap/tools.zip" | sha1sum --check
+            unzip -q "$bootstrap/tools.zip" -d "$bootstrap"
+            tools="$bootstrap/cmdline-tools/bin"
+          fi
+          export PATH="$JAVA_HOME/bin:$tools:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          printf '%s\n' "$JAVA_HOME/bin" "$tools" "$ANDROID_HOME/platform-tools" "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          packages=('emulator' 'system-images;android-33;default;x86_64' 'platform-tools')
+          [[ -f "$ANDROID_HOME/platforms/android-37.0/android.jar" ]] || packages+=('platforms;android-37.0')
+          [[ -x "$ANDROID_HOME/build-tools/36.0.0/aapt2" ]] || packages+=('build-tools;36.0.0')
+          # All requested stable packages use Google's standard Android SDK license.
+          printf 'y\n' | "$tools/sdkmanager" --sdk_root="$ANDROID_HOME" --channel=0 --install "${packages[@]}"
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          printf 'no\n' | "$tools/avdmanager" create avd --name pomodolist-ci --device pixel_6 --package 'system-images;android-33;default;x86_64' --force
       - name: Assemble debug APK
         working-directory: android
         run: ./gradlew --no-daemon --console=plain assembleDebug
