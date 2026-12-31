@@ -46,7 +46,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          device="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d, reverse=True) for x in d[k] if x.get("isAvailable") and x["name"].startswith("iPhone")))')"
+          device="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d, reverse=True) for x in d[k] if x.get("isAvailable") and x["name"].startswith("iPhone") and "Duo" not in x["name"]))')"
           trap 'xcrun simctl shutdown "$device" || true' EXIT
           xcrun simctl boot "$device" || xcrun simctl list devices booted | grep -F "$device"
           xcrun simctl bootstatus "$device" -b
@@ -54,7 +54,7 @@ jobs:
           xcrun simctl launch "$device" app.pomodolist.mobile
           sleep 8
           xcrun simctl spawn "$device" launchctl list | awk '/app[.]pomodolist[.]mobile/ && $1 ~ /^[0-9]+$/ {ok=1} END{exit !ok}'
-          xcrun simctl io "$device" screenshot /tmp/pomodolist-ios-smoke.png
+          xcrun simctl io "$device" screenshot --display=1 /tmp/pomodolist-ios-smoke.png
           test -s /tmp/pomodolist-ios-smoke.png
           echo 'Native iOS simulator installed, launched, and produced a screenshot.'
   android-emulator-smoke:
@@ -112,61 +112,57 @@ jobs:
         run: |
           set -euo pipefail
           adb start-server
-          "$ANDROID_HOME/emulator/emulator" -avd pomodolist-ci -port 5554 -accel on -no-window -no-audio -no-boot-anim -gpu swiftshader -no-snapshot -wipe-data -memory 2048 -cores 2 > /tmp/pomodolist-emulator.log 2>&1 &
-          emulator_pid=$!
+          serial=emulator-5554
+          emulator_pid=
+          emulator_log=/tmp/pomodolist-emulator.log
+          stop_emulator() {
+            timeout 10 adb -s "$serial" emu kill >/dev/null 2>&1 || true
+            if [[ -n "$emulator_pid" ]]; then
+              kill "$emulator_pid" 2>/dev/null || true
+              for i in {1..10}; do
+                kill -0 "$emulator_pid" 2>/dev/null || break
+                sleep 1
+              done
+              kill -KILL "$emulator_pid" 2>/dev/null || true
+              wait "$emulator_pid" 2>/dev/null || true
+              emulator_pid=
+            fi
+          }
           cleanup() {
             status=$?
-            if [[ "$status" != 0 ]]; then
-              echo 'Emulator diagnostics (no account or live backend data):'
-              tail -80 /tmp/pomodolist-emulator.log || true
+            if (( status != 0 )); then
               adb devices -l || true
+              tail -150 "$emulator_log" || true
             fi
-            adb emu kill || true
-            kill "$emulator_pid" 2>/dev/null || true
-            exit "$status"
+            stop_emulator
           }
           trap cleanup EXIT
-          # Detect early emulator process errors instead of waiting silently.
-          for i in {1..90}; do
-            if adb devices | grep -Eq '^emulator-5554[[:space:]]+device
-          for i in {1..60}; do
-            if [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; then break; fi
-            sleep 5
+          booted=false
+          for attempt in 1 2; do
+            emulator_log="/tmp/pomodolist-emulator-$attempt.log"
+            "$ANDROID_HOME/emulator/emulator" -avd pomodolist-ci -port 5554 -accel on -memory 2048 -cores 2 -no-window -no-audio -no-boot-anim -gpu swiftshader -no-snapshot -wipe-data > "$emulator_log" 2>&1 &
+            emulator_pid=$!
+            deadline=$((SECONDS + 300))
+            while (( SECONDS < deadline )); do
+              if ! kill -0 "$emulator_pid" 2>/dev/null; then
+                echo "Emulator attempt $attempt exited before Android boot"
+                break
+              fi
+              if [[ "$(timeout 5 adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d "\r" || true)" == 1 ]]; then
+                booted=true
+                break
+              fi
+              sleep 5
+            done
+            if [[ "$booted" == true ]]; then break; fi
+            echo "Emulator attempt $attempt did not boot within its deadline"
+            adb devices -l || true
+            tail -150 "$emulator_log" || true
+            stop_emulator
           done
-          [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]
-          adb shell input keyevent 82
-          adb shell dumpsys webviewupdate | head -30 || true
-          adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-          adb logcat -c
-          adb shell am start -W -n app.pomodolist.mobile/.MainActivity
-          # Fixture hosts deliberately cannot sign into a real service.
-          for i in {1..20}; do
-            adb shell uiautomator dump /sdcard/pomodolist-window.xml >/dev/null 2>&1 || true
-            adb pull /sdcard/pomodolist-window.xml /tmp/pomodolist-window.xml >/dev/null 2>&1 || true
-            if grep -Eqi 'Sign in|Log in|Giriş yap|Oturum aç|Login|Email|E-posta' /tmp/pomodolist-window.xml; then break; fi
-            sleep 2
-          done
-          adb shell pidof app.pomodolist.mobile
-          grep -Eqi 'Sign in|Log in|Giriş yap|Oturum aç|Login|Email|E-posta' /tmp/pomodolist-window.xml
-          adb logcat -d -s AndroidRuntime:E > /tmp/pomodolist-android-runtime.log
-          if grep -q 'Process: app.pomodolist.mobile' /tmp/pomodolist-android-runtime.log; then
-            echo 'Native app runtime reported a fatal exception'
-            exit 1
-          fi
-          echo 'Native Android installed, launched and exposed signed-out UI to accessibility.'
-; then break; fi
-            if ! kill -0 "$emulator_pid" 2>/dev/null; then
-              echo 'Emulator process exited before device registration'
-              exit 1
-            fi
-            sleep 5
-          done
-          timeout 15 adb -s emulator-5554 wait-for-device
-          for i in {1..60}; do
-            if [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; then break; fi
-            sleep 5
-          done
-          [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]
+          [[ "$booted" == true ]]
+          adb -s "$serial" shell getprop ro.build.version.sdk
+          export ANDROID_SERIAL="$serial"
           adb shell input keyevent 82
           adb shell dumpsys webviewupdate | head -30 || true
           adb install -r android/app/build/outputs/apk/debug/app-debug.apk
