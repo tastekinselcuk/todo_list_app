@@ -3,15 +3,15 @@
    keep bottom gesture navigation clear. */
 .mobile-sheet[data-sheet-state][open] {
  display:flex;flex-direction:column;overflow:hidden;padding:0 14px calc(12px + env(safe-area-inset-bottom,0px));
- max-height:min(88vh, calc(100vh - env(safe-area-inset-top,0px) - 4px));max-height:min(88dvh, calc(100dvh - env(safe-area-inset-top,0px) - 4px));height:auto;
+ max-height:min(88vh, calc(100vh - env(safe-area-inset-top,0px) - 4px));max-height:min(88dvh, calc(100dvh - env(safe-area-inset-top,0px) - 4px));max-height:calc(var(--sheet-viewport-height, 100vh) * .88);height:auto;
  overscroll-behavior:contain;transition:height .24s cubic-bezier(.22,1,.36,1),max-height .24s cubic-bezier(.22,1,.36,1);
 }
 .mobile-sheet[data-sheet-state="expanded"][open] {
- height:calc(100vh - env(safe-area-inset-top,0px) - 4px);height:calc(100dvh - env(safe-area-inset-top,0px) - 4px);
- max-height:calc(100vh - env(safe-area-inset-top,0px) - 4px);max-height:calc(100dvh - env(safe-area-inset-top,0px) - 4px);
+ height:calc(100vh - env(safe-area-inset-top,0px) - 4px);height:calc(100dvh - env(safe-area-inset-top,0px) - 4px);height:calc(var(--sheet-viewport-height, 100vh) - 4px);height:calc(var(--sheet-viewport-height, 100dvh) - env(safe-area-inset-top,0px) - 4px);
+ max-height:calc(100vh - env(safe-area-inset-top,0px) - 4px);max-height:calc(100dvh - env(safe-area-inset-top,0px) - 4px);max-height:calc(var(--sheet-viewport-height, 100vh) - 4px);max-height:calc(var(--sheet-viewport-height, 100dvh) - env(safe-area-inset-top,0px) - 4px);
 }
 .mobile-sheet[data-sheet-dragging][open] {
- height:var(--sheet-drag-height);max-height:calc(100vh - env(safe-area-inset-top,0px) - 4px);max-height:calc(100dvh - env(safe-area-inset-top,0px) - 4px);
+ height:var(--sheet-drag-height);max-height:calc(100vh - env(safe-area-inset-top,0px) - 4px);max-height:calc(100dvh - env(safe-area-inset-top,0px) - 4px);max-height:calc(var(--sheet-viewport-height, 100vh) - 4px);max-height:calc(var(--sheet-viewport-height, 100dvh) - env(safe-area-inset-top,0px) - 4px);
  transition:none;animation:none;
 }
 .mobile-sheet[data-sheet-state] .mobile-sheet-content {
@@ -29,21 +29,21 @@
 .mobile-sheet[data-sheet-state] .mobile-profile-card {padding:14px 8px 18px;min-width:0}
 .mobile-sheet[data-sheet-state] .mobile-profile-bio {max-width:100%;text-align:center;line-height:1.45;overflow-wrap:anywhere;font-size:14px;color:hsl(var(--muted-foreground))}
 .mobile-sheet[data-sheet-state] .mobile-module {min-height:52px}
-html[data-mobile-keyboard] .mobile-sheet[data-sheet-state][open] {max-height:calc(100vh - 8px);max-height:calc(100dvh - 8px)}
+html[data-mobile-keyboard] .mobile-sheet[data-sheet-state][open] {max-height:calc(100vh - 8px);max-height:calc(100dvh - 8px);max-height:calc(var(--sheet-viewport-height, 100vh) - 8px)}
 @media(prefers-reduced-motion:reduce){.mobile-sheet[data-sheet-state][open]{transition:none;animation:none}}
 
 /* The chat contact side panel remains a normal aside on desktop, but uses the
    same compact/full-height mobile snap mechanics as the account dialog. */
 .mobile-contact-sheet[data-sheet-state] {
- display:flex;flex-direction:column;overflow:hidden;max-height:88vh;max-height:88dvh;
+ display:flex;flex-direction:column;overflow:hidden;max-height:88vh;max-height:88dvh;max-height:calc(var(--sheet-viewport-height, 100vh) * .88);
  height:auto;padding-bottom:env(safe-area-inset-bottom,0px);overscroll-behavior:contain;
 }
 .mobile-contact-sheet[data-sheet-state=expanded] {
- height:calc(100vh - env(safe-area-inset-top,0px) - 4px);height:calc(100dvh - env(safe-area-inset-top,0px) - 4px);
- max-height:calc(100vh - env(safe-area-inset-top,0px) - 4px);max-height:calc(100dvh - env(safe-area-inset-top,0px) - 4px);
+ height:calc(100vh - env(safe-area-inset-top,0px) - 4px);height:calc(100dvh - env(safe-area-inset-top,0px) - 4px);height:calc(var(--sheet-viewport-height, 100vh) - 4px);height:calc(var(--sheet-viewport-height, 100dvh) - env(safe-area-inset-top,0px) - 4px);
+ max-height:calc(100vh - env(safe-area-inset-top,0px) - 4px);max-height:calc(100dvh - env(safe-area-inset-top,0px) - 4px);max-height:calc(var(--sheet-viewport-height, 100vh) - 4px);max-height:calc(var(--sheet-viewport-height, 100dvh) - env(safe-area-inset-top,0px) - 4px);
 }
 .mobile-contact-sheet[data-sheet-dragging] {
- height:var(--sheet-drag-height);max-height:calc(100vh - env(safe-area-inset-top,0px) - 4px);max-height:calc(100dvh - env(safe-area-inset-top,0px) - 4px);
+ height:var(--sheet-drag-height);max-height:calc(100vh - env(safe-area-inset-top,0px) - 4px);max-height:calc(100dvh - env(safe-area-inset-top,0px) - 4px);max-height:calc(var(--sheet-viewport-height, 100vh) - 4px);max-height:calc(var(--sheet-viewport-height, 100dvh) - env(safe-area-inset-top,0px) - 4px);
 }
 .mobile-contact-sheet .mobile-sheet-content{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch}
 .mobile-contact-sheet header{flex-shrink:0;touch-action:none}

@@ -15,6 +15,7 @@ test('snap rules never leave a half-open sheet and short taps do not change stat
 })
 test('touches on a mounted profile sheet expand, preserve ordinary content scrolling, collapse, and dismiss',async()=>{
  const dom=new JSDOM('<main></main>',{pretendToBeVisual:true,url:'http://localhost/'})
+ const visualViewport=new dom.window.EventTarget();visualViewport.height=700;Object.defineProperty(dom.window,'visualViewport',{value:visualViewport})
  const doc=dom.window.document,runtime=require('@vue/runtime-dom'),prev=new Map(['Document','ShadowRoot'].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]))
  for(const k of prev.keys())globalThis[k]=dom.window[k]
  dom.window.HTMLDialogElement.prototype.showModal=function(){this.open=true}
@@ -36,23 +37,26 @@ test('touches on a mounted profile sheet expand, preserve ordinary content scrol
   doc.querySelector('.mobile-account-trigger').click();await vue.nextTick()
   const sheet=doc.querySelector('#mobile-account-sheet'),content=sheet.querySelector('.mobile-sheet-content'),grip=sheet.querySelector('[data-sheet-grip]')
   sheet.getBoundingClientRect=()=>({height:420})
-  assert.equal(sheet.open,true);assert.equal(sheet.dataset.sheetState,'compact')
+  assert.equal(sheet.open,true);assert.equal(sheet.dataset.sheetState,'compact');assert.equal(sheet.style.getPropertyValue('--sheet-viewport-height'),'700px')
   const surface=sheet.querySelector('h3')
   send(surface,'touchstart',180,680);assert.equal(send(surface,'touchmove',180,470),true);await vue.nextTick()
   assert.equal(sheet.dataset.sheetDragging,'true');assert.ok(sheet.style.getPropertyValue('--sheet-drag-height'))
   send(surface,'touchend',180,470);await vue.nextTick()
-  assert.equal(sheet.dataset.sheetState,'expanded');assert.equal(sheet.hasAttribute('data-sheet-dragging'),false)
+  assert.equal(sheet.dataset.sheetState,'expanded');assert.equal(sheet.hasAttribute('data-sheet-dragging'),false);assert.equal(sheet.style.getPropertyValue('--sheet-viewport-height'),'700px')
+  visualViewport.height=410;visualViewport.dispatchEvent(new dom.window.Event('resize'));await vue.nextTick();assert.equal(sheet.style.getPropertyValue('--sheet-viewport-height'),'410px')
+  visualViewport.height=700;visualViewport.dispatchEvent(new dom.window.Event('resize'));await vue.nextTick();assert.equal(sheet.style.getPropertyValue('--sheet-viewport-height'),'700px')
   content.scrollTop=100;send(content,'touchstart',180,350);assert.equal(send(content,'touchmove',180,530),false);send(content,'touchend',180,530);await vue.nextTick();assert.equal(sheet.dataset.sheetState,'expanded')
   content.scrollTop=0;send(grip,'touchstart',190,70);send(grip,'touchmove',190,230);send(grip,'touchend',190,230);await vue.nextTick();assert.equal(sheet.dataset.sheetState,'compact')
   send(grip,'touchstart',190,460);send(grip,'touchmove',190,620);send(grip,'touchend',190,620);await vue.nextTick();assert.equal(sheet.open,false);assert.equal(events.length,0)
   doc.querySelector('.mobile-account-trigger').click();await vue.nextTick();grip.click();await vue.nextTick();assert.equal(sheet.dataset.sheetState,'expanded')
-  sheet.dispatchEvent(new dom.window.Event('cancel',{cancelable:true}));await vue.nextTick();assert.equal(sheet.open,true);assert.equal(sheet.dataset.sheetState,'compact')
+  sheet.dispatchEvent(new dom.window.Event('cancel',{cancelable:true}));await vue.nextTick();assert.equal(sheet.open,true);assert.equal(sheet.dataset.sheetState,'compact');assert.equal(sheet.style.getPropertyValue('--sheet-viewport-height'),'700px')
   sheet.dispatchEvent(new dom.window.Event('cancel',{cancelable:true}));await vue.nextTick();assert.equal(sheet.open,false)
  }finally{app.unmount();for(const [k,d]of prev){if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k]}dom.window.close()}
 })
 test('older WebView viewport units have real vh fallback and both sheet contents independently scroll',()=>{
  const css=fs.readFileSync('src/features/mobile/sheet.css','utf8')
  assert.match(css,/height:calc\(100vh[^;]+;height:calc\(100dvh/)
+ assert.match(css,/height:calc\(var\(--sheet-viewport-height, 100vh\) - 4px\)/)
  assert.match(css,/max-height:min\(88vh[^;]+;max-height:min\(88dvh/)
  assert.match(css,/\.mobile-sheet\[data-sheet-state\] \.mobile-sheet-content[\s\S]*?overflow-y:auto/)
  assert.match(css,/\.mobile-contact-sheet \.mobile-sheet-content\{[^}]*overflow-y:auto/)

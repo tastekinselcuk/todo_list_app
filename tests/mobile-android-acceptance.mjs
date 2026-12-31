@@ -118,7 +118,7 @@ async function wait(name,operation,timeout=20000){
 const sel=selector=>JSON.stringify(selector)
 function check(name,value){assert.ok(value,name);assertions.push(name);console.log('PASS',name)}
 async function rectOf(selector){
-  return evaluate(`(()=>{const e=document.querySelector(${sel(selector)});if(!e||e.disabled||e.getClientRects().length===0)return null;const r=e.getBoundingClientRect();const v=window.visualViewport;const w=v?.width||innerWidth,h=v?.height||innerHeight;const x=r.left+r.width/2,y=r.top+r.height/2;if(x<0||y<0||x>w||y>h)return null;return {x,y,width:w,height:h,dpr:devicePixelRatio}})()`)
+  return evaluate(`(()=>{const e=document.querySelector(${sel(selector)});if(!e||e.disabled||e.getClientRects().length===0)return null;const r=e.getBoundingClientRect();const v=window.visualViewport;const w=v?.width||innerWidth,h=v?.height||innerHeight;const x=r.left+r.width/2,y=r.top+r.height/2,offsetX=v?.offsetLeft||0,offsetY=v?.offsetTop||0;if(x<offsetX||y<offsetY||x>offsetX+w||y>offsetY+h)return null;return {x,y,width:w,height:h,dpr:devicePixelRatio,offsetX,offsetY}})()`)
 }
 function nativeNodes(){
   adb('shell','uiautomator','dump',dump)
@@ -129,7 +129,9 @@ function bounds(node){
   return match?match.slice(1).map(Number):null
 }
 function webViewBounds(){
-  const result=bounds(nativeNodes().find(x=>x.includes('class="android.webkit.WebView"')))
+  const candidates=nativeNodes().filter(x=>x.includes('class="android.webkit.WebView"')).map(bounds).filter(Boolean)
+  const area=r=>(r[2]-r[0])*(r[3]-r[1])
+  const result=candidates.sort((a,b)=>area(b)-area(a))[0]
   if(!result)throw new Error('Native UIAutomator WebView bounds not available')
   return result
 }
@@ -143,6 +145,16 @@ async function tapNativeRecoveryLabel(){
   adb('shell','input','tap',String(Math.round((l+r)/2)),String(Math.round((t+b)/2)))
   await sleep(350)
 }
+let calibration={dx:0,dy:0,left:null,top:null}
+// Android accessibility WebView bounds are clipped by the IME and ancestor
+// scrolling. Never rescale CSS viewport to that clipped rectangle: CSS pixels
+// map by actual devicePixelRatio. Observed trusted pointer/click coordinates
+// calibrate the window origin for the next physical tap (no synthetic DOM click).
+function physicalPoint(rect,[left,top,right,bottom]){
+  if(calibration.left!==left||calibration.top!==top)calibration={dx:0,dy:0,left,top}
+  return {x:Math.round(left+(rect.x-rect.offsetX)*rect.dpr+calibration.dx),
+          y:Math.round(top+(rect.y-rect.offsetY)*rect.dpr+calibration.dy),left,top,right,bottom}
+}
 async function tap(selector){
   let rect=await rectOf(selector)
   // Reach below/above-fold inputs with real native scrolling, not a scripted click.
@@ -155,16 +167,30 @@ async function tap(selector){
     await sleep(350);rect=await rectOf(selector)
   }
   rect=rect||await wait('touchable '+selector,()=>rectOf(selector))
-  const [left,top,right,bottom]=webViewBounds()
+  let nativeBounds=webViewBounds()
   // UIAutomator takes about a second. Re-measure after the dump to avoid
   // injecting a stale center when signup status or layout just changed.
   rect=await wait('stable touchable '+selector,()=>rectOf(selector))
+  let point=physicalPoint(rect,nativeBounds)
+  for(let i=0;(point.y<point.top||point.y>point.bottom)&&i<4;i++){
+    const x=Math.round((point.left+point.right)/2)
+    const a=Math.round(point.top+(point.bottom-point.top)*.75),z=Math.round(point.top+(point.bottom-point.top)*.25)
+    adb('shell','input','swipe',String(x),String(point.y<point.top?z:a),String(x),String(point.y<point.top?a:z),'400')
+    await sleep(350);nativeBounds=webViewBounds()
+    rect=await wait('target after native scroll '+selector,()=>rectOf(selector));point=physicalPoint(rect,nativeBounds)
+  }
   const hits=await evaluate(`(()=>{const e=document.querySelector(${sel(selector)});const r=e?.getBoundingClientRect();const hit=r?document.elementFromPoint(r.left+r.width/2,r.top+r.height/2):null;return !!(e&&hit&&e.contains(hit))})()`)
   check('actual touch target is exposed: '+selector,hits)
-  const sx=(right-left)/rect.width,sy=(bottom-top)/rect.height
-  assert.ok(Math.abs(sx-rect.dpr)<.8&&Math.abs(sy-rect.dpr)<.8,'Viewport and native WebView bounds mismatch')
-  adb('shell','input','tap',String(Math.round(left+rect.x*sx)),String(Math.round(top+rect.y*sy)))
-  await sleep(250)
+  assert.ok(point.x>=point.left&&point.x<=point.right&&point.y>=point.top&&point.y<=point.bottom,'Target outside actual accessible WebView: '+selector)
+  const before=await evaluate('window.__nativeQaTouches?.length||0')
+  adb('shell','input','tap',String(point.x),String(point.y))
+  await sleep(350)
+  const observed=await evaluate(`window.__nativeQaTouches?.length>${before}?window.__nativeQaTouches[window.__nativeQaTouches.length-1]:null`)
+  if(observed?.trusted&&Number.isFinite(observed.x)&&Number.isFinite(observed.y)){
+    const dx=(rect.x-observed.x)*rect.dpr,dy=(rect.y-observed.y)*rect.dpr
+    if(Math.abs(dx)<180&&Math.abs(dy)<180){calibration.dx+=dx;calibration.dy+=dy}
+    console.log('Native tap calibration',JSON.stringify({selector,expected:[Math.round(rect.x),Math.round(rect.y)],observed:[observed.x,observed.y],native:[point.x,point.y],dpr:rect.dpr,adjust:[Math.round(calibration.dx),Math.round(calibration.dy)]}))
+  }
 }
 async function visible(selector){
   return evaluate(`(()=>{const e=document.querySelector(${sel(selector)});if(!e||!e.getClientRects().length)return false;const r=e.getBoundingClientRect();return r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth})()`)
@@ -256,13 +282,12 @@ async function field(selector,value,checkKeyboard=false){
 }
 async function swipeProfile(direction){
   const rect=await wait('profile sheet handle',()=>rectOf('#mobile-account-sheet [data-sheet-grip],#mobile-account-sheet .mobile-sheet-handle'))
-  const [left,top,right,bottom]=webViewBounds()
-  const x=Math.round(left+rect.x*(right-left)/rect.width)
-  const y=Math.round(top+rect.y*(bottom-top)/rect.height)
-  const proposed=Math.round(y+(direction==='up'?-1:1)*(bottom-top)*.48)
-  const end=Math.max(top+30,Math.min(bottom-30,proposed))
-  assert.ok(Math.abs(y-end)>100,'Profile swipe distance too short')
-  adb('shell','input','swipe',String(x),String(y),String(x),String(end),'450')
+  const point=physicalPoint(rect,webViewBounds())
+  assert.ok(point.x>=point.left&&point.x<=point.right&&point.y>=point.top&&point.y<=point.bottom,'Profile grip outside actual accessible WebView')
+  const proposed=Math.round(point.y+(direction==='up'?-1:1)*(point.bottom-point.top)*.48)
+  const end=Math.max(point.top+30,Math.min(point.bottom-30,proposed))
+  assert.ok(Math.abs(point.y-end)>100,'Profile swipe distance too short')
+  adb('shell','input','swipe',String(point.x),String(point.y),String(point.x),String(end),'450')
   await sleep(400)
 }
 try{
@@ -291,6 +316,8 @@ try{
   await send('Fetch.enable',{patterns:[{urlPattern:'*',requestStage:'Request'}]})
   await send('Page.reload',{ignoreCache:true})
   check('actual native APK login form opens',await wait('login fields',()=>visible('#email')))
+  // Read-only debug trace of trusted real pointer events: no DOM click bypass.
+  await evaluate(`(()=>{window.__nativeQaTouches=[];document.addEventListener('pointerup',e=>{if(e.isTrusted)window.__nativeQaTouches.push({trusted:true,x:e.clientX,y:e.clientY})},true);return true})()`)
   const signup='.auth-tabs button:nth-child(2)'
   check('email registration is enabled even with native-link feature disabled',await evaluate(`document.querySelector(${sel(signup)})?.disabled===false`))
   await tap(signup)
@@ -336,17 +363,40 @@ try{
   check('synthetic plan entry visible',await wait('plan fixture',()=>evaluate('document.body.innerText.includes("Synthetic planning item")')))
   await tap('.mobile-account-trigger')
   check('profile sheet opens',await wait('profile dialog',()=>evaluate('document.getElementById("mobile-account-sheet")?.open')))
-  await swipeProfile('up')
-  check('profile sheet expands to at least 90% viewport via real swipe',await wait('expanded profile sheet',()=>evaluate('(()=>{const e=document.getElementById("mobile-account-sheet");return e?.open&&e.dataset.sheetState==="expanded"&&e.getBoundingClientRect().height>=innerHeight*.9})()')))
-  check('expanded sheet exposes profile settings and logout actions within screen',await evaluate('(()=>{const actions=[...document.querySelectorAll("#mobile-account-sheet .mobile-module")];return actions.length>=3&&actions.every(e=>{const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight})})()'))
-  await swipeProfile('down')
-  check('downward native swipe collapses profile sheet',await wait('profile compact after swipe',()=>evaluate('document.getElementById("mobile-account-sheet")?.open&&document.getElementById("mobile-account-sheet")?.dataset.sheetState==="compact"')))
-  await swipeProfile('up')
-  check('profile expands again after collapse',await wait('profile expanded again',()=>evaluate('document.getElementById("mobile-account-sheet")?.dataset.sheetState==="expanded"')))
-  await back()
-  check('hardware Back collapses expanded profile sheet',await wait('profile collapsed',()=>evaluate('document.getElementById("mobile-account-sheet")?.open&&document.getElementById("mobile-account-sheet")?.dataset.sheetState==="compact"')))
-  await back()
-  check('second hardware Back dismisses profile sheet',await wait('profile closed',()=>evaluate('!document.getElementById("mobile-account-sheet")?.open')))
+  const profileState=()=>evaluate('document.getElementById("mobile-account-sheet")?.dataset.sheetState')
+  const profileGeometry=()=>evaluate(`(()=>{const e=document.getElementById("mobile-account-sheet"),r=e?.getBoundingClientRect(),p=e?.parentElement?.getBoundingClientRect(),c=e?getComputedStyle(e):null,v=window.visualViewport;return {open:e?.open,state:e?.dataset.sheetState,rect:r?{height:r.height,top:r.top,bottom:r.bottom,width:r.width}:null,viewport:innerHeight,visualViewport:v?{height:v.height,offsetTop:v.offsetTop,width:v.width,scale:v.scale}:null,computed:c?{height:c.height,maxHeight:c.maxHeight,minHeight:c.minHeight,position:c.position,top:c.top,bottom:c.bottom,overflow:c.overflow,boxSizing:c.boxSizing}:null,parent:p?{width:p.width,height:p.height,top:p.top}:null,scrollHeight:e?.scrollHeight,clientHeight:e?.clientHeight,supportsDvh:CSS.supports("height","100dvh"),keyboard:document.documentElement.dataset.mobileKeyboard||null}})()`)
+  try{
+    await swipeProfile('up')
+    check('real upward native swipe changes profile sheet to expanded state',await wait('expanded profile state',async()=>await profileState()==='expanded',6000))
+  }catch(error){
+    failedChecks.push('upward native profile swipe did not change expanded state')
+    await captureDiagnostic('profile-gesture',await profileGeometry())
+    if(await profileState()!=='expanded')try{await tap('#mobile-account-sheet [data-sheet-grip]');await wait('expanded after grip tap',async()=>await profileState()==='expanded',5000)}catch{}
+  }
+  try{
+    check('expanded profile sheet fills at least 90% of viewport',await wait('expanded profile geometry',async()=>{const g=await profileGeometry();return g.open&&g.state==='expanded'&&g.rect?.height>=g.viewport*.9},8000))
+  }catch(error){
+    failedChecks.push('expanded profile sheet height below 90% of viewport')
+    await captureDiagnostic('profile-height',await profileGeometry())
+  }
+  console.log('Profile sheet geometry',JSON.stringify(await profileGeometry()))
+  try{check('expanded sheet exposes profile settings and logout actions within screen',await evaluate('(()=>{const actions=[...document.querySelectorAll("#mobile-account-sheet .mobile-module")];return actions.length>=3&&actions.every(e=>{const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight})})()'))}catch{failedChecks.push('profile actions not all visible in expanded state')}
+  if(await profileState()==='expanded'){
+    try{
+      await swipeProfile('down')
+      check('downward native swipe collapses profile sheet',await wait('profile compact after swipe',async()=>await profileState()==='compact',6000))
+      await swipeProfile('up')
+      check('profile expands again after collapse',await wait('profile expanded again',async()=>await profileState()==='expanded',6000))
+    }catch(error){failedChecks.push('native downward/upward profile gestures failed');await captureDiagnostic('profile-snap',await profileGeometry())}
+  }
+  if(await profileState()==='expanded'){
+    await back()
+    try{check('hardware Back collapses expanded profile sheet',await wait('profile collapsed',async()=>await profileState()==='compact',5000))}catch{failedChecks.push('hardware Back did not collapse expanded profile')}
+  }
+  if(await evaluate('Boolean(document.getElementById("mobile-account-sheet")?.open)')){
+    await back()
+    try{check('hardware Back dismisses profile sheet',await wait('profile closed',()=>evaluate('!document.getElementById("mobile-account-sheet")?.open'),5000))}catch{failedChecks.push('hardware Back did not dismiss profile');await tap('#mobile-account-sheet header button')}
+  }
   await tap('[data-mobile-navigation] button:nth-child(1)')
   check('modules sheet opens',await wait('catalog',()=>evaluate('document.getElementById("mobile-module-sheet")?.open')))
   check('module catalog contains actual modules',await evaluate('document.querySelectorAll("#mobile-module-sheet .mobile-module").length>=10'))

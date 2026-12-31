@@ -1,4 +1,4 @@
-import { computed, ref, type Ref } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 
 export type SheetState = 'compact' | 'expanded'
 export type SheetSnap = SheetState | 'dismiss'
@@ -25,19 +25,43 @@ export function useMobileSheet<T extends HTMLElement>(dialog: Ref<T|undefined>, 
   const state = ref<SheetState>('compact')
   const dragHeight = ref<number>()
   const dragging = computed(()=>dragHeight.value!==undefined)
-  const style = computed(()=>dragHeight.value===undefined?undefined:{'--sheet-drag-height':dragHeight.value+'px'})
+  // Older native WebViews may calculate viewport-relative dialog sizes against
+  // the wrong layout viewport after the IME resizes. Measured CSS pixels from
+  // the actual visible viewport provide an independent size on every snap.
+  const viewportHeight = ref<number>()
+  function measureViewport(){
+    const viewport=dialog.value?.ownerDocument.defaultView
+    if(!viewport)return
+    const visible=viewport.visualViewport?.height
+    const layout=viewport.innerHeight
+    const height=visible&&layout?Math.min(visible,layout):visible||layout
+    if(height&&height>0)viewportHeight.value=Math.floor(height)
+  }
+  watch(dialog,(element,_,onCleanup)=>{
+    const window=element?.ownerDocument.defaultView
+    if(!window)return
+    measureViewport()
+    window.addEventListener('resize',measureViewport)
+    window.visualViewport?.addEventListener('resize',measureViewport)
+    onCleanup(()=>{window.removeEventListener('resize',measureViewport);window.visualViewport?.removeEventListener('resize',measureViewport)})
+  },{flush:'post'})
+  const style = computed(()=>({
+    ...(viewportHeight.value?{'--sheet-viewport-height':viewportHeight.value+'px'}:{}),
+    ...(dragHeight.value!==undefined?{'--sheet-drag-height':dragHeight.value+'px'}:{}),
+  }))
   let gesture:Gesture|undefined
   let suppressUntil=0
-  function reset(){gesture=undefined;dragHeight.value=undefined;state.value='compact';suppressUntil=0;if(scrollContent())scrollContent()!.scrollTop=0}
+  function reset(){measureViewport();gesture=undefined;dragHeight.value=undefined;state.value='compact';suppressUntil=0;if(scrollContent())scrollContent()!.scrollTop=0}
   function scrollContent(){return dialog.value?.querySelector<HTMLElement>('.mobile-sheet-content')}
-  function toggle(){if(dragging.value)return;state.value=state.value==='compact'?'expanded':'compact';if(state.value==='compact'&&scrollContent())scrollContent()!.scrollTop=0}
+  function toggle(){if(dragging.value)return;measureViewport();state.value=state.value==='compact'?'expanded':'compact';if(state.value==='compact'&&scrollContent())scrollContent()!.scrollTop=0}
   function cancel(){if(state.value==='expanded'){state.value='compact';dragHeight.value=undefined;gesture=undefined;if(scrollContent())scrollContent()!.scrollTop=0}else close()}
   function start(x:number,y:number,fromGrip:boolean){
     const element=dialog.value
     if(!element?.isConnected || ('open' in element && !element.open))return
     const viewport=element.ownerDocument.defaultView
+    measureViewport()
     const height=element.getBoundingClientRect().height
-    gesture={x,y,time:Date.now(),height,maxHeight:viewport?.visualViewport?.height||viewport?.innerHeight||height,active:false,fromGrip,ignore:false}
+    gesture={x,y,time:Date.now(),height,maxHeight:viewportHeight.value||viewport?.innerHeight||height,active:false,fromGrip,ignore:false}
   }
   function move(x:number,y:number,prevent:()=>void){
     const g=gesture
@@ -54,7 +78,7 @@ export function useMobileSheet<T extends HTMLElement>(dialog: Ref<T|undefined>, 
     prevent()
     dragHeight.value=Math.round(Math.max(140,Math.min(g.maxHeight-4,g.height-dy)))
   }
-  function finish(y:number){const g=gesture;gesture=undefined;dragHeight.value=undefined
+  function finish(y:number){const g=gesture;gesture=undefined;dragHeight.value=undefined;measureViewport()
     if(!g?.active||g.ignore)return
     suppressUntil=Date.now()+300
     const dy=y-g.y
