@@ -120,13 +120,28 @@ function check(name,value){assert.ok(value,name);assertions.push(name);console.l
 async function rectOf(selector){
   return evaluate(`(()=>{const e=document.querySelector(${sel(selector)});if(!e||e.disabled||e.getClientRects().length===0)return null;const r=e.getBoundingClientRect();const v=window.visualViewport;const w=v?.width||innerWidth,h=v?.height||innerHeight;const x=r.left+r.width/2,y=r.top+r.height/2;if(x<0||y<0||x>w||y>h)return null;return {x,y,width:w,height:h,dpr:devicePixelRatio}})()`)
 }
-function webViewBounds(){
+function nativeNodes(){
   adb('shell','uiautomator','dump',dump)
-  const xml=adb('shell','cat',dump)
-  const node=[...xml.matchAll(/<node\b[^>]*>/g)].find(x=>x[0].includes('class="android.webkit.WebView"'))
-  const match=node?.[0].match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
-  if(!match)throw new Error('Native UIAutomator WebView bounds not available')
-  return match.slice(1).map(Number)
+  return [...adb('shell','cat',dump).matchAll(/<node\b[^>]*>/g)].map(x=>x[0])
+}
+function bounds(node){
+  const match=node?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
+  return match?match.slice(1).map(Number):null
+}
+function webViewBounds(){
+  const result=bounds(nativeNodes().find(x=>x.includes('class="android.webkit.WebView"')))
+  if(!result)throw new Error('Native UIAutomator WebView bounds not available')
+  return result
+}
+async function tapNativeRecoveryLabel(){
+  const node=nativeNodes().find(x=>/(?:text|content-desc)="(?:Forgot your password\?|Şifreni mi unuttun[^"]*|Şifremi unuttum[^"]*)"/i.test(x)&&!x.includes('enabled="false"'))
+  const coords=bounds(node)
+  if(!coords)throw new Error('Forgot-password accessibility node unavailable')
+  const [l,t,r,b]=coords
+  assert.ok(r>l&&b>t,'Forgot-password node has no visible tap target')
+  console.log('Native recovery accessibility tap bounds',coords)
+  adb('shell','input','tap',String(Math.round((l+r)/2)),String(Math.round((t+b)/2)))
+  await sleep(350)
 }
 async function tap(selector){
   let rect=await rectOf(selector)
@@ -141,6 +156,11 @@ async function tap(selector){
   }
   rect=rect||await wait('touchable '+selector,()=>rectOf(selector))
   const [left,top,right,bottom]=webViewBounds()
+  // UIAutomator takes about a second. Re-measure after the dump to avoid
+  // injecting a stale center when signup status or layout just changed.
+  rect=await wait('stable touchable '+selector,()=>rectOf(selector))
+  const hits=await evaluate(`(()=>{const e=document.querySelector(${sel(selector)});const r=e?.getBoundingClientRect();const hit=r?document.elementFromPoint(r.left+r.width/2,r.top+r.height/2):null;return !!(e&&hit&&e.contains(hit))})()`)
+  check('actual touch target is exposed: '+selector,hits)
   const sx=(right-left)/rect.width,sy=(bottom-top)/rect.height
   assert.ok(Math.abs(sx-rect.dpr)<.8&&Math.abs(sy-rect.dpr)<.8,'Viewport and native WebView bounds mismatch')
   adb('shell','input','tap',String(Math.round(left+rect.x*sx)),String(Math.round(top+rect.y*sy)))
@@ -286,10 +306,29 @@ try{
   check('signup confirmation uses trusted HTTPS origin',destination.origin==='https://pomodolist.netlify.app'&&destination.pathname==='/'&&!destination.username&&!destination.password&&!destination.hash&&Array.from(destination.searchParams.keys()).every(key=>key==='sb_flow_id'))
   check('signup confirmation UI returns to login',await wait('signup success feedback',()=>evaluate('!document.querySelector("#confirmPassword")&&!!document.querySelector(".auth-message[role=status]")')))
   check('signup cleared password and retained synthetic email',await evaluate('document.querySelector("#password").value===""&&document.querySelector("#email").value==="smoke@example.invalid"'))
-  await tap('.auth-card .auth-forgot')
-  check('password recovery opens web-handoff dialog without opening live website',await wait('recovery dialog',()=>evaluate('document.querySelector(".auth-reset")?.open&&document.querySelector(".auth-reset .auth-submit")?.innerText.match(/Open web app|Web uygulamasını aç/i)')))
-  await back()
-  check('hardware Back dismisses password recovery',await wait('recovery closed',()=>evaluate('!document.querySelector(".auth-reset")?.open')))
+  // Recovery is independent of the actual signup and authenticated UI tests.
+  // Observe trusted clicks and the real native accessibility node, never script-click.
+  await evaluate(`(()=>{window.__nativeQaRecoveryClicks=[];document.addEventListener('click',e=>{const t=e.target;window.__nativeQaRecoveryClicks.push({trusted:e.isTrusted,tag:t?.tagName,cls:typeof t?.className==='string'?t.className.slice(0,100):'',x:e.clientX,y:e.clientY})},true);return true})()`)
+  const recoveryOpen=()=>evaluate('document.querySelector(".auth-reset")?.open&&Boolean(document.querySelector(".auth-reset .auth-submit")?.innerText.match(/Open web app|Web uygulamasını aç/i))')
+  let recoveryPassed=false
+  try{
+    await tap('.auth-card .auth-forgot')
+    try{await wait('recovery dialog',recoveryOpen,5000)}catch{
+      await tapNativeRecoveryLabel()
+      await wait('recovery dialog after native accessibility tap',recoveryOpen,7000)
+    }
+    check('password recovery opens web-handoff dialog without opening live website',await recoveryOpen())
+    recoveryPassed=true
+  }catch(error){
+    failedChecks.push('password recovery handoff dialog did not demonstrably open')
+    const diagnostic=await evaluate(`(()=>{const e=document.querySelector('.auth-forgot'),d=document.querySelector('.auth-reset'),r=e?.getBoundingClientRect();return {forgotDisabled:e?.disabled,forgotBounds:r?{x:r.x,y:r.y,w:r.width,h:r.height}:null,dialogOpen:d?.open,dialogText:d?.innerText?.slice(0,300),clicks:window.__nativeQaRecoveryClicks?.slice(-6)}})()`)
+    await captureDiagnostic('recovery-dialog',diagnostic)
+  }
+  if(await evaluate('Boolean(document.querySelector(".auth-reset")?.open)')){
+    await back()
+    try{check('hardware Back dismisses password recovery',await wait('recovery closed',()=>evaluate('!document.querySelector(".auth-reset")?.open'),5000))}catch{failedChecks.push('hardware Back did not dismiss recovery dialog')}
+  }
+  check('login form remains visible after independent recovery check',await visible('#password'))
   await field('#password','synthetic-password')
   await tap('.auth-card .auth-submit')
   check('synthetic login renders authenticated app',await wait('mobile workspace',()=>visible('[data-mobile-app]'),30000))
