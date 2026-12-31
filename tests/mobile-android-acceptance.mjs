@@ -208,20 +208,19 @@ async function tap(selector){
   // injecting a stale center when signup status or layout just changed.
   rect=await wait('stable touchable '+selector,()=>rectOf(selector))
   let point=physicalPoint(rect,nativeBounds)
-  for(let i=0;(point.y<point.top||point.y>point.bottom)&&i<4;i++){
-    const x=Math.round((point.left+point.right)/2)
-    const a=Math.round(point.top+(point.bottom-point.top)*.75),z=Math.round(point.top+(point.bottom-point.top)*.25)
-    adb('shell','input','swipe',String(x),String(point.y<point.top?z:a),String(x),String(point.y<point.top?a:z),'400')
-    await sleep(350);nativeBounds=await webViewBounds()
-    rect=await wait('target after native scroll '+selector,()=>rectOf(selector));point=physicalPoint(rect,nativeBounds)
-  }
   const hits=await evaluate(`(()=>{const e=document.querySelector(${sel(selector)});const r=e?.getBoundingClientRect();const hit=r?document.elementFromPoint(r.left+r.width/2,r.top+r.height/2):null;return !!(e&&hit&&e.contains(hit))})()`)
   check('actual touch target is exposed: '+selector,hits)
-  assert.ok(point.x>=point.left&&point.x<=point.right&&point.y>=point.top&&point.y<=point.bottom,'Target outside actual accessible WebView: '+selector)
+  const size=adb('shell','wm','size').match(/(?:Physical|Override) size: (\d+)x(\d+)/g)?.at(-1)?.match(/(\d+)x(\d+)/)
+  assert.ok(size,'Physical Android display size unavailable')
+  const clipped=point.x<point.left||point.x>point.right||point.y<point.top||point.y>point.bottom
+  console.log('Native touch geometry',JSON.stringify({selector,rect,point,screen:[Number(size[1]),Number(size[2])],calibration,clipped}))
+  assert.ok(point.x>=0&&point.x<Number(size[1])&&point.y>=0&&point.y<Number(size[2]),'Native tap outside physical display: '+selector)
+  await evaluate('window.__nativeQaSelector='+sel(selector))
   const before=await evaluate('window.__nativeQaTouches?.length||0')
   adb('shell','input','tap',String(point.x),String(point.y))
   await sleep(350)
   const observed=await evaluate(`window.__nativeQaTouches?.length>${before}?window.__nativeQaTouches[window.__nativeQaTouches.length-1]:null`)
+  if(clipped)assert.ok(observed?.trusted&&observed.matched,'Clipped accessibility target did not receive actual trusted native tap: '+selector)
   if(observed?.trusted&&Number.isFinite(observed.x)&&Number.isFinite(observed.y)){
     const dx=(rect.x-observed.x)*rect.dpr,dy=(rect.y-observed.y)*rect.dpr
     if(Math.abs(dx)<180&&Math.abs(dy)<180){calibration.dx+=dx;calibration.dy+=dy}
@@ -355,7 +354,7 @@ try{
   await send('Page.reload',{ignoreCache:true})
   check('actual native APK login form opens',await wait('login fields',()=>visible('#email')))
   // Read-only debug trace of trusted real pointer events: no DOM click bypass.
-  await evaluate(`(()=>{window.__nativeQaTouches=[];document.addEventListener('pointerup',e=>{if(e.isTrusted)window.__nativeQaTouches.push({trusted:true,x:e.clientX,y:e.clientY})},true);return true})()`)
+  await evaluate(`(()=>{window.__nativeQaTouches=[];document.addEventListener('pointerup',e=>{if(e.isTrusted)window.__nativeQaTouches.push({trusted:true,x:e.clientX,y:e.clientY,matched:!!(window.__nativeQaSelector&&e.target instanceof Element&&e.target.closest(window.__nativeQaSelector))})},true);return true})()`)
   const signup='.auth-tabs button:nth-child(2)'
   check('email registration is enabled even with native-link feature disabled',await evaluate(`document.querySelector(${sel(signup)})?.disabled===false`))
   await tap(signup)
