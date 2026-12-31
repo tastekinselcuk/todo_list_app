@@ -707,7 +707,8 @@ export default {
       },
     },
   },
-app: {
+mobile: { modules:'Modüller', messages:'Mesajlar', search:'Ara', trash:'Çöp Kutusu', enlargePhoto:'Profil fotoğrafını büyüt', sections:{notes:'Notlar',planning:'Planlama',learning:'Öğrenme',life:'Yaşam',finance:'Finans'} },
+  app: {
     loading: 'Yükleniyor...',
     signOut: 'Çıkış Yap',
     customizeWorkspace: 'Çalışma Alanını Özelleştir',
@@ -739,6 +740,12 @@ app: {
     accessMode:'Hesaba erişim', showPassword:'Şifreyi göster', hidePassword:'Şifreyi gizle', orContinue:'veya şununla devam et', privateSpace:'Notların, planların ve odağın için kişisel alanın.',
     oauthCancelled:'Giriş iptal edildi. Başka bir yöntemle devam edebilirsin.', oauthFailed:'Giriş tamamlanamadı. Lütfen tekrar dene.', oauthUnavailable:'Bu giriş yöntemi şu anda kullanılamıyor.',
     sessionTemporary: 'Tarayıcı ortak oturum deposunu kullanamıyor. Yeni sekmede veya sayfayı yeniden açtığında tekrar giriş gerekebilir.',
+    nativeEmailUnavailable:'Bu mobil sürümde e-posta bağlantıları kullanılamıyor. Kayıt, şifre sıfırlama veya e-posta değişikliği için web uygulamasını kullan.',
+    nativeRecoveryHint:'Yeni şifreni belirle. Hesabını korumak için ardından yeniden giriş yapacaksın.',
+    nativeRecoveryBlocked:'Doğrulama güvenle sürdürülemedi. İptal edip giriş ekranından yeniden başlat.',
+    nativeRecoveryCancel:'Doğrulamayı iptal et ve çıkış yap',
+    nativeRecoveryFailed:'Doğrulama tamamlanamadı. Tekrar dene veya iptal edip yeniden başlat.',
+    nativeRecoverySuccess:'Şifre güncellendi. Yeni şifrenle giriş yap.',
     title: 'PromptVault',
     subtitle: 'Notlarınızı yönetin, notlarınızı güvene alın',
     signIn: 'Giriş Yap',

@@ -268,7 +268,7 @@ function fakeTransport(rpc){
 }
 async function delay(ms=230){await new Promise(r=>setTimeout(r,ms))}
 function storeDeps(auth,supabase){
-  return {vue,pinia,'./auth':{useAuthStore:()=>auth},'@/lib/supabase':{supabase},'@/lib/accountProfile':sourceModule('src/lib/accountProfile.ts'),'@/lib/chatQuality':sourceModule('src/lib/chatQuality.ts')}
+  return {vue,pinia,'@/features/mobile/chatOutboxPersistence':{nativeChatOutboxPersistence:null},'./auth':{useAuthStore:()=>auth},'@/lib/supabase':{supabase},'@/lib/accountProfile':sourceModule('src/lib/accountProfile.ts'),'@/lib/chatQuality':sourceModule('src/lib/chatQuality.ts')}
 }
 
 test('chat and social stores consume only authorized RPC state, reject stale account callbacks and purge denied history', async()=>{

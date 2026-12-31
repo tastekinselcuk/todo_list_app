@@ -9,6 +9,7 @@
         </div>
         <div class="calendar-actions">
           <slot name="projectControls" />
+          <button v-if="mobileBuild" type="button" class="calendar-control mobile-calendar-add" :disabled="busy||loading||failed" :aria-label="t('tasks.addToDay')" @click="newEvent()"><Plus :size="18" /><span>{{ t('common.add') }}</span></button>
           <ExternalCalendars ref="externalCalendar" :start="visibleRange.start?new Date(visibleRange.start).toISOString():''" :end="visibleRange.end?new Date(visibleRange.end).toISOString():''" @update:events="externalEvents=$event" />
           <CustomSelect :model-value="period" :options="periods" :disabled="busy" size="sm" class="w-24" :aria-label="t('tasks.calendarPeriod') + ' · ' + periods.find(item => item.value === period)?.label" @update:model-value="setPeriod" />
           <button ref="inspectorToggle" type="button" class="calendar-icon calendar-bordered" :aria-expanded="inspectorVisible" aria-controls="calendar-day-panel" :aria-label="t('tasks.planningPanel')" :title="t('tasks.planningPanel')" @click="toggleInspector"><PanelRight :size="15" /></button>
@@ -61,7 +62,8 @@ const {t,locale}=useI18n(),calendar=ref<InstanceType<typeof FullCalendar>>(),hea
 const calendarRoot=ref<HTMLElement>(),calendarSurface=ref<HTMLElement>(),inspector=ref<HTMLElement>(),inspectorTitle=ref<HTMLElement>()
 const externalCalendar=ref<InstanceType<typeof ExternalCalendars>>(),externalEvents=ref<ConnectedEvent[]>([])
 const externalTitle=(event:ConnectedEvent)=>event.title||t(event.private?'connectedCalendars.privateEvent':'connectedCalendars.untitled')
-const defaultPeriod=typeof window!=='undefined'&&window.matchMedia('(max-width:639px)').matches?'listWeek':'timeGridWeek'
+const mobileBuild=import.meta.env.MODE === 'mobile'
+const defaultPeriod=mobileBuild || (typeof window!=='undefined'&&window.matchMedia('(max-width:639px)').matches)?'listWeek':'timeGridWeek'
 const period=ref(defaultPeriod)
 const savedDay=ref(localDay()),selectedDay=ref(localDay())
 const showCompleted=ref(false),showDeadlines=ref(true),showWorkingHours=ref(true)

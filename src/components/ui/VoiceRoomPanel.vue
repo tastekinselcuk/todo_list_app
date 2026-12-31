@@ -7,6 +7,7 @@
     <div
       v-if="voiceRooms.activeRoom && !voiceRooms.isMinimized"
       data-voice-room-modal
+      :class="{ 'voice-mobile-room-modal': mobileVoice }"
       class="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-3 sm:p-6 backdrop-blur-[2px]"
       @click.self="voiceRooms.minimizeRoom()"
       @keydown.esc.stop.prevent="voiceRooms.minimizeRoom()"
@@ -21,7 +22,8 @@
         class="relative flex max-h-[88dvh] w-full max-w-[680px] flex-col overflow-hidden rounded-[24px] border border-border/60 bg-card text-foreground shadow-2xl"
       >
         <!-- TOP HEADER -->
-        <header class="relative flex items-center justify-between gap-4 px-4 py-4 sm:px-5 sm:py-5">
+        <header data-voice-room-header class="relative flex items-center justify-between gap-4 px-4 py-4 sm:px-5 sm:py-5">
+          <button v-if="mobileVoice" type="button" aria-label="Odayı küçült" data-mobile-voice-collapse class="voice-mobile-icon" @click="minimizeFromMenu"><ChevronDown class="h-5 w-5" /></button>
           <h2 class="min-w-0 flex-1 truncate text-lg font-bold tracking-tight text-foreground sm:text-xl">
             {{ voiceRooms.activeRoom.title }}
           </h2>
@@ -79,6 +81,7 @@
           </div>
         </header>
 
+        <div v-if="mobileVoice" class="voice-mobile-room-status"><span>{{ roleDisplayLabel(voiceRooms.myRole) }} · {{ voiceRooms.totalParticipantCount }} kişi</span><span :class="qualityPresentation.className" role="status">{{ qualityPresentation.label }}</span></div>
         <!-- INCOMING SPEAKER INVITATION BANNER -->
         <Transition name="fade-slide">
           <div
@@ -120,7 +123,7 @@
         </Transition>
 
         <!-- MAIN SCROLLABLE BODY -->
-        <div class="flex-1 overflow-y-auto px-4 py-4 sm:px-5 space-y-4">
+        <div data-voice-room-body class="flex-1 overflow-y-auto px-4 py-4 sm:px-5 space-y-4">
           <div v-if="voiceRooms.needsAudioGesture || voiceRooms.error" class="flex flex-wrap items-center justify-between gap-2">
             <button v-if="voiceRooms.needsAudioGesture && !voiceRooms.isOutputMuted" type="button" class="rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary" @click="voiceRooms.enableAudio()">Sesi Başlat</button>
             <p v-if="voiceRooms.error" role="alert" class="w-full text-xs text-destructive">{{ voiceRooms.error }}</p>
@@ -347,7 +350,7 @@
         <!-- ================================================================= -->
         <!-- BOTTOM CONTROL BAR (Tandem 4-Pill Ergonomic Bar)                  -->
         <!-- ================================================================= -->
-        <footer class="relative border-t border-border/40 bg-muted/15 px-4 py-3 sm:px-5">
+        <footer class="relative border-t border-border/40 bg-muted/15 px-4 py-3 sm:px-5" data-voice-room-controls>
           <!-- Pending Speaker Requests Floating Popover (Host on-demand) -->
           <Transition name="fade-slide">
             <div
@@ -483,7 +486,7 @@
             </button>
 
             <!-- Microphone + compact output control -->
-            <div class="relative order-first flex w-[58px] flex-col items-center gap-1.5 text-center text-[11px] font-medium sm:w-[66px]">
+            <div v-if="!mobileVoice || voiceRooms.canUseMic" class="relative order-first flex w-[58px] flex-col items-center gap-1.5 text-center text-[11px] font-medium sm:w-[66px]">
               <button
                 type="button"
                 data-voice-toggle-mic
@@ -497,13 +500,17 @@
                 </span>
                 <span>{{ voiceRooms.canUseMic && !voiceRooms.isMicMuted ? 'Mikrofon Açık' : 'Mikrofon' }}</span>
               </button>
-              <button type="button" data-voice-volume-menu class="absolute -right-0.5 top-7 flex h-5 w-5 items-center justify-center rounded-full border border-border/70 bg-card text-muted-foreground shadow-sm hover:text-foreground" title="Ses kontrolü" aria-label="Ses kontrolü" @click="volumePopoverOpen = !volumePopoverOpen">
+              <button v-if="!mobileVoice" type="button" data-voice-volume-menu class="absolute -right-0.5 top-7 flex h-5 w-5 items-center justify-center rounded-full border border-border/70 bg-card text-muted-foreground shadow-sm hover:text-foreground" title="Ses kontrolü" aria-label="Ses kontrolü" @click="volumePopoverOpen = !volumePopoverOpen">
                 <ChevronDown class="h-3 w-3" />
               </button>
             </div>
 
+            <button v-if="mobileVoice" type="button" data-voice-volume-menu class="group flex w-[58px] flex-col items-center gap-1.5 text-center text-[11px] font-medium" :aria-expanded="volumePopoverOpen" aria-label="Ses kontrolü" @click="volumePopoverOpen = !volumePopoverOpen">
+              <span class="flex h-11 w-11 items-center justify-center rounded-full border border-border/60 bg-muted/45"><component :is="voiceRooms.isOutputMuted || voiceRooms.outputVolume === 0 ? VolumeX : Volume2" class="h-5 w-5" /></span><span>Ses</span>
+            </button>
+
             <button
-              v-if="voiceRooms.myRole === 'host'"
+              v-if="voiceRooms.myRole === 'host' && !mobileVoice"
               type="button"
               data-voice-end
               class="group flex w-[58px] flex-col items-center gap-1.5 text-center text-[11px] font-medium text-rose-600 dark:text-rose-400 sm:w-[66px]"
@@ -528,6 +535,7 @@
       v-if="voiceRooms.activeRoom && !voiceRooms.isMinimized && voiceRooms.selectedParticipant"
       ref="participantMenuEl"
       data-participant-action-menu
+      :class="{ 'voice-mobile-participant-sheet': mobileVoice }"
       role="menu"
       :style="participantMenuStyle"
       class="fixed z-[70] max-h-[calc(100dvh-24px)] w-[min(268px,calc(100vw-24px))] overflow-y-auto rounded-2xl border border-border/70 bg-popover p-1.5 text-popover-foreground shadow-2xl"
@@ -546,6 +554,7 @@
         </span>
       </div>
 
+      <button v-if="mobileVoice" type="button" aria-label="Katılımcı menüsünü kapat" class="absolute right-2 top-2 rounded-full p-2" @click="voiceRooms.selectParticipant(null)"><X class="h-5 w-5" /></button>
       <div class="my-1 border-t border-border/60" />
 
       <label v-if="voiceRooms.supportsParticipantVolume && voiceRooms.selectedParticipant.user_id !== voiceRooms.currentUserId && voiceRooms.selectedParticipant.role !== 'listener'" class="block space-y-1 rounded-xl px-3 py-2 text-xs">
@@ -655,6 +664,7 @@
     <aside
       v-if="voiceRooms.activeRoom && voiceRooms.isMinimized"
       data-voice-mini-player
+      :class="{ 'voice-mobile-mini': mobileVoice }"
       class="fixed bottom-5 right-5 z-50 flex max-w-[calc(100%-2.5rem)] items-center gap-2 rounded-full border border-border/70 bg-card/95 px-2.5 py-1.5 text-foreground shadow-xl backdrop-blur-md"
     >
       <!-- Active Speaker or Host Avatar with Live Pulse -->
@@ -705,6 +715,7 @@
           "
           :disabled="voiceRooms.micPending"
           :title="voiceRooms.isMicMuted ? 'Mikrofonu Aç' : 'Mikrofonu Kapat'"
+          :aria-label="voiceRooms.isMicMuted ? 'Mikrofonu Aç' : 'Mikrofonu Kapat'"
           @click="handleToggleMic"
         >
           <component :is="voiceRooms.isMicMuted ? MicOff : Mic" class="h-3.5 w-3.5" />
@@ -721,6 +732,7 @@
               : 'bg-violet-500/12 text-violet-600'
           "
           :title="voiceRooms.isMyHandRaised ? 'İsteği Geri Çek' : 'El Kaldır'"
+          :aria-label="voiceRooms.isMyHandRaised ? 'İsteği Geri Çek' : 'El Kaldır'"
           @click="handleToggleHand"
         >
           <Hand class="h-3.5 w-3.5" />
@@ -816,7 +828,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import {
   AudioLines,
   Check,
@@ -847,6 +859,25 @@ import { openPublicProfile } from '@/lib/publicProfile'
 
 const voiceRooms = useVoiceRoomsStore()
 const ui = useUIStore()
+const mobileVoice = ref(false)
+onMounted(() => {
+  mobileVoice.value = document.querySelector('[data-mobile-app]') !== null
+  window.addEventListener('pomodolist:mobile-back', handleMobileBack)
+})
+onBeforeUnmount(() => window.removeEventListener('pomodolist:mobile-back', handleMobileBack))
+
+function handleMobileBack(event: Event) {
+  if (!mobileVoice.value || event.defaultPrevented || !voiceRooms.activeRoom) return
+  if (lifecycleDialog.value) { event.preventDefault(); closeLifecycleDialog(); return }
+  if (voiceRooms.isMinimized) return
+  event.preventDefault()
+  if (voiceRooms.selectedParticipant) voiceRooms.selectParticipant(null)
+  else if (headerMenuOpen.value) headerMenuOpen.value = false
+  else if (requestsExpanded.value) requestsExpanded.value = false
+  else if (volumePopoverOpen.value) volumePopoverOpen.value = false
+  else if (audioSettingsOpen.value) toggleAudioSettings()
+  else voiceRooms.minimizeRoom()
+}
 const audioSettingsOpen = ref(false)
 const inputDevices = computed(() => voiceRooms.audioDevices.filter((device) => device.kind === 'audioinput'))
 const outputDevices = computed(() => voiceRooms.audioDevices.filter((device) => device.kind === 'audiooutput'))
@@ -1144,3 +1175,26 @@ async function confirmLifecycleAction() {
   ui.addToast(shouldEnd ? 'Sesli oda kapatıldı.' : 'Yönetim devredildi ve odadan ayrıldınız.', 'info')
 }
 </script>
+
+<style scoped>
+.voice-mobile-room-modal { z-index: 65; padding: 0; align-items: stretch; background:hsl(var(--card)); }
+.voice-mobile-room-modal > section { width:100%; max-width:none; height:100dvh; max-height:100dvh; border:0; border-radius:0; box-shadow:none; padding-top:env(safe-area-inset-top,0px); }
+.voice-mobile-room-modal [data-voice-room-header] { gap:6px; padding:8px max(12px,env(safe-area-inset-right,0px)) 6px max(12px,env(safe-area-inset-left,0px)); }
+.voice-mobile-room-modal [data-voice-room-header] h2 { font-size:18px; white-space:normal; overflow-wrap:anywhere; }
+.voice-mobile-icon,.voice-mobile-room-modal [data-voice-room-header] button { min-width:48px; min-height:48px; display:inline-flex; align-items:center; justify-content:center; }
+.voice-mobile-room-status { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; font-size:12px; color:hsl(var(--muted-foreground)); padding:0 16px 12px; border-bottom:1px solid hsl(var(--border)/.6); }
+.voice-mobile-room-modal [data-voice-room-body] { min-height:0; overscroll-behavior:contain; padding:16px; }
+.voice-mobile-room-modal [data-voice-room-body] section { min-width:0; }
+.voice-mobile-room-modal [data-voice-room-body] button,.voice-mobile-room-modal [data-speaker-invite-banner] button { min-height:44px; }
+.voice-mobile-room-modal [data-voice-room-controls] { flex-shrink:0; padding:12px max(8px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px)); }
+.voice-mobile-room-modal [data-voice-room-controls] button { min-width:48px; min-height:48px; }
+.voice-mobile-room-modal [data-voice-room-controls] button > span:first-child { min-width:48px; min-height:48px; }
+.voice-mobile-room-modal [data-voice-room-controls] [data-voice-volume-popover] button { min-width:44px; min-height:44px; }
+.voice-mobile-room-modal button:focus-visible,.voice-mobile-mini button:focus-visible,.voice-mobile-participant-sheet button:focus-visible { outline:2px solid hsl(var(--primary)); outline-offset:2px; }
+.voice-mobile-participant-sheet { top:auto!important; left:0!important; bottom:0!important; width:100%; max-height:75dvh; padding:10px 14px calc(12px + env(safe-area-inset-bottom,0px)); border-radius:24px 24px 0 0; }
+.voice-mobile-participant-sheet button { min-height:48px; }
+.voice-mobile-mini { min-height:56px; border-radius:16px; }
+.voice-mobile-mini button { min-height:44px; }
+.voice-mobile-mini button:not(:nth-child(2)) { min-width:44px; }
+.voice-mobile-mini > button:nth-child(2) { flex:1; min-width:0; max-width:unset; }
+</style>

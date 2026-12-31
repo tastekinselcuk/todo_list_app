@@ -1,5 +1,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { createSharedAuthStorage } from './authStorage'
+import { Capacitor, registerPlugin } from '@capacitor/core'
+import { createNativeAuthStorage, type NativeAuthPlugin } from './nativeAuthStorage'
+import { createNativeAuthLinks } from './nativeAuthLinks'
 import type { Database } from './database.types'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
@@ -10,10 +13,21 @@ if (!supabaseUrl || !supabaseAnonKey) {
 }
 
 export const authStorageKey = `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`
-export const authSessionStorage = createSharedAuthStorage(undefined, undefined, undefined, authStorageKey)
+const nativePlatform = Capacitor.isNativePlatform()
+export const authSessionStorage = nativePlatform
+  ? createNativeAuthStorage(registerPlugin<NativeAuthPlugin>('SecureAuthStorage'), authStorageKey)
+  : createSharedAuthStorage(undefined, undefined, undefined, authStorageKey)
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
-  auth: { storage: authSessionStorage, storageKey: authStorageKey, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
+  auth: { storage: authSessionStorage, storageKey: authStorageKey, persistSession: true, autoRefreshToken: true, detectSessionInUrl: !nativePlatform, flowType: 'pkce', ...(nativePlatform ? { experimental: { appendPkceFlowIdToRedirects: true } } : {}) },
 })
+
+export const nativeAuthFlow = nativePlatform ? createNativeAuthLinks({
+  origin: import.meta.env.VITE_NATIVE_LINK_ORIGIN,
+  authEnabled: import.meta.env.VITE_NATIVE_AUTH_ENABLED === 'true',
+  supabaseUrl, storage: authSessionStorage, storageKey: authStorageKey,
+  open: async url => { const { Browser } = await import('@capacitor/browser'); await Browser.open({ url }) },
+  close: async () => { const { Browser } = await import('@capacitor/browser'); await Browser.close() },
+}) : null
 
 // One SDK instance and one session; typed contracts can be adopted incrementally
 // without pretending existing dynamic workspace proxies are already typed.

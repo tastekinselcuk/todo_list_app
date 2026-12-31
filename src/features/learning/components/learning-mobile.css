@@ -1,0 +1,23 @@
+/* Native-layout only; covers LearningDialog teleported outside the app root. */
+.mobile-study-reorder{display:none}
+body:has([data-mobile-app]) .study-drag-handle{display:none}
+body:has([data-mobile-app]) .mobile-study-reorder{display:flex;flex-shrink:0;align-items:center;gap:2px}
+body:has([data-mobile-app]) .mobile-study-reorder button{display:grid;place-items:center;width:44px;height:44px;border-radius:10px;color:hsl(var(--muted-foreground))}
+body:has([data-mobile-app]) .mobile-study-reorder button:disabled{opacity:.35}
+body:has([data-mobile-app]) :is(.learning-workspace,.study-dialog) :is(button.study-btn,button.study-icon,button.study-subject-toggle,button.study-bulk-toggle,.study-list-modes button,.study-input,.workspace-add-button,.study-title,.title-action){min-height:44px}
+body:has([data-mobile-app]) :is(.learning-workspace,.study-dialog) :is(button,input,textarea,select,summary):focus-visible{outline:2px solid hsl(var(--primary));outline-offset:2px}
+body:has([data-mobile-app]) :is(.learning-workspace,.study-dialog) :is(input,textarea,select){font-size:16px}
+body:has([data-mobile-app]) .study-dialog[open]{width:100%;max-width:100%;height:100dvh;max-height:100dvh;inset:0;margin:0;border:0;border-radius:0;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+body:has([data-mobile-app]) .study-dialog>header{padding:8px 12px}
+body:has([data-mobile-app]) .study-dialog>header>button{width:44px;height:44px}
+body:has([data-mobile-app]) .study-dialog>.study-dialog-body:not(.is-contained){flex:1;padding:14px;overscroll-behavior:contain}
+body:has([data-mobile-app]) .study-dialog>footer{padding:10px 12px;flex-wrap:wrap}
+body:has([data-mobile-app]) .study-topic-heading{flex-wrap:wrap}
+body:has([data-mobile-app]) .study-topic-heading>.min-w-0{flex:1 1 50%;min-width:0}
+body:has([data-mobile-app]) .study-topic-status{margin-left:auto}
+body:has([data-mobile-app]) .study-topic-status button,body:has([data-mobile-app]) .study-topic-remove{width:44px;height:44px}
+body:has([data-mobile-app]) .study-title>span,body:has([data-mobile-app]) .study-subject-title{white-space:normal;overflow-wrap:anywhere}
+body:has([data-mobile-app]) .title-pencil{opacity:1}
+body:has([data-mobile-app]) .study-topic-detail .study-btn{min-height:44px}
+body:has([data-mobile-app]) .study-review-row>button:first-child{min-height:44px}
+body:has([data-mobile-app]) .study-field summary,body:has([data-mobile-app]) .study-dialog summary{min-height:44px;padding:10px 0}

@@ -1,5 +1,5 @@
 <template>
-  <section class="workspace-content space-y-4">
+  <section class="workspace-content work-tasks-content space-y-4">
     <div v-if="!calendarControlsInHeader||!viewsInTopBar||$slots.sharedStatus" class="workspace-toolbar task-toolbar space-y-2.5">
       <div v-if="!calendarControlsInHeader||!viewsInTopBar" class="task-view-navigation flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2.5">
         <div v-if="!viewsInTopBar" class="flex items-center gap-0.5 rounded-xl bg-muted/35 p-0.5" role="group" :aria-label="t('tasks.view')"><button v-for="item in views" :key="item.id" type="button" class="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30" :class="view===item.id?'bg-background text-foreground shadow-sm ring-1 ring-border/50':'text-muted-foreground hover:bg-background/40 hover:text-foreground'" :aria-label="item.label" :title="item.label" :aria-pressed="view===item.id" :disabled="busy" @click="view=item.id"><component :is="item.icon" class="h-3.5 w-3.5" /><span>{{ item.label }}</span></button></div>

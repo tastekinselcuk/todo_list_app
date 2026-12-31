@@ -2,10 +2,21 @@
   <main class="auth-shell">
     <div class="auth-layout">
       <header class="auth-brand"><span class="auth-mark"><Layers :size="20" :stroke-width="1.6" /></span><h1>{{ t('auth.title') }}</h1><p>{{ t('auth.subtitle') }}</p></header>
-      <section class="auth-card" :aria-label="t(isLogin?'auth.signIn':'auth.signUp')">
+      <section v-if="authStore.nativeRecoveryPending" class="auth-card" :aria-label="t('auth.resetPasswordTitle')">
+        <h2>{{ t('auth.resetPasswordTitle') }}</h2>
+        <p class="auth-reset-hint">{{ t(authStore.nativeRecoveryReady?'auth.nativeRecoveryHint':'auth.nativeRecoveryBlocked') }}</p>
+        <form v-if="authStore.nativeRecoveryReady" class="auth-form" @submit.prevent="handleNativeRecovery">
+          <label class="auth-field" for="new-recovery-password"><span>{{ t('auth.password') }}</span><input id="new-recovery-password" v-model="newRecoveryPassword" type="password" autocomplete="new-password" minlength="8" required :disabled="isLoading" /></label>
+          <label class="auth-field" for="confirm-recovery-password"><span>{{ t('auth.confirmPassword') }}</span><input id="confirm-recovery-password" v-model="confirmRecoveryPassword" type="password" autocomplete="new-password" minlength="8" required :disabled="isLoading" /></label>
+          <button type="submit" class="auth-submit" :disabled="isLoading"><Loader2 v-if="isLoading" :size="15" class="animate-spin" />{{ t('common.save') }}</button>
+        </form>
+        <p v-if="recoveryError" class="auth-message is-error" role="alert">{{ recoveryError }}</p>
+        <button type="button" class="auth-forgot" :disabled="isLoading" @click="cancelRecovery">{{ t('auth.nativeRecoveryCancel') }}</button>
+      </section>
+      <section v-else class="auth-card" :aria-label="t(isLogin?'auth.signIn':'auth.signUp')">
         <div class="auth-tabs" role="group" :aria-label="t('auth.accessMode')">
           <button type="button" :aria-pressed="isLogin" :class="{active:isLogin}" :disabled="isLoading" @click="isLogin=true">{{ t('auth.signIn') }}</button>
-          <button type="button" :aria-pressed="!isLogin" :class="{active:!isLogin}" :disabled="isLoading" @click="isLogin=false">{{ t('auth.signUp') }}</button>
+          <button type="button" :aria-pressed="!isLogin" :class="{active:!isLogin}" :disabled="isLoading||!authStore.nativeEmailFlowsEnabled" @click="isLogin=false">{{ t('auth.signUp') }}</button>
         </div>
         <form class="auth-form" @submit.prevent="handleSubmit">
           <label class="auth-field" for="email"><span>{{ t('auth.email') }}</span><input id="email" v-model="formData.email" type="email" autocomplete="username" inputmode="email" :disabled="isLoading" :placeholder="t('auth.emailPlaceholder')" :aria-invalid="Boolean(error)" required /></label>
@@ -15,7 +26,8 @@
           <p v-if="successMessage" class="auth-message" role="status"><CheckCircle2 :size="15" /><span>{{ successMessage }}</span></p>
           <button type="submit" class="auth-submit" :disabled="isLoading"><Loader2 v-if="isLoading&&!authStore.oauthProvider" :size="15" class="animate-spin motion-reduce:animate-none" />{{ t(isLogin?'auth.signIn':'auth.signUp') }}<ArrowRight v-if="!isLoading" :size="15" /></button>
         </form>
-        <button v-if="isLogin" type="button" class="auth-forgot" :disabled="isLoading" @click="showForgotPassword=true">{{ t('auth.forgotPassword') }}</button>
+        <button v-if="isLogin" type="button" class="auth-forgot" :disabled="isLoading||!authStore.nativeEmailFlowsEnabled" @click="showForgotPassword=true">{{ t('auth.forgotPassword') }}</button>
+        <p v-if="!authStore.nativeEmailFlowsEnabled" class="auth-reset-hint">{{ t('auth.nativeEmailUnavailable') }}</p>
         <div v-if="providers.length" class="auth-social">
           <span class="auth-divider">{{ t('auth.orContinue') }}</span>
           <div class="auth-providers"><button v-for="provider in providers" :key="provider" type="button" class="auth-provider" :disabled="isLoading" @click="handleOAuth(provider)">
@@ -27,7 +39,7 @@
       </section>
       <p class="auth-caption">{{ t('auth.privateSpace') }}</p>
     </div>
-    <dialog ref="forgotPasswordDialog" class="auth-reset" :aria-label="t('auth.resetPasswordTitle')" @cancel.prevent="closeForgotPassword" @close="closeForgotPassword">
+    <dialog v-if="!authStore.nativeRecoveryPending" ref="forgotPasswordDialog" class="auth-reset" :aria-label="t('auth.resetPasswordTitle')" @cancel.prevent="closeForgotPassword" @close="closeForgotPassword">
       <header><h2>{{ t('auth.resetPasswordTitle') }}</h2><button type="button" :disabled="isLoading" :aria-label="t('common.close')" @click="closeForgotPassword"><X :size="17" /></button></header>
       <p class="auth-reset-hint">{{ t('auth.resetPasswordDesc') }}</p>
       <form class="auth-form" @submit.prevent="handlePasswordReset">
@@ -50,6 +62,7 @@ const authStore=useAuthStore(),uiStore=useUIStore(),{t}=useI18n()
 const isLogin=ref(true),showPassword=ref(false),showConfirmPassword=ref(false),showForgotPassword=ref(false)
 const forgotPasswordDialog=ref<HTMLDialogElement|null>(null)
 const formData=ref({email:'',password:'',confirmPassword:''})
+const newRecoveryPassword=ref(''),confirmRecoveryPassword=ref(''),recoveryError=ref('')
 const resetEmail=ref(''),error=ref(''),successMessage=ref(''),resetError=ref(''),resetSuccess=ref('')
 const isLoading=computed(()=>authStore.isLoading),providers=computed(()=>authStore.loginProviders||[])
 async function handleSubmit(){
@@ -70,6 +83,23 @@ async function handleOAuth(provider:LoginProvider){
   const result=await authStore.loginWithProvider(provider)
   if(!result.success)error.value=t(result.message==='OAUTH_UNAVAILABLE'?'auth.oauthUnavailable':'auth.oauthFailed')
 }
+async function handleNativeRecovery(){
+  if(isLoading.value)return
+  recoveryError.value=''
+  if(newRecoveryPassword.value.length<8){recoveryError.value=t('auth.errors.passwordLength');return}
+  if(newRecoveryPassword.value!==confirmRecoveryPassword.value){recoveryError.value=t('auth.errors.passwordsNotMatch');return}
+  try{
+    const result=await authStore.completeNativeRecovery(newRecoveryPassword.value)
+    if(result.success){successMessage.value=t('auth.nativeRecoverySuccess');isLogin.value=true}
+    else recoveryError.value=t('auth.nativeRecoveryFailed')
+  }finally{newRecoveryPassword.value='';confirmRecoveryPassword.value=''}
+}
+async function cancelRecovery(){
+  recoveryError.value=''
+  const result=await authStore.cancelNativeRecovery()
+  newRecoveryPassword.value='';confirmRecoveryPassword.value=''
+  if(!result.success)recoveryError.value=t('auth.nativeRecoveryFailed')
+}
 async function handlePasswordReset(){
   if(isLoading.value)return
   resetError.value='';resetSuccess.value=''
@@ -84,6 +114,7 @@ function closeForgotPassword(){
   if(forgotPasswordDialog.value?.open)forgotPasswordDialog.value.close()
   resetError.value='';resetSuccess.value='';resetEmail.value=''
 }
+watch(()=>authStore.nativeRecoveryPending,active=>{if(active){showForgotPassword.value=false;resetEmail.value='';formData.value.password='';formData.value.confirmPassword=''}})
 watch(showForgotPassword,show=>{if(show){resetEmail.value=formData.value.email;forgotPasswordDialog.value?.showModal()}else if(forgotPasswordDialog.value?.open)forgotPasswordDialog.value.close()})
 const resetOAuth=()=>authStore.resetOAuth?.()
 onMounted(()=>{
@@ -91,7 +122,7 @@ onMounted(()=>{
   void authStore.loadLoginProviders?.()
   window.addEventListener('pageshow',resetOAuth)
 })
-onBeforeUnmount(()=>{window.removeEventListener('pageshow',resetOAuth);formData.value.password='';formData.value.confirmPassword=''})
+onBeforeUnmount(()=>{window.removeEventListener('pageshow',resetOAuth);formData.value.password='';formData.value.confirmPassword='';newRecoveryPassword.value='';confirmRecoveryPassword.value=''})
 </script>
 
 <style scoped>

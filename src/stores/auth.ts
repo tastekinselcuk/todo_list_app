@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { supabase, createReauthenticationClient, authSessionStorage, getLoginProviders, type LoginProvider } from '@/lib/supabase'
+import { supabase, createReauthenticationClient, authSessionStorage, getLoginProviders, nativeAuthFlow, type LoginProvider } from '@/lib/supabase'
 import type { User } from '@supabase/supabase-js'
 import { isValidAvatarUrl, validAvatarTone, validAvatarUrl, type AvatarTone } from '@/lib/accountProfile'
 
@@ -30,11 +30,17 @@ export const useAuthStore = defineStore('auth', () => {
   const isLoading = ref(false)
   const loginProviders=ref<LoginProvider[]>([]),oauthProvider=ref<LoginProvider|null>(null)
   let providerRequest:Promise<void>|undefined,providersLoaded=false
+  let nativeLinkBusy = false
+  const nativeRecoveryPending = ref(false), nativeRecoveryReady = ref(false)
+  const nativeEmailFlowsEnabled = !nativeAuthFlow || nativeAuthFlow.enabled
+  let nativeRestoreChecking=Boolean(nativeAuthFlow)
+  let recoveryUserId:string|null=null
+  let nativeRecoveryEventUser:string|null=null
   function loadLoginProviders(){
     if(providerRequest)return providerRequest
     if(providersLoaded)return Promise.resolve()
     providerRequest=Promise.resolve().then(async()=>{
-      try{loginProviders.value=await getLoginProviders();providersLoaded=true}catch{/* Email login remains available if discovery fails. */}
+      try{loginProviders.value=nativeAuthFlow && !nativeAuthFlow.enabled ? [] : await getLoginProviders();providersLoaded=true}catch{/* Email login remains available if discovery fails. */}
     }).finally(()=>{providerRequest=undefined})
     return providerRequest
   }
@@ -50,7 +56,7 @@ export const useAuthStore = defineStore('auth', () => {
   const accountBusy = ref(false)
   let accountGeneration = 0
   const error = ref<string | null>(null)
-  const isAuthenticated = computed(() => !!user.value)
+  const isAuthenticated = computed(() => !!user.value && !nativeRecoveryPending.value && !nativeRestoreChecking)
   let authSubscription: { unsubscribe(): void } | undefined
   let authGeneration = 0
   let authEventRevision = 0
@@ -68,11 +74,23 @@ export const useAuthStore = defineStore('auth', () => {
     const generation = authGeneration
     void loadLoginProviders()
     try {
+      const restricted = nativeAuthFlow ? await nativeAuthFlow.readRecovery() : null
+      nativeRecoveryPending.value=Boolean(restricted)
+      nativeRecoveryReady.value=false;recoveryUserId=null
       // A valid cached SDK session restores the client UI. Temporary network
       // failures must not be treated as sign-out; RPC/RLS still validate access.
       const cached = typeof supabase.auth.getSession === 'function' ? await supabase.auth.getSession() : null
       if (generation !== authGeneration) return
       updatePersistence()
+      nativeRestoreChecking=false
+      if(restricted){
+        user.value=null
+        const candidate=cached?.data.session?.user
+        if(restricted.intent==='recovery'&&candidate&&restricted.verifiedUserId===candidate.id&&restricted.expires>Date.now()&&candidate.email?.trim().toLowerCase()===restricted.email){
+          recoveryUserId=candidate.id;nativeRecoveryReady.value=true
+        }
+        return
+      }
       if (cached?.data.session?.user) user.value = mapUser(cached.data.session.user)
       // No remote validation call is necessary on the signed-out login screen.
       if (cached && !cached.data.session) { user.value = null; return }
@@ -95,6 +113,8 @@ export const useAuthStore = defineStore('auth', () => {
         user.value = null
       }
     } catch (err) {
+      if(nativeAuthFlow && nativeRestoreChecking){nativeRecoveryPending.value=true;nativeRecoveryReady.value=false;user.value=null}
+      nativeRestoreChecking=false
       error.value = 'AUTH_INITIALIZATION_FAILED'
     }
   }
@@ -108,6 +128,7 @@ export const useAuthStore = defineStore('auth', () => {
       // Shared storage is already committed by the SDK. Rewriting a received
       // broadcast here could resurrect a signed-out session or stale token.
       updatePersistence()
+      if(nativeAuthFlow && (nativeRestoreChecking || nativeRecoveryPending.value)){if(event==='PASSWORD_RECOVERY'&&nativeRecoveryPending.value)nativeRecoveryEventUser=session?.user.id||null;return}
       const supabaseUser = session?.user
       if(event==='SIGNED_IN'||event==='SIGNED_OUT')resetOAuth()
       if (supabaseUser) {
@@ -123,14 +144,16 @@ export const useAuthStore = defineStore('auth', () => {
 
   // Sign up
   const signup = async (email: string, password: string) => {
+    if(nativeAuthFlow && (!nativeAuthFlow.enabled || nativeLinkBusy || nativeRecoveryPending.value))return {success:false,message:'OAUTH_UNAVAILABLE'}
     isLoading.value = true
     error.value = null
     try {
-      const { error: supabaseError } = await supabase.auth.signUp({
-        email, password,
-        options: { emailRedirectTo: new URL('/', window.location.origin).href }
-      })
-      if (supabaseError) throw supabaseError
+      const submit = async (redirectTo:string) => {
+        const {error:supabaseError} = await supabase.auth.signUp({email,password,options:{emailRedirectTo:redirectTo}})
+        if (supabaseError) throw supabaseError
+      }
+      if(nativeAuthFlow)await nativeAuthFlow.startSignup(submit)
+      else await submit(new URL('/', window.location.origin).href)
       
       return { success: true, persistent: authSessionStorage?.persistent ?? true, message: 'Signup successful! Check your email for confirmation.' }
     } catch (err) {
@@ -143,10 +166,12 @@ export const useAuthStore = defineStore('auth', () => {
 
   // Sign in
   const login = async (email: string, password: string) => {
+    if(nativeAuthFlow && (nativeLinkBusy || nativeRecoveryPending.value))return {success:false,message:'AUTH_BUSY'}
     const generation = ++authGeneration
     isLoading.value = true
     error.value = null
     try {
+      if(nativeAuthFlow)await nativeAuthFlow.invalidate()
       const { data, error: supabaseError } = await supabase.auth.signInWithPassword({ email, password })
       if (supabaseError) throw supabaseError
       if (generation !== authGeneration) return { success: false, message: 'SESSION_CHANGED' }
@@ -162,37 +187,133 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function loginWithProvider(provider:LoginProvider){
-    if(isLoading.value||oauthProvider.value)return {success:false,message:'OAUTH_BUSY'}
+    if(isLoading.value||oauthProvider.value||nativeLinkBusy)return {success:false,message:'OAUTH_BUSY'}
+    if(nativeAuthFlow && (!nativeAuthFlow.enabled || user.value || nativeRecoveryPending.value))return {success:false,message:'OAUTH_UNAVAILABLE'}
     if(!['google','github'].includes(provider))return {success:false,message:'OAUTH_UNAVAILABLE'}
     await loadLoginProviders()
     if(!loginProviders.value.includes(provider))return {success:false,message:'OAUTH_UNAVAILABLE'}
-    if(isLoading.value||oauthProvider.value)return {success:false,message:'OAUTH_BUSY'}
+    if(isLoading.value||oauthProvider.value||nativeLinkBusy)return {success:false,message:'OAUTH_BUSY'}
     const generation=++authGeneration
     isLoading.value=true;oauthProvider.value=provider;error.value=null
     let redirecting=false
     try{
-      const {error:failure}=await supabase.auth.signInWithOAuth({provider,options:{redirectTo:window.location.origin+window.location.pathname}})
-      if(failure)throw failure
+      if(nativeAuthFlow){
+        await nativeAuthFlow.startProvider(provider,async redirectTo=>{
+          const {error:failure,data}=await supabase.auth.signInWithOAuth({provider,options:{redirectTo,skipBrowserRedirect:true}})
+          if(failure)throw failure
+          if(generation!==authGeneration)throw Error('SESSION_CHANGED')
+          return data?.url||null
+        })
+      }else{
+        const {error:failure}=await supabase.auth.signInWithOAuth({provider,options:{redirectTo:window.location.origin+window.location.pathname}})
+        if(failure)throw failure
+      }
       if(generation!==authGeneration)return {success:false,message:'SESSION_CHANGED'}
       redirecting=true
       return {success:true}
-    }catch(failure){error.value=(failure as Error).message;return {success:false,message:'OAUTH_FAILED'}}
+    }catch(failure){error.value=nativeAuthFlow?'OAUTH_FAILED':(failure as Error).message;return {success:false,message:'OAUTH_FAILED'}}
     finally{if(!redirecting)resetOAuth()}
   }
 
+  // Native browser callbacks arrive through the OS verified-link lifecycle,
+  // not window.location. Caller must initialize the store before delivery.
+  async function handleNativeUrl(raw: string) {
+    if(!nativeAuthFlow)return {kind:'ignored' as const}
+    if(nativeLinkBusy||nativeRecoveryPending.value)return {kind:'duplicate' as const}
+    nativeLinkBusy=true
+    const flow = nativeAuthFlow
+    try{
+      const generation=authGeneration
+      const result=await flow.handle(raw,user.value?.id||null,async(code,flowId,pending)=>{
+        if(generation!==authGeneration||(pending.intent==='email-change'?user.value?.id!==pending.accountId:!!user.value))throw Error('SESSION_CHANGED')
+        const restricted=pending.intent==='recovery'||pending.intent==='email-change'
+        if(restricted){nativeRecoveryPending.value=true;nativeRecoveryReady.value=false;user.value=null;recoveryUserId=null;nativeRecoveryEventUser=null}
+        const {error:failure,data}=await supabase.auth.exchangeCodeForSession(code,{flowId})
+        if(failure||!data.session||!data.user)throw Error('OAUTH_FAILED')
+        if(pending.intent==='recovery'){
+          if(nativeRecoveryEventUser!==data.user.id||data.user.email?.trim().toLowerCase()!==pending.email)throw Error('RECOVERY_UNAVAILABLE')
+          await flow.confirmRecovery(data.user.id,data.user.email||'')
+          recoveryUserId=data.user.id;nativeRecoveryReady.value=true
+        }else if(pending.intent==='email-change'){
+          if(data.user.id!==pending.accountId)throw Error('SESSION_CHANGED')
+          await flow.clearRecovery()
+          nativeRecoveryPending.value=false;user.value=mapUser(data.user)
+        }
+      })
+      if(result.kind.startsWith('auth-')) {
+        resetOAuth()
+        if(result.kind==='auth-failed'){
+          error.value='OAUTH_FAILED'
+          // A failed or interrupted exchange must not expose any session
+          // potentially written by the SDK before returning its result.
+          if(nativeRecoveryPending.value){nativeRecoveryReady.value=false;recoveryUserId=null}
+          else {try{if(await nativeAuthFlow.readRecovery()){nativeRecoveryPending.value=true;user.value=null}}catch{nativeRecoveryPending.value=true;user.value=null}}
+        }
+        if(result.kind==='auth-cancelled')error.value='OAUTH_CANCELLED'
+      }
+      return result
+    }finally{nativeLinkBusy=false}
+  }
+  async function cancelNativeRecovery(){
+    if(!nativeAuthFlow||!nativeRecoveryPending.value||isLoading.value||nativeLinkBusy)return {success:false,message:'RECOVERY_UNAVAILABLE'}
+    isLoading.value=true
+    try{
+      const {error:failure}=await supabase.auth.signOut({scope:'local'})
+      if(failure)throw failure
+      await nativeAuthFlow.clearRecovery()
+      await nativeAuthFlow.invalidate()
+      user.value=null;recoveryUserId=null;nativeRecoveryReady.value=false;nativeRecoveryPending.value=false
+      return {success:true}
+    }catch{return {success:false,message:'RECOVERY_UNAVAILABLE'}}
+    finally{isLoading.value=false}
+  }
+  async function completeNativeRecovery(password:string){
+    if(!nativeAuthFlow||!nativeRecoveryPending.value||!nativeRecoveryReady.value||!recoveryUserId||isLoading.value||nativeLinkBusy)return {success:false,message:'RECOVERY_UNAVAILABLE'}
+    if(password.length<8)return {success:false,message:'PASSWORD_TOO_SHORT'}
+    isLoading.value=true
+    try{
+      const record=await nativeAuthFlow.readRecovery()
+      const {data:session,error:sessionError}=await supabase.auth.getSession()
+      if(!record||record.intent!=='recovery'||record.verifiedUserId!==recoveryUserId||record.expires<=Date.now()||sessionError||session.session?.user.id!==recoveryUserId||session.session?.user.email?.trim().toLowerCase()!==record.email)throw Error('RECOVERY_UNAVAILABLE')
+      const {error:failure,data}=await supabase.auth.updateUser({password})
+      if(failure||data.user?.id!==recoveryUserId)throw Error('RECOVERY_UNAVAILABLE')
+      // Never turn the recovery session into a normal app session. Require
+      // fresh login with the new password after a successful local sign-out.
+      const result=await supabase.auth.signOut({scope:'local'})
+      if(result.error)throw result.error
+      await nativeAuthFlow.clearRecovery()
+      await nativeAuthFlow.invalidate()
+      user.value=null;recoveryUserId=null;nativeRecoveryReady.value=false;nativeRecoveryPending.value=false
+      return {success:true}
+    }catch{return {success:false,message:'RECOVERY_UNAVAILABLE'}}
+    finally{isLoading.value=false}
+  }
+  function handleNativeBrowserFinished(){if(nativeAuthFlow&&!nativeLinkBusy)resetOAuth()}
+
   // Sign out
   const logout = async (scope: 'local' | 'global' = 'local') => {
-    if (accountBusy.value) return { success: false }
+    if (accountBusy.value || nativeLinkBusy) return { success: false }
     accountGeneration++
     authGeneration++
     accountBusy.value = true
     error.value = null
+    let nativeChat: ReturnType<typeof import('./chat')['useChatStore']> | undefined
     try {
+      if(nativeAuthFlow){
+        // Do not claim that an account was safely disconnected while pending
+        // messages may survive in durable storage. Retry the bounded erase first.
+        nativeChat=(await import('./chat')).useChatStore()
+        if(!await nativeChat.clearNativeOutboxForLogout())throw Error('OUTBOX_STORAGE_UNAVAILABLE')
+        await nativeAuthFlow.invalidate()
+        // Revocation uses the still-current session; optional push never blocks logout.
+        try{const push=await import('@/features/mobile/nativePush');await push.revokeNativePushBeforeSignout()}catch{/* Local and server-side sign-out still proceed. */}
+      }
       const { error: supabaseError } = await supabase.auth.signOut({ scope })
       if (supabaseError) throw supabaseError
       user.value = null
       return { success: true }
     } catch (err) {
+      nativeChat?.resumeNativeOutboxAfterLogoutFailure()
       error.value = (err as Error).message
       return { success: false }
     } finally {
@@ -202,13 +323,16 @@ export const useAuthStore = defineStore('auth', () => {
 
   // Reset password
   const sendPasswordReset = async (email: string) => {
+    if(nativeAuthFlow&&(!nativeAuthFlow.enabled||nativeRecoveryPending.value||nativeLinkBusy||user.value))return {success:false,message:'PASSWORD_RECOVERY_UNAVAILABLE_ON_MOBILE'}
     isLoading.value = true
     error.value = null
     try {
-      const { error: supabaseError } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/reset-password`
-      })
-      if (supabaseError) throw supabaseError
+      const send=async(redirectTo:string)=>{
+        const {error:supabaseError}=await supabase.auth.resetPasswordForEmail(email,{redirectTo})
+        if(supabaseError)throw supabaseError
+      }
+      if(nativeAuthFlow)await nativeAuthFlow.startRecovery(email,send)
+      else await send(`${window.location.origin}/reset-password`)
       return { success: true, message: 'Password reset email sent. Check your email.' }
     } catch (err) {
       error.value = (err as Error).message
@@ -265,13 +389,20 @@ export const useAuthStore = defineStore('auth', () => {
     return data.user
   })
   const updateEmail = (email: string, password: string) => updateAccount(async id => {
+    if(nativeAuthFlow&&(!nativeAuthFlow.enabled||nativeRecoveryPending.value||nativeLinkBusy))throw Error('EMAIL_CHANGE_UNAVAILABLE_ON_MOBILE')
     const value = email.trim().toLowerCase()
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) || value === user.value?.email.toLowerCase()) throw new Error('INVALID_EMAIL')
     await verifyPassword(password, id)
     if (user.value?.id !== id) throw new Error('SESSION_CHANGED')
-    const { data, error } = await supabase.auth.updateUser({ email: value }, { emailRedirectTo: window.location.origin })
-    if (error) throw error
-    return data.user
+    let updated:User|null=null
+    const send=async(redirectTo:string)=>{
+      const { data, error } = await supabase.auth.updateUser({ email: value }, { emailRedirectTo: redirectTo })
+      if(error)throw error
+      updated=data.user
+    }
+    if(nativeAuthFlow)await nativeAuthFlow.startEmailChange(id,send)
+    else await send(window.location.origin)
+    return updated
   })
   const changePassword = (newPassword: string, currentPassword: string, nonce?: string) => updateAccount(async id => {
     if (newPassword.length < 8) throw new Error('PASSWORD_TOO_SHORT')
@@ -291,6 +422,6 @@ export const useAuthStore = defineStore('auth', () => {
   return {
     user, isLoading, accountBusy, error, isAuthenticated, sessionPersistent,
     initializeAuth, setupAuthListener, signup, login, logout, sendPasswordReset, changePassword, updateProfile, updateEmail,
-    loginProviders,oauthProvider,loadLoginProviders,loginWithProvider,resetOAuth,consumeOAuthError
+    loginProviders,oauthProvider,loadLoginProviders,loginWithProvider,resetOAuth,consumeOAuthError,handleNativeUrl,handleNativeBrowserFinished,nativeRecoveryPending,nativeRecoveryReady,nativeEmailFlowsEnabled,completeNativeRecovery,cancelNativeRecovery
   }
 })

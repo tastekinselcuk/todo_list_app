@@ -1,16 +1,16 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript')
 const vue=require('vue'),{parse,compileScript}=require('@vue/compiler-sfc'),{JSDOM}=require('jsdom')
-async function fixture(withTasks=false){
+async function fixture(withTasks=false,mobile=false){
  const dom=new JSDOM('<main></main>',{url:'http://localhost/',pretendToBeVisual:true}),doc=dom.window.document
  const keys=['window','document','Document','ShadowRoot','Element','HTMLElement','SVGElement','Node','getComputedStyle','requestAnimationFrame','cancelAnimationFrame'],prior=new Map(keys.map(key=>[key,global[key]]))
  const frames=new Map();let frameId=0
  const globals={window:dom.window,document:doc,Document:dom.window.Document,ShadowRoot:dom.window.ShadowRoot,Element:dom.window.Element,HTMLElement:dom.window.HTMLElement,SVGElement:dom.window.SVGElement,Node:dom.window.Node,getComputedStyle:dom.window.getComputedStyle.bind(dom.window),requestAnimationFrame:fn=>{frames.set(++frameId,fn);return frameId},cancelAnimationFrame:id=>frames.delete(id)}
  Object.assign(global,globals);Object.defineProperty(dom.window.HTMLElement.prototype,'offsetWidth',{get(){return this.isConnected?1100:0}});Object.defineProperty(dom.window.HTMLElement.prototype,'offsetHeight',{get(){return this.isConnected?500:0}});dom.window.matchMedia=()=>({matches:false});dom.window.scrollTo=()=>{}
- const errors=[],warnings=[],external=[],locale=vue.ref('en'),view=vue.ref('calendar'),active=vue.ref(true)
- const props=vue.reactive({blocks:[],tasks:[],deadlines:[],busy:false,loading:false,failed:false,hasMore:false,saveMove:async()=>true})
+ const errors=[],warnings=[],external=[],created=[],locale=vue.ref('en'),view=vue.ref('calendar'),active=vue.ref(true)
+ const props=vue.reactive({blocks:[],tasks:[],deadlines:[],busy:false,loading:false,failed:false,hasMore:false,saveMove:async()=>true,onCreate:(...args)=>created.push(args)})
  const runtime=require('@vue/runtime-dom'),renderer=vue.createRenderer({...runtime.nodeOps,patchProp:runtime.patchProp,createElement:(tag,ns)=>ns==='svg'?doc.createElementNS('http://www.w3.org/2000/svg',tag):doc.createElement(tag),createText:text=>doc.createTextNode(text),createComment:text=>doc.createComment(text),querySelector:q=>doc.querySelector(q),insertStaticContent(content,parent,anchor){const node=doc.createElement('template');node.innerHTML=content;const first=node.content.firstChild,last=node.content.lastChild;parent.insertBefore(node.content,anchor);return[first,last]}})
  const deps={vue,'vue-i18n':{useI18n:()=>({t:key=>key,locale})},'@/components/ui/CustomSelect.vue':{default:{props:['modelValue','options'],emits:['update:modelValue'],setup(props,{emit}){return()=>vue.h('select',{class:'period-select',value:props.modelValue,onChange:e=>emit('update:modelValue',e.target.value)},props.options.map(o=>vue.h('option',{value:o.value},o.label)))}}},'./ExternalCalendars.vue':{default:{emits:['update:events'],setup(_props,{emit,expose}){external.push(events=>emit('update:events',events));expose({openEvent(){}});return()=>vue.h('span','External calendars')}}}}
- const load=source=>{const exports={};vm.compileFunction(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,['exports','require',...Object.keys(globals)])(exports,name=>deps[name]||require(name),...Object.values(globals));return exports}
+ const load=source=>{const exports={};vm.compileFunction(ts.transpileModule(source.replaceAll('import.meta.env.MODE', JSON.stringify(mobile?'mobile':'test')),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,['exports','require',...Object.keys(globals)])(exports,name=>deps[name]||require(name),...Object.values(globals));return exports}
  deps['../lib/tasks']=load(fs.readFileSync('src/features/tasks/lib/tasks.ts','utf8'))
  deps['../lib/connectedCalendars']=load(fs.readFileSync('src/features/tasks/lib/connectedCalendars.ts','utf8'))
  deps['./CalendarProviderIcon.vue']={default:load(compileScript(parse(fs.readFileSync('src/features/tasks/components/CalendarProviderIcon.vue','utf8')).descriptor,{id:'calendar-provider-icon',inlineTemplate:true}).content).default}
@@ -38,7 +38,7 @@ async function fixture(withTasks=false){
  app.config.errorHandler=error=>errors.push(error);app.config.warnHandler=message=>warnings.push(message)
  const flush=async()=>{await vue.nextTick();await new Promise(setImmediate);for(const [id,fn]of [...frames]){frames.delete(id);fn()};await vue.nextTick();await new Promise(setImmediate)}
  app.mount(doc.querySelector('main'));await flush()
- return {dom,doc,store,errors,warnings,external,props,locale,view,active,frames,flush,async close(){app.unmount();await flush();dom.window.close();for(const[key,value]of prior){if(value===undefined)delete global[key];else global[key]=value}}}
+ return {dom,doc,store,errors,warnings,external,created,props,locale,view,active,frames,flush,async close(){app.unmount();await flush();dom.window.close();for(const[key,value]of prior){if(value===undefined)delete global[key];else global[key]=value}}}
 }
 test('real Vue FullCalendar survives pending external events, resizing and repeated calendar/list teardown',async()=>{
  const f=await fixture();try{
@@ -71,6 +71,20 @@ test('leaving Tasks from its list must not construct a hidden calendar, and retu
   f.external.at(-1)([]);await f.flush();f.active.value=true;await f.flush();await f.flush()
   assert.ok(f.doc.querySelector('.fc'));assert.equal(f.external.length,instances+1)
   button('list').click();await f.flush();button('calendar').click();await f.flush();await f.flush();assert.ok(f.doc.querySelector('.fc'))
+  assert.deepEqual(f.errors.map(error=>error.message),[])
+ }finally{await f.close()}
+})
+
+test('mobile calendar opens agenda and exposes the existing selected-day create action without dragging',async()=>{
+ const f=await fixture(false,true)
+ try{
+  const select=f.doc.querySelector('.period-select')
+  assert.equal(select.value,'listWeek')
+  const add=f.doc.querySelector('.mobile-calendar-add')
+  assert.ok(add);assert.equal(add.disabled,false)
+  add.click();await f.flush();assert.equal(f.created.length,1)
+  assert.ok(Number.isFinite(f.created[0][0].getTime()))
+  f.props.busy=true;await f.flush();assert.equal(add.disabled,true)
   assert.deepEqual(f.errors.map(error=>error.message),[])
  }finally{await f.close()}
 })

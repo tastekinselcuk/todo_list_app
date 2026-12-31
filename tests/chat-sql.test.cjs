@@ -477,6 +477,7 @@ test('useChatStore, ChatView, VoiceRoomsView, NotificationCenter, and WorkspaceR
     './auth': { useAuthStore: () => ({ user: { id: ALICE } }) },
     '@/lib/accountProfile': accountProfile,
     '@/lib/chatQuality': loadTs('src/lib/chatQuality.ts'),
+    '@/features/mobile/chatOutboxPersistence':{nativeChatOutboxPersistence:null},
   })
 
   pinia.setActivePinia(pinia.createPinia())
@@ -731,6 +732,7 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
   await new Promise(setImmediate)
   await vue.nextTick()
 
+  let desktopMounted=true
   try {
     assert.deepEqual(errors, [])
     assert.equal(doc.querySelector('h1')?.textContent, 'Sohbetler')
@@ -905,8 +907,42 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
     assert.equal(chatStoreStub.openedTeamId,'new-team')
     assert.equal(chatStoreStub.selectedConversationId,'new-team-conversation')
     assert.deepEqual(errors, [])
+    // Mount the same ChatView within the mobile shell: native back must unwind
+    // lightbox → group info → selected conversation before app navigation.
+    app.unmount();desktopMounted=false
+    const host=doc.querySelector('main')
+    host.setAttribute('data-mobile-app','')
+    chatStoreStub.selectedConversationId='conv-1'
+    const mobileApp=renderer.createApp({setup:()=>()=>vue.h(ChatView)})
+    mobileApp.config.errorHandler=err=>errors.push(err)
+    mobileApp.use(pinia.createPinia())
+    mobileApp.use(i18n)
+    try{
+      mobileApp.mount(host)
+      await vue.nextTick();await new Promise(setImmediate);await vue.nextTick()
+      assert.ok(doc.querySelector('button[aria-label="Sohbetlere dön"]'))
+      assert.ok(doc.querySelector('[data-mobile-chat-detail="true"]'))
+      const trigger=doc.querySelector('[data-chat-header-info]')
+      trigger.focus();trigger.click()
+      await new Promise(setImmediate);await vue.nextTick()
+      assert.ok(doc.querySelector('[role="dialog"] .rounded-t-3xl'))
+      doc.querySelector('button[aria-label="Grup fotoğrafını büyüt"]').click()
+      await vue.nextTick()
+      const back=()=>{const event=new dom.window.Event('pomodolist:mobile-back',{cancelable:true});dom.window.dispatchEvent(event);return event.defaultPrevented}
+      assert.equal(back(),true);await vue.nextTick()
+      assert.equal(doc.querySelector('[role="dialog"][aria-label="Grup fotoğrafı"]'),null)
+      assert.ok(doc.querySelector('[role="dialog"] .rounded-t-3xl'))
+      assert.equal(back(),true);await vue.nextTick()
+      assert.equal(doc.querySelector('[role="dialog"] .rounded-t-3xl'),null)
+      assert.equal(chatStoreStub.selectedConversationId,'conv-1')
+      assert.equal(back(),true);await vue.nextTick()
+      assert.equal(chatStoreStub.selectedConversationId,null)
+      assert.equal(doc.querySelector('[data-mobile-chat-detail]'),null)
+      assert.equal(back(),false)
+      assert.deepEqual(errors,[])
+    }finally{mobileApp.unmount()}
   } finally {
-    app.unmount()
+    if(desktopMounted)app.unmount()
     dom.window.close()
     for (const [k, d] of prevKeys) {
       if (d) Object.defineProperty(globalThis, k, d)

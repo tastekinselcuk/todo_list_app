@@ -6,7 +6,7 @@
     </div>
   </div>
 
-  <LoginSignup v-else-if="!authStore.isAuthenticated" />
+  <LoginSignup v-else-if="!authStore.isAuthenticated || authStore.nativeRecoveryPending" />
 
   <MfaGate v-else @verified="workspaces.load()">
   <div v-if="!workspaces.loaded || workspaces.scopeReady === false" class="min-h-screen bg-gradient-to-br from-background to-muted flex items-center justify-center p-6">
@@ -17,11 +17,17 @@
     </div>
   </div>
 
-  <div v-else :data-app-screen="currentView" class="bg-gradient-to-br from-background to-muted relative selection:bg-primary/30" :class="currentView === 'chat' ? 'h-dvh max-h-dvh overflow-hidden' : 'min-h-screen'">
+  <div v-else :data-app-screen="currentView" :data-mobile-app="mobileBuild ? '' : undefined" :style="mobileBuild ? { '--mobile-bottom-space': mobileBottomSpace + 'px' } : undefined" class="bg-gradient-to-br from-background to-muted relative selection:bg-primary/30" :class="currentView === 'chat' ? 'h-dvh max-h-dvh overflow-hidden' : 'min-h-screen'">
     
-    <WorkspaceRail :model-value="currentWorkspaceModule" :active-view="currentWorkspaceView || targetWorkspaceView" :active-page="currentView" :enabled="enabledModules" :workspace-name="workspaces.active?.name" :chat-unread-count="chatStore.totalUnreadCount" @update:model-value="goToWorkspace" @search="openWorkspaceAction('search')" @trash="openWorkspaceAction('trash')" @voice="navigate('voice')" @chat="navigate('chat')" @settings="navigate('settings')" @manage="openWorkspaceSettings" />
+    <WorkspaceRail v-if="!mobileBuild" :model-value="currentWorkspaceModule" :active-view="currentWorkspaceView || targetWorkspaceView" :active-page="currentView" :enabled="enabledModules" :workspace-name="workspaces.active?.name" :chat-unread-count="chatStore.totalUnreadCount" @update:model-value="goToWorkspace" @search="openWorkspaceAction('search')" @trash="openWorkspaceAction('trash')" @voice="navigate('voice')" @chat="navigate('chat')" @settings="navigate('settings')" @manage="openWorkspaceSettings" />
 
-    <Teleport :to="actionsHost" :disabled="!actionsHost">
+    <header v-if="mobileBuild" class="mobile-app-header">
+      <div class="mobile-header-title"><WorkspacePicker @manage="openWorkspaceSettings" /><h1>{{ mobileTitle }}</h1></div>
+      <MobileAccountMenu @profile="openProfile()" @settings="navigate('settings')" @logout="handleLogout('local')">
+        <button v-if="timerAvailable" ref="clockButton" type="button" data-pomodoro-toggle class="mobile-icon mobile-clock" :aria-expanded="controlsVisible" :aria-label="clockLabel + ' · ' + focusTimer.formattedTime" @click="toggleTimerPanel"><Clock3 :size="21" /><span v-if="hasActiveFocus">{{ focusTimer.formattedTime }}</span></button>
+      </MobileAccountMenu>
+    </header>
+    <Teleport v-if="!mobileBuild" :to="actionsHost" :disabled="!actionsHost">
       <UserProfileMenu :class="{ 'app-profile': !actionsHost }" :active-view="currentView" :visible="!!actionsHost || isNavbarVisible" :embedded="!!actionsHost" :docked="isTimerDocked" @profile="openProfile()" @settings="navigate('settings')" @edit="openProfile()" @logout="handleLogout('local')" @reveal="revealNavigation">
         <button v-if="timerAvailable" ref="clockButton" type="button" data-pomodoro-toggle class="app-clock"
           :aria-expanded="controlsVisible" :aria-controls="timerOpen ? 'pomodoro-panel' : undefined"
@@ -56,12 +62,13 @@
         </div>
 
         <div v-else-if="currentView === 'workspace'" class="mx-auto w-full min-w-0">
-          <WorkspaceTabs ref="workspaceTabs" :key="workspaces.sessionKey" :initialTab="targetWorkspaceTab" :initial-view="targetWorkspaceView" :navigation-request="workspaceNavigationRequest" :header-inset="isTimerDocked && isNavbarVisible ? workspaceHeaderHeight : 0" @pinned="workspacePinned = $event" @header-offset="headerOffset = $event" @active-module="rememberWorkspaceModule" @active-view="rememberWorkspaceView" @trash-change="handleTrashChange" @manage-workspaces="openWorkspaceSettings" @open-finance-analysis="openFinanceAnalysis" />
+          <WorkspaceTabs ref="workspaceTabs" :key="workspaces.sessionKey" :initialTab="targetWorkspaceTab" :initial-view="targetWorkspaceView" :navigation-request="workspaceNavigationRequest" :header-inset="mobileBuild ? 0 : isTimerDocked && isNavbarVisible ? workspaceHeaderHeight : 0" :bottom-inset="mobileBuild ? mobileBottomSpace + 10 : 10" @pinned="workspacePinned = $event" @header-offset="headerOffset = $event" @active-module="rememberWorkspaceModule" @active-view="rememberWorkspaceView" @trash-change="handleTrashChange" @manage-workspaces="openWorkspaceSettings" @open-finance-analysis="openFinanceAnalysis" />
         </div>
 
       </transition>
     </div>
 
+    <MobileNavigation v-if="mobileBuild" :active="mobileTab" :current-module="currentWorkspaceModule" :current-view="currentWorkspaceView || targetWorkspaceView" :enabled="enabledModules" :workspace-name="workspaces.active?.name" :unread-count="chatStore.totalUnreadCount" @module="goToWorkspace" @chat="navigate('chat')" @voice="navigate('voice')" @action="openWorkspaceAction" @manage="openWorkspaceSettings" @height="mobileBottomSpace = $event" />
     <ToastContainer />
     <ConfirmModal />
     <SharingDialog />
@@ -75,6 +82,10 @@
 
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted, watch, nextTick, defineAsyncComponent } from 'vue'
+import WorkspacePicker from '@/components/ui/WorkspacePicker.vue'
+import MobileNavigation from '@/features/mobile/components/MobileNavigation.vue'
+import MobileAccountMenu from '@/features/mobile/components/MobileAccountMenu.vue'
+import '@/features/mobile/mobile.css'
 import WorkspaceRail from '@/components/ui/WorkspaceRail.vue'
 import UserProfileMenu from '@/components/ui/UserProfileMenu.vue'
 import { createNavigationScrollState, updateNavigationScroll, workspaceHeaderHeight } from '@/lib/navigationScroll'
@@ -136,6 +147,9 @@ const calendarConnectionResult = typeof window !== 'undefined' && window.locatio
 let pendingCalendarReturn=Boolean(calendarConnectionResult)
 const initialBrowserRoute: AppRoute | null = calendarConnectionResult ? null : parseAppPath(readBrowserPath())
 let pendingInitialRoute: AppRoute | null = initialBrowserRoute
+let stopNativeAuthRouting: (()=>void) | undefined
+let pendingNativeRoute: { userId: string; route: AppRoute } | null = null
+let nativeRoutingDisposed = false
 let isApplyingRoute = false
 const routeReady = ref(false)
 const currentView = ref<'workspace' | 'voice' | 'chat' | 'analytics' | 'settings' | 'profile'>('workspace')
@@ -150,12 +164,35 @@ const pendingWorkspaceAction = ref<'search' | 'trash' | null>(null)
 const pendingOpenItem = ref<{ module: string; record_id?: string; view?: string } | null>(null)
 const currentWorkspaceModule = ref(calendarConnectionResult?'tasks':'plans')
 const currentWorkspaceView = ref<string>()
+const mobileBuild = import.meta.env.MODE === 'mobile'
+const mobileBottomSpace = ref(64)
+const mobileModuleViews = new Map<string,string>()
+const mobileScrollPositions = new Map<string,number>()
+let restoreMobileScrollTimer: ReturnType<typeof setTimeout> | undefined
+function cancelMobileScrollRestore() { clearTimeout(restoreMobileScrollTimer); restoreMobileScrollTimer=undefined }
+function mobileScrollKey(view:string) { return view==='workspace' ? 'workspace:'+currentWorkspaceModule.value+':'+(currentWorkspaceView.value||targetWorkspaceView.value||'') : view }
+function restoreMobileScroll(top:number) {
+  cancelMobileScrollRestore()
+  const scope=workspaces.sessionKey
+  const page=currentView.value
+  const started=Date.now()
+  const restore=()=>{
+    if(workspaces.sessionKey!==scope || currentView.value!==page) return
+    window.scrollTo({top,behavior:'instant'})
+    // Wait briefly for lazy modules to settle, without overriding a touch
+    // or another navigation. Never persist this state across a user/scope.
+    if(window.scrollY+2<top && Date.now()-started<900) restoreMobileScrollTimer=setTimeout(restore,50)
+  }
+  restoreMobileScrollTimer=setTimeout(restore,30)
+}
+const mobileTab = computed(() => currentView.value === 'chat' ? 'chat' : currentView.value === 'voice' ? 'voice' : currentView.value === 'workspace' ? currentWorkspaceModule.value === 'tasks' && (currentWorkspaceView.value || targetWorkspaceView.value) === 'calendar' ? 'calendar' : 'modules' : null)
+const mobileTitle = computed(() => currentView.value === 'workspace' ? t('workspace.modules.' + currentWorkspaceModule.value + 'Name') : currentView.value === 'chat' ? t('mobile.messages') : currentView.value === 'voice' ? t('voiceRooms.title') : currentView.value === 'profile' ? t('account.title') : currentView.value === 'analytics' ? t('app.analytics') : t('app.settings'))
 function rememberWorkspaceModule(module:string){
   if(currentWorkspaceModule.value!==module){currentWorkspaceView.value=undefined;targetWorkspaceView.value=undefined}
   currentWorkspaceModule.value=module
   targetWorkspaceTab.value=undefined
 }
-function rememberWorkspaceView(module:string,view:string){if(currentWorkspaceModule.value===module){currentWorkspaceView.value=view;targetWorkspaceView.value=undefined}}
+function rememberWorkspaceView(module:string,view:string){if(mobileBuild)mobileModuleViews.set(module,view);if(currentWorkspaceModule.value===module){currentWorkspaceView.value=view;targetWorkspaceView.value=undefined}}
 const workspacePinned = ref(false)
 const headerOffset = ref(workspaceHeaderHeight)
 const analyticsSection=ref<'activity'|'finance'>('activity')
@@ -170,7 +207,7 @@ const timerAvailable = computed(() => settingsStore.isModuleActive('pomodoro') |
 // Hiding the controls never resets the timer or changes the saved placement.
 const panelVisible = ref<boolean>()
 const timerOpen = computed(() => timerAvailable.value && (panelVisible.value ?? (isNavbarExpanded.value || hasActiveFocus.value)))
-const isTimerDocked = computed(() => timerOpen.value && isNavbarExpanded.value)
+const isTimerDocked = computed(() => !mobileBuild && timerOpen.value && isNavbarExpanded.value)
 const controlsVisible = computed(() => timerOpen.value && (!isTimerDocked.value || isNavbarVisible.value))
 const clockLabel = computed(() => t(controlsVisible.value ? 'pomodoro.hidePanel' : 'pomodoro.showPanel'))
 const topSpace = computed(() => {
@@ -275,7 +312,7 @@ function buildCurrentRoute(): AppRoute {
   }
 }
 function syncBrowserRoute(mode: 'push' | 'replace' = 'push') {
-  if (!routeReady.value || isApplyingRoute || !authStore.isAuthenticated || !workspaces.loaded) return
+  if (!routeReady.value || isApplyingRoute || !authStore.isAuthenticated || authStore.nativeRecoveryPending || !workspaces.loaded) return
   const route = buildCurrentRoute()
   const nextPath = buildAppPath(route)
   writeBrowserPath(nextPath, mode)
@@ -341,7 +378,7 @@ function applyRoute(route: AppRoute, options?: { syncMode?: 'replace' | 'none' }
   }
 }
 function handlePopState() {
-  if (!authStore.isAuthenticated || !workspaces.loaded) return
+  if (!authStore.isAuthenticated || authStore.nativeRecoveryPending || !workspaces.loaded) return
   const parsed = parseAppPath(readBrowserPath())
   if (parsed) {
     applyRoute(parsed, { syncMode: 'none' })
@@ -393,6 +430,10 @@ function handleNavigationKey(event: KeyboardEvent) {
 function handleSharingConflict() { uiStore.addToast(t('sharing.conflict'), 'warning') }
 function handleSharingSaveError() { uiStore.addToast(t('sharing.errors.SAVE_FAILED'), 'error') }
 function navigate(view: 'workspace' | 'voice' | 'chat' | 'analytics' | 'settings' | 'profile') {
+  if(mobileBuild && view==='workspace' && currentView.value!=='workspace'){
+    targetWorkspaceTab.value=currentWorkspaceModule.value
+    targetWorkspaceView.value=currentWorkspaceView.value||mobileModuleViews.get(currentWorkspaceModule.value)
+  }
   pendingWorkspaceAction.value = null
   workspaceTrashOpen.value = false
   if(view==='analytics'){analyticsSection.value='activity';analyticsFinanceMonth.value=undefined}
@@ -402,11 +443,16 @@ function navigate(view: 'workspace' | 'voice' | 'chat' | 'analytics' | 'settings
   currentView.value = view
 }
 watch(isNavbarExpanded, revealNavigation)
-watch(currentView, async () => {
+watch(currentView, async (view,previous) => {
+  if(mobileBuild){
+    cancelMobileScrollRestore()
+    if(previous==='workspace'||previous==='voice')mobileScrollPositions.set(mobileScrollKey(previous),window.scrollY)
+  }
   workspacePinned.value = false
   revealNavigation()
   await nextTick()
-  window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  if(mobileBuild) restoreMobileScroll(mobileScrollPositions.get(mobileScrollKey(view))||0)
+  else window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
 })
 
 const goToWorkspace = (moduleId: string, view?: string) => {
@@ -415,7 +461,7 @@ const goToWorkspace = (moduleId: string, view?: string) => {
   if(currentWorkspaceModule.value!==moduleId)currentWorkspaceView.value=undefined
   currentWorkspaceModule.value = moduleId
   targetWorkspaceTab.value = moduleId
-  targetWorkspaceView.value = view || ({ tasks: 'calendar', finance: 'transaction', learning: 'topics' } as Record<string, string>)[moduleId]
+  targetWorkspaceView.value = view || (mobileBuild ? mobileModuleViews.get(moduleId) : undefined) || ({ tasks: 'calendar', finance: 'transaction', learning: 'topics' } as Record<string, string>)[moduleId]
   workspaceNavigationRequest.value++
   currentView.value = 'workspace'
 }
@@ -490,6 +536,7 @@ onMounted(async () => {
     uiStore.addToast(t('connectedCalendars.return.'+calendarConnectionResult),calendarConnectionResult==='connected'?'success':'info')
   }
   window.addEventListener('scroll', handleScroll, { passive: true })
+  if(mobileBuild){window.addEventListener('pointerdown',cancelMobileScrollRestore,{passive:true});window.addEventListener('wheel',cancelMobileScrollRestore,{passive:true})}
   window.addEventListener('keydown', handleNavigationKey)
   window.addEventListener('popstate', handlePopState)
   window.addEventListener('sharing-conflict', handleSharingConflict)
@@ -501,15 +548,33 @@ onMounted(async () => {
   try {
     stopAuthListener = authStore.setupAuthListener()
     await authStore.initializeAuth()
+    if(mobileBuild){
+      // Device links are dispatched only after the auth store has initialized;
+      // URL validation, PKCE and account restrictions live in that store.
+      const {installNativeAuthRouting} = await import('@/features/mobile/nativeAuthRouting')
+      const stop = await installNativeAuthRouting(async (url)=>{
+        const account = authStore.user?.id
+        const result = await authStore.handleNativeUrl(url)
+        if(result.kind !== 'content' || !account || authStore.user?.id !== account || authStore.nativeRecoveryPending || nativeRoutingDisposed) return
+        if(routeReady.value && workspaces.scopeReady !== false) { applyRoute(result.route); return }
+        // A cold-start authenticated route can wait for this account's scope
+        // initialization, but must never survive account switch or logout.
+        pendingNativeRoute={userId:account,route:result.route}
+      }, ()=>authStore.handleNativeBrowserFinished())
+      if(nativeRoutingDisposed) stop()
+      else stopNativeAuthRouting=stop
+    }
   } finally { initializingAuth.value = false }
 })
 
 onUnmounted(() => {
+  nativeRoutingDisposed=true;stopNativeAuthRouting?.();pendingNativeRoute=null
   stopAuthListener?.()
   stopReminders?.()
   sharing.stop()
   presenceStore.stop()
   window.removeEventListener('scroll', handleScroll)
+  window.removeEventListener('pointerdown',cancelMobileScrollRestore);window.removeEventListener('wheel',cancelMobileScrollRestore);cancelMobileScrollRestore()
   window.removeEventListener('keydown', handleNavigationKey)
   window.removeEventListener('popstate', handlePopState)
   window.removeEventListener('sharing-conflict', handleSharingConflict)
@@ -520,19 +585,20 @@ onUnmounted(() => {
   if (scrollFrame) cancelAnimationFrame(scrollFrame)
 })
 
-watch(() => authStore.user?.id, async (id, previous) => {
+watch(() => authStore.nativeRecoveryPending ? null : authStore.user?.id, async (id, previous) => {
   if (previous && previous !== id) uiStore.clearUndoToasts()
+  if(pendingNativeRoute?.userId!==id)pendingNativeRoute=null
   workspaces.reset()
   routeReady.value = false
   pendingWorkspaceAction.value = null
   workspaceTrashOpen.value = false
   targetWorkspaceTab.value = undefined
   targetWorkspaceView.value = undefined;currentWorkspaceView.value=undefined
-  if (id) { discardStoredInputDrafts(id);void profileStore.load?.(true);presenceStore.start(id);await workspaces.load();if(workspaces.error==='MFA_REQUIRED')window.dispatchEvent(new Event('mfa-required'));void chatStore.loadConversations();if(pendingCalendarReturn&&authStore.user?.id===id){pendingCalendarReturn=false;pendingInitialRoute=null;goToWorkspace('tasks')} }
+  if (id) { discardStoredInputDrafts(id);void profileStore.load?.(true);presenceStore.start(id);await workspaces.load();if(authStore.nativeRecoveryPending || authStore.user?.id!==id)return;if(workspaces.error==='MFA_REQUIRED')window.dispatchEvent(new Event('mfa-required'));void chatStore.loadConversations();if(pendingCalendarReturn&&authStore.user?.id===id){pendingCalendarReturn=false;pendingInitialRoute=null;goToWorkspace('tasks')} }
   else { presenceStore.stop();activeProfileUserId.value=null;activeProfileUsername.value=null;activeProfileLabel.value='' }
 }, { immediate: true, flush: 'sync' })
 watch(
-  () => Boolean(authStore.isAuthenticated && workspaces.loaded && workspaces.scopeReady !== false),
+  () => Boolean(authStore.isAuthenticated && !authStore.nativeRecoveryPending && workspaces.loaded && workspaces.scopeReady !== false),
   (ready) => {
     if (!ready) {
       routeReady.value = false
@@ -544,6 +610,10 @@ watch(
       applyRoute(next, { syncMode: 'none' })
     }
     routeReady.value = true
+    if(pendingNativeRoute){
+      const next=pendingNativeRoute;pendingNativeRoute=null
+      if(next.userId===authStore.user?.id)applyRoute(next.route,{syncMode:'none'})
+    }
     syncBrowserRoute('replace')
   },
   { immediate: true, flush: 'post' },
@@ -565,6 +635,7 @@ watch(
     syncBrowserRoute('push')
   },
 )
+watch(() => workspaces.sessionKey, () => {mobileModuleViews.clear();mobileScrollPositions.clear();cancelMobileScrollRestore()}, {flush:'sync'})
 watch(() => workspaces.activeId, (id,previous) => {
   pendingWorkspaceAction.value = null
   const enabled=workspaces.available?.find(item=>item.id===id)?.active_modules || []

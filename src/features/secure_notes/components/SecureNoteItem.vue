@@ -87,4 +87,9 @@ const copyToClipboard = async (text: string) => {
 .vault-note-icon { @apply inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30; }
 .vault-detail { @apply flex min-w-0 items-center gap-2 rounded-xl border border-border/45 bg-background/30 px-3 py-2; }
 @media(max-width:639px){.vault-note-icon{width:26px;height:28px}}
+
+:global([data-mobile-app]) .vault-note-icon { min-width:44px; min-height:44px; }
+:global([data-mobile-app]) .vault-note-summary > div { flex-wrap:wrap; }
+:global([data-mobile-app]) .vault-note-summary > div > div { margin-left:auto; }
+:global([data-mobile-app]) .vault-note :deep(a) { min-height:44px; }
 </style>

@@ -27,6 +27,11 @@
       </button>
     </div>
 
+    <button v-if="localAvailable && localPermission !== 'granted'" type="button"
+      class="focus-music-toggle" data-focus-control @click="enableLocalPermission">
+      {{ t('periodicTasks.enableNotifications') }}
+    </button>
+    <p v-if="localAvailable && localPermission === 'denied'" class="focus-setting-hint" role="status">{{ t('periodicTasks.notificationsDenied') }}</p>
     <!-- Appearance tab -->
     <div v-if="settingsTab === 'appearance'">
       <div class="focus-option-heading">{{ t('pomodoro.background') }}</div>
@@ -239,7 +244,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
+import { nativeNotificationsAvailable, localNotificationPermission, requestLocalNotificationPermission } from '@/features/mobile/localNotifications'
 import { useI18n } from 'vue-i18n'
 import {
   Check, Circle, CloudRain, Flame, Hash, Music2, Pause, Play, Volume2, VolumeX, X
@@ -270,6 +276,10 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const localAvailable = nativeNotificationsAvailable()
+const localPermission = ref<NotificationPermission>('default')
+onMounted(async () => { if (localAvailable) localPermission.value = await localNotificationPermission() })
+async function enableLocalPermission() { localPermission.value = await requestLocalNotificationPermission() }
 const counters = focusCounters
 const env = useFocusEnvironment()
 const {

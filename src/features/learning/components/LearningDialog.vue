@@ -1,5 +1,5 @@
 <template>
- <dialog ref="dialog" class="study-dialog" :class="{'is-wide':wide,'is-workspace':workspace,'note-edit-dialog':workspace}" :aria-labelledby="titleId" @cancel.prevent="dismiss" @dblclick="backdrop">
+ <dialog ref="dialog" class="study-dialog" :class="{'is-wide':wide,'is-workspace':workspace,'note-edit-dialog':workspace}" :aria-labelledby="titleId" @cancel.prevent="onCancel" @dblclick="backdrop">
   <header><div class="study-dialog-heading"><h3 :id="titleId" :class="{'sr-only':Boolean($slots.title)}">{{ title }}</h3><slot name="title" /></div><button type="button" :disabled="busy" :aria-label="t('study.close')" @click="dismiss"><X :size="18" /></button></header>
   <div class="study-dialog-body" :class="{'is-contained':contained}"><slot /></div>
   <footer v-if="$slots.footer"><slot name="footer" /></footer>
@@ -10,10 +10,11 @@ import { onMounted,onBeforeUnmount,nextTick,ref,watch } from 'vue'
 import { X } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { isDialogBackdropDoubleClick } from '@/lib/utils'
-const props=defineProps<{title:string;busy?:boolean;wide?:boolean;workspace?:boolean;contained?:boolean}>(),emit=defineEmits<{close:[]}>(),{t}=useI18n()
+const props=defineProps<{title:string;busy?:boolean;wide?:boolean;workspace?:boolean;contained?:boolean;canBack?:boolean}>(),emit=defineEmits<{close:[];back:[]}>(),{t}=useI18n()
 const dialog=ref<HTMLDialogElement>(),titleId=`study-${crypto.randomUUID()}`
 let overflow='',rootOverflow='',previous:HTMLElement|null=null
 function dismiss(){if(!props.busy)emit('close')}
+function onCancel(){if(props.busy)return;if(props.canBack&&document.querySelector('[data-mobile-app]'))emit('back');else dismiss()}
 function backdrop(event:MouseEvent){if(isDialogBackdropDoubleClick(event))dismiss()}
 onMounted(()=>{previous=document.activeElement as HTMLElement;overflow=document.body.style.overflow;rootOverflow=document.documentElement.style.overflow;document.body.style.overflow='hidden';document.documentElement.style.overflow='hidden';dialog.value?.showModal()})
 watch(()=>props.title,async()=>{await nextTick();if(dialog.value?.open&&!dialog.value.contains(document.activeElement))dialog.value.querySelector<HTMLElement>('header button')?.focus({preventScroll:true})})

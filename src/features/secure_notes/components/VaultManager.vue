@@ -173,4 +173,10 @@ defineExpose({open,close})
 .icon{@apply flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted/50 disabled:opacity-40;}
 .vault-manager .workspace-add-button{height:36px;padding:0 14px;font-weight:500}
 @media(max-width:639px){.vault-manager{width:calc(100vw - 24px);max-height:calc(100dvh - 32px)}.manager-header,.manager-footer{padding:14px 16px}.manager-scroll,.manager-recovery{padding:16px}.manager-form{max-height:calc(100dvh - 104px)}}
+
+:global([data-mobile-app]) .vault-manager :deep(button) { min-height:44px; }
+:global([data-mobile-app]) .vault-manager :deep(.icon) { min-width:44px; }
+:global([data-mobile-app]) .vault-manager :deep(input) { min-height:44px; font-size:16px; }
+:global([data-mobile-app]) .vault-manager :deep(input[type="checkbox"]) { min-height:24px; min-width:24px; }
+:global([data-mobile-app]) .vault-manager { width:calc(100vw - 16px); max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - max(16px,env(safe-area-inset-bottom))); }
 </style>

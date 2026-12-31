@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <dialog ref="dialogRef" class="note-edit-dialog" :aria-label="label" :closedby="busy ? 'none' : 'closerequest'" @dblclick="event=>{if(isDialogBackdropDoubleClick(event))requestClose()}" @keydown.esc.stop.prevent="requestClose" @cancel.prevent="requestClose" @close="onClosed">
+    <dialog ref="dialogRef" class="snippet-mobile-dialog note-edit-dialog" :aria-label="label" :closedby="busy ? 'none' : 'closerequest'" @dblclick="event=>{if(isDialogBackdropDoubleClick(event))requestClose()}" @keydown.esc.stop.prevent="requestClose" @cancel.prevent="requestClose" @close="onClosed">
       <form class="note-edit-form" @submit.prevent="submit">
         <header class="flex shrink-0 items-center justify-between gap-3">
           <span class="min-w-0 truncate text-xs font-medium" :class="viewing?'text-foreground':'text-muted-foreground'">{{ label }}</span>
@@ -84,6 +84,8 @@ function requestClose() { if (!busy.value) emit('close') }
 function onClosed() { if (!disposed && !dialogRef.value?.open) { releaseScroll(); emit('close') } }
 function submit() { if (!props.viewing && !busy.value && title.value.trim() && code.value.trim()) emit('save') }
 function focusContent(){
+  // Mobile editing should begin on an explicit tap, not pop the keyboard while opening a dialog.
+  if(typeof document!=='undefined' && document.querySelector?.('[data-mobile-app]')){if(props.viewing)previewRef.value?.focus({preventScroll:true});else dialogRef.value?.querySelector<HTMLElement>('header button')?.focus({preventScroll:true});return}
   const target=props.viewing?previewRef.value:dialogRef.value?.querySelector<HTMLElement>('.cm-content') || titleRef.value
   target?.focus({preventScroll:true})
 }
@@ -112,4 +114,13 @@ onBeforeUnmount(() => { disposed = true; closeDialog() })
 .code-mirror :deep(.cm-gutters) { background:#0d1117; border-right:1px solid #ffffff0d; color:#7d8590; }
 .code-mirror :deep(.cm-activeLine), .code-mirror :deep(.cm-activeLineGutter) { background:#ffffff08; }
 .code-mirror :deep(.cm-focused) { outline:none; }
+
+:global(body:has([data-mobile-app])) .snippet-mobile-dialog { inset:0;margin:0;width:100%;height:100dvh;max-height:100dvh;max-width:none;border-radius:0; }
+:global(body:has([data-mobile-app])) .snippet-mobile-dialog .note-edit-form { padding:calc(12px + env(safe-area-inset-top,0px)) 12px calc(10px + env(safe-area-inset-bottom,0px));height:100%;min-height:0; }
+:global(body:has([data-mobile-app])) .snippet-mobile-dialog header button,
+:global(body:has([data-mobile-app])) .snippet-mobile-dialog footer button { min-width:44px;min-height:44px; }
+:global(body:has([data-mobile-app])) .snippet-mobile-dialog input { min-height:44px;font-size:16px;min-width:0; }
+:global(body:has([data-mobile-app])) .code-preview :deep(pre) { white-space:pre-wrap;overflow-wrap:anywhere;width:100%;min-width:0;padding:10px;font-size:14px; }
+:global(body:has([data-mobile-app])) .code-preview :deep(code) { white-space:inherit;overflow-wrap:inherit;user-select:text; }
+:global(body:has([data-mobile-app])) .snippet-mobile-dialog .code-editor { min-height:90px; }
 </style>

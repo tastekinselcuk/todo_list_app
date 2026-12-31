@@ -705,7 +705,8 @@ export default {
       },
     },
   },
-app: {
+mobile: { modules:'Modules', messages:'Messages', search:'Search', trash:'Trash', enlargePhoto:'Enlarge profile photo', sections:{notes:'Notes',planning:'Planning',learning:'Learning',life:'Life',finance:'Finance'} },
+  app: {
     loading: 'Loading...',
     signOut: 'Sign Out',
     customizeWorkspace: 'Customize Workspace',
@@ -737,6 +738,12 @@ app: {
     accessMode:'Account access', showPassword:'Show password', hidePassword:'Hide password', orContinue:'or continue with', privateSpace:'Your personal space for notes, plans and focus.',
     oauthCancelled:'Sign-in was cancelled. You can continue with another method.', oauthFailed:'Sign-in could not be completed. Please try again.', oauthUnavailable:'This sign-in method is currently unavailable.',
     sessionTemporary: 'Shared session storage is unavailable. A new tab or reopening this page may require signing in again.',
+    nativeEmailUnavailable:'Email links are unavailable in this mobile build. Use the web app for registration, recovery or email changes.',
+    nativeRecoveryHint:'Set a new password. You will then sign in again to protect your account.',
+    nativeRecoveryBlocked:'This verification could not be safely resumed. Cancel it to return to sign-in and start again.',
+    nativeRecoveryCancel:'Cancel verification and sign out',
+    nativeRecoveryFailed:'Verification could not be completed. Retry, or cancel and start again.',
+    nativeRecoverySuccess:'Password updated. Sign in with your new password.',
     title: 'PromptVault',
     subtitle: 'Manage your notes, secure your information',
     signIn: 'Sign In',

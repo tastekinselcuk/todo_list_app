@@ -16,9 +16,9 @@
    </div>
    <div class="study-topic-viewport">
    <draggable v-model="ordered" item-key="id" handle=".study-topic-handle" :disabled="blocked" :animation="reducedMotion?0:180" :delay="150" :delay-on-touch-only="true" :touch-start-threshold="5" :force-fallback="true" :fallback-on-body="true" :fallback-tolerance="5" ghost-class="study-order-ghost" fallback-class="study-order-dragging" @start="start" @end="finish">
-    <template #item="{element:topic}">
+    <template #item="{element:topic,index}">
      <LearningTopicRow :subject="subject" :topic="topic" :can-write="canWrite" :busy="disabled||saving" :save-title="(title,version)=>renameTopic(topic,title,version)" @status="$emit('status',topic,$event)" @remove="$emit('remove',topic)" @link="kind=>$emit('link',topic,kind)" @plan="$emit('plan',topic)" @mistake="$emit('mistake',topic)">
-      <template v-if="canWrite&&topics.length>1" #handle><button type="button" class="study-drag-handle study-topic-handle" :disabled="blocked" :aria-label="t('study.reorder',{name:topic.title})" :title="t('study.reorderHint')" @keydown.up.prevent="move(topic.id,-1)" @keydown.down.prevent="move(topic.id,1)"><GripVertical :size="14" /></button></template>
+      <template v-if="canWrite&&topics.length>1" #handle><button type="button" class="study-drag-handle study-topic-handle" :disabled="blocked" :aria-label="t('study.reorder',{name:topic.title})" :title="t('study.reorderHint')" @keydown.up.prevent="move(topic.id,-1)" @keydown.down.prevent="move(topic.id,1)"><GripVertical :size="14" /></button><span class="mobile-study-reorder"><button type="button" :disabled="blocked||index===0" :aria-label="t('study.moveUp')" @click.stop="move(topic.id,-1)"><ChevronUp :size="18" /></button><button type="button" :disabled="blocked||index===ordered.length-1" :aria-label="t('study.moveDown')" @click.stop="move(topic.id,1)"><ChevronDown :size="18" /></button></span></template>
      </LearningTopicRow>
     </template>
    </draggable>
@@ -31,7 +31,7 @@
 <script setup lang="ts">
 import { computed,nextTick,ref,onDeactivated } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Trash2,GripVertical,BookOpen } from 'lucide-vue-next'
+import { Trash2,GripVertical,BookOpen,ChevronUp,ChevronDown } from 'lucide-vue-next'
 import draggable from 'vuedraggable'
 import LearningTopicRow from './LearningTopicRow.vue'
 import { useLearningStore,type Subject,type Topic,type StudyStatus } from '../stores/learning'

@@ -1,0 +1,42 @@
+name: Mobile native verification
+on:
+  push:
+    branches: ['feature/mobile-app']
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'ios/**'
+      - 'src/features/mobile/**'
+      - 'src/lib/nativeAuth*'
+      - 'capacitor.config.ts'
+      - '.github/workflows/mobile-verification.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mobile-native-${{ github.ref }}
+  cancel-in-progress: true
+# Use only GitHub's standard, free public-repository runners.
+# The bundle below intentionally cannot contact the live backend.
+env:
+  VITE_SUPABASE_URL: https://mobile-fixture.invalid
+  VITE_SUPABASE_ANON_KEY: mobile-build-fixture-only
+  VITE_NATIVE_AUTH_ENABLED: 'false'
+  VITE_NATIVE_PUSH_ENABLED: 'false'
+jobs:
+  ios-simulator-build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run build:mobile
+      - run: npx --no-install cap sync ios
+      - run: xcodebuild -version
+      - name: Build without signing or provisioning
+        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build

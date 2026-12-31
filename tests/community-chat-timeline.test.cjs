@@ -245,7 +245,7 @@ test('group chat store renders real membership event but uses only regular messa
     return exports
   }
   pinia.setActivePinia(pinia.createPinia())
-  const store=load('src/stores/chat.ts',{vue,pinia,'./auth':{useAuthStore:()=>auth},'@/lib/supabase':{supabase},'@/lib/accountProfile':load('src/lib/accountProfile.ts'),'@/lib/chatQuality':load('src/lib/chatQuality.ts')}).useChatStore()
+  const store=load('src/stores/chat.ts',{vue,pinia,'@/features/mobile/chatOutboxPersistence':{nativeChatOutboxPersistence:null},'./auth':{useAuthStore:()=>auth},'@/lib/supabase':{supabase},'@/lib/accountProfile':load('src/lib/accountProfile.ts'),'@/lib/chatQuality':load('src/lib/chatQuality.ts')}).useChatStore()
   try {
     store.setViewActive(true)
     await store.loadConversations()

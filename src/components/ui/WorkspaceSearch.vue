@@ -72,7 +72,7 @@ defineExpose({ open, close })
 </script>
 
 <template>
-  <dialog ref="dialog" class="workspace-search fixed top-[12vh] mx-auto w-[calc(100%-2rem)] max-w-xl overflow-hidden rounded-2xl border border-border/60 bg-card p-0 text-foreground shadow-2xl" :aria-label="t('search.title')" @close="close" @click="event => { if(event.target === dialog) close() }">
+  <dialog ref="dialog" class="workspace-search fixed top-[12vh] mx-auto w-[calc(100%-2rem)] max-w-xl overflow-hidden rounded-2xl border border-border/60 bg-card p-0 text-foreground shadow-2xl" :aria-label="t('search.title')" @close="close" @cancel.prevent="close" @click="event => { if(event.target === dialog) close() }">
     <div class="flex items-center gap-3 border-b border-border/50 px-4 py-3">
       <Loader2 v-if="busy" class="h-4 w-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" />
       <Search v-else class="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -107,4 +107,14 @@ defineExpose({ open, close })
 .workspace-search[open] { animation: search-open 160ms ease-out; }
 @keyframes search-open { from { opacity: 0;transform: translateY(-5px); } to { opacity: 1;transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .workspace-search[open] { animation: none; } }
+</style>
+
+<style>
+body:has([data-mobile-app]) .workspace-search[open]{inset:0;width:100%;height:100dvh;max-height:100dvh;max-width:none;margin:0;border:0;border-radius:0;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body:has([data-mobile-app]) .workspace-search input{font-size:16px;min-height:48px}
+body:has([data-mobile-app]) .workspace-search :is(button,[role=combobox]){min-height:44px}
+body:has([data-mobile-app]) .workspace-search #workspace-search-results{flex:1;min-height:0;max-height:none;overscroll-behavior:contain}
+body:has([data-mobile-app]) .workspace-search [role=option] p:first-child{white-space:normal;overflow-wrap:anywhere}
+body:has([data-mobile-app]) .workspace-search [role=option]{min-height:56px}
+body:has([data-mobile-app]) .workspace-search button:focus-visible{outline:2px solid hsl(var(--primary));outline-offset:2px}
 </style>

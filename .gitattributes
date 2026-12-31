@@ -1,0 +1,4 @@
+
+# Preserve the platform line endings of official Gradle launchers.
+android/gradlew text eol=lf
+android/gradlew.bat text eol=crlf

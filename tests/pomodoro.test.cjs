@@ -52,7 +52,7 @@ function fixture(options={}) {
    return {data:{status:'claimed',active:structuredClone(server)}}
   }
  }}
- const dependencies={'@/stores/auth':{useAuthStore:()=>auth},'@/stores/workspaces':{useWorkspacesStore:()=>workspaces},'@/stores/settings':{useSettingsStore:()=>settings},'@/lib/storage':storageLib,'@/lib/supabase':{supabase:client},
+ const dependencies={'@/features/mobile/localNotifications':{nativeNotificationsAvailable:()=>false},'@/stores/auth':{useAuthStore:()=>auth},'@/stores/workspaces':{useWorkspacesStore:()=>workspaces},'@/stores/settings':{useSettingsStore:()=>settings},'@/lib/storage':storageLib,'@/lib/supabase':{supabase:client},
   '@/features/analytics/lib/focusService':{focusJournal(uid){
    if(!journals.has(uid))journals.set(uid,new FocusJournal(uid,storage,'tab',async payload=>{
     if(writeHeld)await writeHeld

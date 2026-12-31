@@ -3,7 +3,7 @@ const vue=require('vue'),{parse,compileScript}=require('@vue/compiler-sfc')
 const settle=async()=>{await vue.nextTick();await new Promise(setImmediate);await vue.nextTick()}
 function evaluate(source,deps={}){
  const exports={}
- vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{exports,require:name=>deps[name]||require(name),crypto,console,AbortController,document:{addEventListener(){},removeEventListener(){},visibilityState:'visible'}})
+ vm.runInNewContext(ts.transpileModule(source.replaceAll('import.meta.env.MODE', JSON.stringify('test')),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{exports,require:name=>deps[name]||require(name),crypto,console,AbortController,window:{addEventListener(){},removeEventListener(){}},document:{addEventListener(){},removeEventListener(){},visibilityState:'visible'}})
  return exports
 }
 function cachedController(path,dependencies={},saved={},props={}){

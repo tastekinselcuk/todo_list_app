@@ -23,4 +23,13 @@ const reportError=createErrorReporter({
 app.config.errorHandler=(error)=>{if(import.meta.env.DEV)console.error(error);void reportError('UI_RENDER_ERROR')}
 window.addEventListener('error',()=>{void reportError('SCRIPT_ERROR')})
 window.addEventListener('unhandledrejection',()=>{void reportError('UNHANDLED_PROMISE')})
+if (import.meta.env.MODE === 'mobile') document.documentElement.dataset.mobileBuild = 'true'
 app.mount('#app')
+
+// Only the explicitly built native app installs device listeners.
+// Web builds retain the previous single-app initialization path.
+if (import.meta.env.MODE === 'mobile') {
+  void import('./features/mobile/nativeLifecycle').then(module => module.installNativeLifecycle()).catch(() => {
+    document.documentElement.dataset.mobileNativeIncomplete = 'true'
+  })
+}

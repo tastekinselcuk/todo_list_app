@@ -7,6 +7,7 @@ import { supabase } from '@/lib/supabase'
 import { readStoredJSON, writeStoredJSON } from '@/lib/storage'
 import { focusJournal } from '@/features/analytics/lib/focusService'
 import type { FocusJournal, FocusSession } from '@/features/analytics/lib/focusJournal'
+import { nativeNotificationsAvailable, reconcileLocalNotices, LOCAL_PERMISSION_EVENT } from '@/features/mobile/localNotifications'
 
 export type ModeKey = 'focus' | 'shortBreak' | 'longBreak'
 export interface TimerDurations { focus:number; shortBreak:number; longBreak:number }
@@ -101,7 +102,19 @@ export const usePomodoroStore = defineStore('pomodoro',()=>{
       if(changedStats)taskStatsSequence.value++
     }
   }
+  function updateLocalTimerNotice() {
+    if(!nativeNotificationsAvailable())return
+    const currentOwner=auth.user?.id
+    const locale=typeof navigator!=='undefined'&&navigator.language.toLowerCase().startsWith('tr')
+    const at=deadline
+    const currentWorkspace=workspaces.activeId
+    const sessionWorkspace=journal?.session?.workspace_id
+    const valid=initialized&&currentOwner&&currentOwner===owner&&currentWorkspace&&isRunning.value&&!remote.value&&!pendingStop.value&&at&&(!sessionWorkspace||modeKey.value!=='focus'||sessionWorkspace===currentWorkspace)
+    void reconcileLocalNotices('timer',valid?[{key:currentOwner+':'+currentWorkspace+':'+modeKey.value+':'+at,at:at!,title:'Pomodolist',body:locale?'Odak zamanlayıcısının süresini kontrol edin.':'Check your focus timer.'}]:[])
+  }
+  watch(()=>[auth.user?.id,workspaces.activeId,isRunning.value,remote.value],updateLocalTimerNotice,{flush:'sync'})
   function publish(released=false) {
+    updateLocalTimerNotice()
     if(!owner||remote.value)return
     const snapshot:Snapshot={client,owner,updated:Date.now(),mode:modeKey.value,deadline,remaining:timeLeft.value,duration:sessionSeconds.value,
       running:isRunning.value,target:currentTarget.value,session:journal?.session||null,released}
@@ -371,7 +384,7 @@ export const usePomodoroStore = defineStore('pomodoro',()=>{
     finally{if(capturedEpoch===epoch)clearing.value=false}
   }
   const clearFocus=()=>finishFocus(true)
-  const visibility=()=>{if(isRunning.value&&deadline){timeLeft.value=Math.max(0,Math.ceil((deadline-Date.now())/1000));title()}void sync()}
+  const visibility=()=>{updateLocalTimerNotice();if(isRunning.value&&deadline){timeLeft.value=Math.max(0,Math.ceil((deadline-Date.now())/1000));title()}void sync()}
   const pagehide=()=>{
     if(remote.value)return
     if(deadline)timeLeft.value=Math.max(0,Math.ceil((deadline-Date.now())/1000))
@@ -416,15 +429,16 @@ export const usePomodoroStore = defineStore('pomodoro',()=>{
     if(typeof BroadcastChannel!=='undefined'){
       try{channel=new BroadcastChannel(`focus:${owner}`);channel.onmessage=event=>mirror(event.data)}catch{channel=undefined}
     }
-    if(typeof window!=='undefined'){window.addEventListener('storage',storageChanged);window.addEventListener('online',visibility);window.addEventListener('pagehide',pagehide);window.addEventListener('workspace-pomodoro-command',handleAiPomodoroCommand as EventListener)}
+    if(typeof window!=='undefined'){if(nativeNotificationsAvailable()){window.addEventListener(LOCAL_PERMISSION_EVENT,updateLocalTimerNotice);window.addEventListener('pomodolist:mobile-resume',visibility)};window.addEventListener('storage',storageChanged);window.addEventListener('online',visibility);window.addEventListener('pagehide',pagehide);window.addEventListener('workspace-pomodoro-command',handleAiPomodoroCommand as EventListener)}
     if(typeof document!=='undefined')document.addEventListener('visibilitychange',visibility)
-    void sync()
+    updateLocalTimerNotice();void sync()
   }
   function shutdown() {
     if(!initialized)return
+    if(nativeNotificationsAvailable())void reconcileLocalNotices('timer',[])
     if(!remote.value&&modeKey.value==='focus')journal?.checkpoint()
     void flushJournal();publish();stopClock();channel?.close();channel=undefined;initialized=false;epoch++;syncing=false;isRunning.value=false;deadline=null;remote.value=false
-    if(typeof window!=='undefined'){window.removeEventListener('storage',storageChanged);window.removeEventListener('online',visibility);window.removeEventListener('pagehide',pagehide);window.removeEventListener('workspace-pomodoro-command',handleAiPomodoroCommand as EventListener)}
+    if(typeof window!=='undefined'){if(nativeNotificationsAvailable()){window.removeEventListener(LOCAL_PERMISSION_EVENT,updateLocalTimerNotice);window.removeEventListener('pomodolist:mobile-resume',visibility)};window.removeEventListener('storage',storageChanged);window.removeEventListener('online',visibility);window.removeEventListener('pagehide',pagehide);window.removeEventListener('workspace-pomodoro-command',handleAiPomodoroCommand as EventListener)}
     if(typeof document!=='undefined')document.removeEventListener('visibilitychange',visibility)
     if(typeof document!=='undefined')document.title=originalTitle
   }

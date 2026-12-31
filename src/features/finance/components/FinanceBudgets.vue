@@ -90,7 +90,7 @@
               <label class="finance-label font-medium" for="finance-new-category">{{ t('finance.categoryName') }}</label>
               <div class="flex gap-2">
                 <input id="finance-new-category" v-model="newName" class="finance-input" maxlength="60" :disabled="store.saving" :placeholder="t('finance.categoryExample')" @keydown.enter.prevent="createCategory" />
-                <button type="button" class="workspace-add-button shrink-0 whitespace-nowrap !px-3.5" :disabled="store.saving||!newName.trim()" @click="createCategory">{{ t('finance.addCategory') }}</button>
+                <button type="button" class="workspace-add-button shrink-0 whitespace-nowrap !px-3.5" :disabled="offline||store.saving||!newName.trim()" @click="createCategory">{{ t('finance.addCategory') }}</button>
               </div>
             </div>
             <template v-else-if="selected">
@@ -98,8 +98,8 @@
                 <label for="finance-category-name" class="finance-label font-medium">{{ t('finance.categoryName') }}</label>
                 <div class="flex gap-2">
                   <input id="finance-category-name" v-model="rename" class="finance-input" maxlength="60" :disabled="store.saving" />
-                  <button type="button" class="finance-icon !h-10 !w-10 rounded-xl border border-border/50 bg-background/50" :disabled="store.saving||!rename.trim()||rename.trim()===selected.name" :aria-label="t('finance.renameCategory')" :title="t('finance.renameCategory')" @click="renameCategory"><Check class="h-4 w-4" /></button>
-                  <button type="button" class="finance-icon !h-10 !w-10 rounded-xl border border-border/50 bg-background/50" :disabled="store.saving" :aria-label="t(selected.archived?'finance.restoreCategory':'finance.archiveCategory')" :title="t(selected.archived?'finance.restoreCategory':'finance.archiveCategory')" @click="archiveCategory"><ArchiveRestore v-if="selected.archived" class="h-4 w-4" /><Archive v-else class="h-4 w-4" /></button>
+                  <button type="button" class="finance-icon !h-10 !w-10 rounded-xl border border-border/50 bg-background/50" :disabled="offline||store.saving||!rename.trim()||rename.trim()===selected.name" :aria-label="t('finance.renameCategory')" :title="t('finance.renameCategory')" @click="renameCategory"><Check class="h-4 w-4" /></button>
+                  <button type="button" class="finance-icon !h-10 !w-10 rounded-xl border border-border/50 bg-background/50" :disabled="offline||store.saving" :aria-label="t(selected.archived?'finance.restoreCategory':'finance.archiveCategory')" :title="t(selected.archived?'finance.restoreCategory':'finance.archiveCategory')" @click="archiveCategory"><ArchiveRestore v-if="selected.archived" class="h-4 w-4" /><Archive v-else class="h-4 w-4" /></button>
                 </div>
               </div>
               <label class="block space-y-1.5">
@@ -113,12 +113,13 @@
                 <span class="block text-[11px] leading-4 text-muted-foreground">{{ t('finance.limitScopeHint') }}</span>
               </label>
             </template>
+            <p v-if="offline" role="status" class="text-xs text-muted-foreground">{{ locale==='tr'?'Kayıt için internet bağlantısı gerekli.':'Connect to the internet to save.' }}</p>
             <p v-if="validation||store.error" role="alert" class="rounded-xl border border-destructive/25 bg-destructive/10 px-3 py-2 text-xs text-destructive">{{ t(`finance.${validation||store.error}`) }}</p>
           </div>
 
           <footer class="flex justify-end gap-2 border-t border-border/50 bg-muted/15 px-5 py-3.5">
             <button type="button" class="rounded-xl px-4 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground" :disabled="store.saving" @click="close">{{ t('common.cancel') }}</button>
-            <button type="submit" class="workspace-add-button !h-9 !px-4" :disabled="store.saving||!selected">{{ t('common.save') }}</button>
+            <button type="submit" class="workspace-add-button !h-9 !px-4" :disabled="offline||store.saving||!selected">{{ t('common.save') }}</button>
           </footer>
         </form>
       </dialog>
@@ -132,6 +133,7 @@ import { Archive, ArchiveRestore, Check, SlidersHorizontal, X } from 'lucide-vue
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import { useFinanceStore } from '../stores/finance'
 import { budgetProgress, money, parseFinanceNumber, type FinanceBudgetCategory } from '../lib/finance'
+const props=defineProps<{offline?:boolean}>()
 defineEmits<{filter:[id:string]}>()
 const store=useFinanceStore(),{t,locale}=useI18n()
 const showAll=ref(false),dialog=ref<HTMLDialogElement>(),selectedId=ref(''),newName=ref(''),rename=ref(''),amount=ref(''),applyScope=ref<'month'|'forward'>('month'),validation=ref('')
@@ -155,11 +157,11 @@ function close(){if(!store.saving)dialog.value?.close()}
 function cancelDialog(event:Event){if(store.saving)event.preventDefault()}
 function backdrop(event:MouseEvent){if(event.target===dialog.value){const rect=dialog.value!.getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)close()}}
 onDeactivated(()=>dialog.value?.close())
-async function createCategory(){if(!newName.value.trim())return;const id=newId;if(await store.mutateCategory('create',id,{name:newName.value.trim()})){selectedId.value=id;newName.value='';newId=crypto.randomUUID()}}
-async function renameCategory(){if(selected.value)await store.mutateCategory('update',selected.value.id,{name:rename.value.trim()},selected.value.version)}
-async function archiveCategory(){if(selected.value)await store.mutateCategory('update',selected.value.id,{archived:!selected.value.archived},selected.value.version)}
+async function createCategory(){if(props.offline||!newName.value.trim())return;const id=newId;if(await store.mutateCategory('create',id,{name:newName.value.trim()})){selectedId.value=id;newName.value='';newId=crypto.randomUUID()}}
+async function renameCategory(){if(!props.offline&&selected.value)await store.mutateCategory('update',selected.value.id,{name:rename.value.trim()},selected.value.version)}
+async function archiveCategory(){if(!props.offline&&selected.value)await store.mutateCategory('update',selected.value.id,{archived:!selected.value.archived},selected.value.version)}
 async function save(){
- validation.value='';if(!selected.value)return
+ validation.value='';if(props.offline||!selected.value)return
  const limit=amount.value.trim()?parseFinanceNumber(amount.value):null
  if(amount.value.trim() && limit===null){validation.value='invalidLimit';return}
  if(await store.setBudget(selected.value.id,limit,applyScope.value,selected.value.budget_version))dialog.value?.close()
@@ -169,4 +171,9 @@ defineExpose({open})
 <style scoped>
 .finance-budget-dialog{width:calc(100vw - 32px);max-width:480px;max-height:calc(100dvh - 32px);overflow-y:auto;margin:auto;padding:0;border:1px solid hsl(var(--border));border-radius:18px;background:hsl(var(--card));color:hsl(var(--foreground));box-shadow:0 24px 80px rgb(0 0 0 / .2)}
 .finance-budget-dialog::backdrop{background:rgb(0 0 0 / .4);backdrop-filter:blur(2px)}
+
+:global(body:has([data-mobile-app])) .finance-budget-dialog { width:calc(100vw - 16px); max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - max(16px,env(safe-area-inset-bottom))); overscroll-behavior:contain; }
+:global(body:has([data-mobile-app])) .finance-budget-dialog :deep(button) { min-height:44px; }
+:global(body:has([data-mobile-app])) .finance-budget-dialog :deep(input) { min-height:44px; font-size:16px; }
+:global(body:has([data-mobile-app])) .finance-budget-dialog :deep(.finance-icon) { min-width:44px; }
 </style>

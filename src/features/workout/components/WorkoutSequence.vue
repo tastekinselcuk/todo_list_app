@@ -121,6 +121,7 @@
               >
                 <GripVertical class="h-3.5 w-3.5" />
               </button>
+              <span class="mobile-workout-reorder"><button type="button" :disabled="locked||index===0" :aria-label="t('study.moveUp')" @click="move(element.id,-1)"><ChevronUp :size="18" /></button><button type="button" :disabled="locked||index===ordered.length-1" :aria-label="t('study.moveDown')" @click="move(element.id,1)"><ChevronDown :size="18" /></button></span>
             </template>
           </WorkoutExerciseRow>
 
@@ -141,7 +142,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical } from 'lucide-vue-next'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical, ChevronUp } from 'lucide-vue-next'
 import draggable from 'vuedraggable'
 import { useI18n } from 'vue-i18n'
 import { useModuleAccess } from '@/lib/workspaceScope'
@@ -227,7 +228,10 @@ async function move(id: string, direction: number) {
   ids.splice(destination, 0, ids.splice(index, 1)[0])
   await persist(props.routine.id, ids, props.routine.version)
   await nextTick()
-  Array.from(root.value?.querySelectorAll<HTMLButtonElement>('[data-workout-handle]') || []).find(button => button.dataset.workoutHandle === id)?.focus()
+  const handle = Array.from(root.value?.querySelectorAll<HTMLButtonElement>('[data-workout-handle]') || []).find(button => button.dataset.workoutHandle === id)
+  if (handle && root.value?.closest?.('[data-mobile-app]')) {
+    handle.parentElement?.querySelector<HTMLButtonElement>('.mobile-workout-reorder button:not(:disabled)')?.focus()
+  } else handle?.focus()
 }
 
 let motion: MediaQueryList | undefined, observer: ResizeObserver | undefined

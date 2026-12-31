@@ -15,6 +15,12 @@ const roomDialog = ref<HTMLDialogElement | null>(null)
 const titleInput = ref<HTMLInputElement | null>(null)
 const searchInput = defineModel<string>('search', { default: '' })
 const createRoomDialogOpen = ref(false)
+const mobileVoice = ref(false)
+function handleMobileBack(event: Event) {
+  if (!mobileVoice.value || !createRoomDialogOpen.value || event.defaultPrevented) return
+  event.preventDefault()
+  closeRoomDialog()
+}
 const newRoomForm = reactive({ title: '', description: '' })
 
 let refreshTimer: ReturnType<typeof setInterval> | undefined
@@ -36,6 +42,8 @@ watch(roomDialog, (dialog) => {
   }
 }, { flush: 'post' })
 onMounted(() => {
+  mobileVoice.value = document.querySelector('[data-mobile-app]') !== null
+  window.addEventListener('pomodolist:mobile-back', handleMobileBack)
   void profileStore.load()
   void voiceRooms.loadRooms()
   refreshTimer = setInterval(() => {
@@ -55,6 +63,7 @@ onBeforeUnmount(() => {
   if (refreshTimer) clearInterval(refreshTimer)
   if (typeof window !== 'undefined') {
     window.removeEventListener('focus', handleWindowFocus)
+    window.removeEventListener('pomodolist:mobile-back', handleMobileBack)
   }
   if (typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', handleVisibilityChange)
@@ -192,16 +201,16 @@ async function joinVoiceRoom(code: string) {
 </script>
 
 <template>
-<div class="space-y-5">
+<div class="space-y-5" :class="{ 'voice-mobile-lobby': mobileVoice }">
   <!-- Header -->
-  <header class="flex flex-wrap items-center justify-between gap-3 border-b border-border/45 pb-4">
+  <header data-voice-lobby-header class="flex flex-wrap items-center justify-between gap-3 border-b border-border/45 pb-4">
     <div class="flex items-center gap-3">
       <div>
         <h1 class="text-lg font-bold tracking-tight text-foreground sm:text-xl">{{ t('voiceRooms.title') }}</h1>
       </div>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2.5">
+    <div data-voice-lobby-actions class="flex flex-wrap items-center gap-2.5">
       <div class="flex h-10 w-56 sm:w-72 items-center gap-2 rounded-xl border border-border/60 bg-card/85 px-3 transition-all focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15">
         <Search class="h-4 w-4 shrink-0 text-muted-foreground" />
         <input
@@ -245,15 +254,16 @@ async function joinVoiceRoom(code: string) {
         v-for="room in voiceRoomsList"
         :key="room.id"
         :data-discover-group-id="room.id"
-        class="group relative flex min-h-[148px] cursor-pointer flex-col rounded-[18px] border bg-card p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-sm"
-        :class="voiceRooms.activeRoom?.code === room.id ? 'border-primary/50 ring-1 ring-primary/20' : 'border-border/65'"
+        class="group relative flex min-h-[148px] flex-col rounded-[18px] border bg-card p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-sm"
+        :class="[voiceRooms.activeRoom?.code === room.id ? 'border-primary/50 ring-1 ring-primary/20' : 'border-border/65', { 'cursor-pointer': !mobileVoice }]"
         :aria-disabled="voiceRooms.busy"
-        tabindex="0"
-        role="button"
-        @click="!voiceRooms.busy && joinVoiceRoom(room.id)"
-        @keydown.enter.prevent="!voiceRooms.busy && joinVoiceRoom(room.id)"
-        @keydown.space.prevent="!voiceRooms.busy && joinVoiceRoom(room.id)"
+        :tabindex="mobileVoice ? undefined : 0"
+        :role="mobileVoice ? undefined : 'button'"
+        @click="!mobileVoice && !voiceRooms.busy && joinVoiceRoom(room.id)"
+        @keydown.enter="!mobileVoice && !voiceRooms.busy && ($event.preventDefault(), joinVoiceRoom(room.id))"
+        @keydown.space="!mobileVoice && !voiceRooms.busy && ($event.preventDefault(), joinVoiceRoom(room.id))"
       >
+        <div v-if="mobileVoice" class="voice-mobile-room-meta"><span>{{ room.mode === 'listen' ? 'Dinleme odası' : 'Sesli sohbet' }}</span><span>{{ room.participantCount }} kişi</span></div>
         <div class="min-w-0">
           <h3 class="truncate text-[15px] font-semibold tracking-tight text-foreground transition-colors group-hover:text-primary">
             {{ room.title }}
@@ -285,6 +295,9 @@ async function joinVoiceRoom(code: string) {
             {{ room.speakerCount }} konuşmacı · {{ room.listenerCount }} dinleyici
           </span>
         </div>
+        <button v-if="mobileVoice" type="button" data-mobile-voice-join :disabled="voiceRooms.busy" class="voice-mobile-room-join" @click.stop="joinVoiceRoom(room.id)">
+          {{ voiceRooms.activeRoom?.code === room.id ? 'Odaya dön' : 'Dinleyici olarak katıl' }}
+        </button>
       </article>
     </div>
 
@@ -381,3 +394,20 @@ async function joinVoiceRoom(code: string) {
   </dialog>
 </div>
 </template>
+
+<style scoped>
+.voice-mobile-lobby { padding: 0 4px 12px; }
+.voice-mobile-lobby [data-voice-lobby-header] { display: block; border-bottom: 0; padding-bottom: 0; }
+.voice-mobile-lobby [data-voice-lobby-actions] { margin-top: 12px; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
+.voice-mobile-lobby [data-voice-lobby-actions] > div { width: auto; min-width: 0; min-height: 48px; }
+.voice-mobile-lobby [data-voice-lobby-actions] > button { min-height: 48px; }
+.voice-mobile-lobby [data-discover-group-id] { border-radius: 20px; padding: 16px; transform: none; }
+.voice-mobile-lobby [data-discover-group-id] h3 { white-space: normal; overflow-wrap: anywhere; margin-top: 6px; font-size: 17px; }
+.voice-mobile-lobby [data-discover-group-id] p { font-size: 13px; line-height: 1.5; }
+.voice-mobile-room-meta { display:flex; justify-content:space-between; gap:8px; color:hsl(var(--muted-foreground)); font-size:12px; font-weight:600; }
+.voice-mobile-room-join { margin-top:14px; min-height:48px; width:100%; border-radius:12px; background:hsl(var(--primary)/.10); color:hsl(var(--primary)); font-size:14px; font-weight:650; }
+.voice-mobile-room-join:disabled { opacity:.5; }
+.voice-mobile-lobby button:focus-visible { outline:2px solid hsl(var(--primary)); outline-offset:2px; }
+.voice-mobile-lobby dialog { inset:auto 0 0; width:100%; max-width:640px; max-height:90dvh; margin:0 auto; border-radius:24px 24px 0 0; padding-bottom:env(safe-area-inset-bottom,0px); overflow-y:auto; }
+.voice-mobile-lobby dialog :is(button,input) { min-height:48px; }
+</style>

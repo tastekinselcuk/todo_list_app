@@ -1,5 +1,5 @@
 <template>
-  <div class="workspace-content mx-auto space-y-4">
+  <div class="workspace-content detailed-notes-content mx-auto space-y-4">
     <div v-if="!loadFailed && !loading" class="workspace-toolbar space-y-2.5">
       <div v-if="canWrite">
         <TodoQuickAdd />

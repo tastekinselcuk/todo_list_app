@@ -5,9 +5,10 @@
       <span class="text-xs text-muted-foreground">{{ t('settingsPage.autoSave') }}</span>
     </header>
 
+    <button v-if="mobileSettings" type="button" class="mobile-settings-picker" :aria-expanded="settingsMenuOpen" @click="settingsMenuOpen=!settingsMenuOpen"><span>{{ t(`settingsNav.tabs.${navigationTab}.label`) }}</span><component :is="settingsMenuOpen ? ChevronUp : ChevronDown" class="h-4 w-4" /></button>
     <div class="flex flex-col gap-6 md:flex-row md:items-start">
       <!-- Left Master Navigation -->
-      <aside class="w-full shrink-0 space-y-4 md:sticky md:top-20 md:w-56" :aria-label="t('app.settings')">
+      <aside v-show="!mobileSettings||settingsMenuOpen" class="w-full shrink-0 space-y-4 md:sticky md:top-20 md:w-56" :aria-label="t('app.settings')">
         <div class="flex h-9 items-center gap-2 rounded-xl border border-border/50 bg-card/60 px-2.5 transition-colors focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10">
           <Search class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           <input
@@ -264,9 +265,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ArrowUpRight, CalendarDays, Check, CheckSquare, Clapperboard, Code2, Dumbbell, Eye, FolderKanban, Globe, Layers, LayoutGrid, Link2, ListTodo, Loader2, MessageCircle, Moon, Palette, Repeat, Search, ShieldCheck, SlidersHorizontal, Sun, Target, Timer, UserRound, Users, Wallet, X, Zap } from 'lucide-vue-next'
+import { ArrowUpRight, CalendarDays, Check, CheckSquare, ChevronDown, ChevronUp, Clapperboard, Code2, Dumbbell, Eye, FolderKanban, Globe, Layers, LayoutGrid, Link2, ListTodo, Loader2, MessageCircle, Moon, Palette, Repeat, Search, ShieldCheck, SlidersHorizontal, Sun, Target, Timer, UserRound, Users, Wallet, X, Zap } from 'lucide-vue-next'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import WorkspaceManager from '@/components/WorkspaceManager.vue'
 import TeamsManager from '@/components/TeamsManager.vue'
@@ -295,6 +296,9 @@ const { t, locale } = useI18n()
 
 const activeTab = ref<SettingsTabId>('appearance')
 const navSearch = ref('')
+const mobileSettings=ref(false),settingsMenuOpen=ref(false)
+function mobileBack(event:Event){if(mobileSettings.value&&settingsMenuOpen.value&&!event.defaultPrevented){event.preventDefault();settingsMenuOpen.value=false;navSearch.value=''}}
+onBeforeUnmount(()=>{if(typeof window!=='undefined')window.removeEventListener('pomodolist:mobile-back',mobileBack)})
 const { enabled: shareTypingStatus } = useChatTypingPreference()
 const copy = computed(() => locale.value === 'tr' ? {
   workspaceDescription: 'Çalışma alanlarını, etkin sekmeleri ve paylaşımları tek yerden yönet.',
@@ -346,6 +350,7 @@ function matchingWorkspaceSection() {
 }
 function selectNavTab(id: SettingsTabId) {
   activeTab.value = id === 'workspaces' ? matchingWorkspaceSection() : id
+  if(mobileSettings.value){settingsMenuOpen.value=false;navSearch.value=''}
 }
 const visibleGroups = computed(() => {
   const q = navSearch.value.trim().toLocaleLowerCase()
@@ -390,6 +395,8 @@ watch(activeTab, (tab) => {
 })
 
 onMounted(() => {
+  if(typeof document!=='undefined')mobileSettings.value=Boolean(document.querySelector('[data-mobile-app]'))
+  if(typeof window!=='undefined')window.addEventListener('pomodolist:mobile-back',mobileBack)
   if (props.initialSection) applyRequestedSection(props.initialSection)
   else if (props.focusWorkspaces) activeTab.value = 'workspaces'
   else if (props.focusAccount) activeTab.value = 'appearance'
@@ -446,4 +453,15 @@ watch(() => workspaces.activeId, () => { saveStatus.value = 'idle' })
 <style scoped>
 .settings-page button:focus-visible { outline: 2px solid hsl(var(--primary) / 0.55); outline-offset: 2px; border-radius: 0.75rem; }
 @media (prefers-reduced-motion: reduce) { .settings-page *, .settings-page *::before, .settings-page *::after { transition-duration: 0s !important; animation: none !important; } }
+</style>
+
+<style>
+[data-mobile-app] .settings-page .mobile-settings-picker{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;min-height:48px;padding:10px 14px;border:1px solid hsl(var(--border));border-radius:14px;background:hsl(var(--card));font-size:14px;font-weight:600}
+[data-mobile-app] .settings-page aside nav div:has(>button[data-settings-tab]){display:flex;flex-wrap:wrap;overflow:visible}
+[data-mobile-app] .settings-page aside nav button[data-settings-tab]{white-space:normal;min-height:44px}
+[data-mobile-app] .settings-page aside>div:first-child{min-height:48px}
+[data-mobile-app] .settings-page :is(input:not([type=checkbox]):not([type=radio]),textarea,select){font-size:16px;min-height:44px}
+[data-mobile-app] .settings-page :is(button,[role=combobox]){min-height:44px}
+[data-mobile-app] .settings-page :is(button,input,textarea,select):focus-visible{outline:2px solid hsl(var(--primary));outline-offset:2px}
+[data-mobile-app] .settings-page [data-workspace-section]{min-height:48px}
 </style>

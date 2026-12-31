@@ -104,6 +104,7 @@ const props = defineProps<{
   initialView?: string
   navigationRequest?: number
   headerInset?: number
+  bottomInset?: number
 }>()
 
 const emit=defineEmits<{ 'manage-workspaces': []; 'open-finance-analysis': [month?:string]; 'active-module': [module:string]; 'active-view':[module:string,view:string]; 'trash-change': [open: boolean]; pinned: [pinned:boolean]; 'header-offset': [offset:number] }>()
@@ -152,11 +153,12 @@ let workspaceScroll: ReturnType<typeof createWorkspaceScroll> | undefined
 provide(searchScrollKey, (element, behavior) => workspaceScroll?.reveal(element, behavior))
 onMounted(() => {
   if (workspaceStage.value && workspaceShell.value && workspaceNavigation.value && moduleViewport.value && moduleContent.value) {
-    workspaceScroll = createWorkspaceScroll(workspaceStage.value, workspaceShell.value, workspaceNavigation.value, moduleViewport.value, moduleContent.value, { headerInset: props.headerInset, minTopInset: 10, bottomInset: 10, fillViewport: true, onPinned: pinned => emit('pinned', pinned), onHeaderOffset: offset => emit('header-offset', offset) })
+    workspaceScroll = createWorkspaceScroll(workspaceStage.value, workspaceShell.value, workspaceNavigation.value, moduleViewport.value, moduleContent.value, { headerInset: props.headerInset, minTopInset: 10, bottomInset: props.bottomInset ?? 10, fillViewport: true, onPinned: pinned => emit('pinned', pinned), onHeaderOffset: offset => emit('header-offset', offset) })
   }
 })
 onBeforeUnmount(() => workspaceScroll?.dispose())
 watch(() => props.headerInset, value => workspaceScroll?.setHeaderInset(value || 0))
+watch(() => props.bottomInset, value => workspaceScroll?.setBottomInset(value ?? 10))
 watch(activeTab, () => {
   workspaceScroll?.reset()
   void nextTick(() => workspaceScroll?.refresh())

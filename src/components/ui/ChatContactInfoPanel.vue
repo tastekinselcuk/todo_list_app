@@ -1,8 +1,9 @@
 <template>
-  <div class="fixed inset-0 z-[85] flex justify-end bg-background/45" @click.self="$emit('close')" @keydown.esc.stop="$emit('close')">
-    <aside role="dialog" aria-modal="true" :aria-label="copy.heading" class="flex h-dvh w-full max-w-[24rem] flex-col overflow-y-auto border-l border-border/60 bg-card shadow-xl">
-      <header class="sticky top-0 flex items-center gap-3 border-b border-border/50 bg-card p-4">
-        <button ref="closeEl" type="button" class="rounded-lg p-2 hover:bg-muted" :aria-label="copy.close" @click="$emit('close')"><X class="h-4 w-4"/></button>
+  <div class="fixed inset-0 z-[85] flex bg-background/45" :class="mobile ? 'items-end justify-center' : 'justify-end'" @click.self="$emit('close')" @keydown.esc.stop="$emit('close')">
+    <aside role="dialog" aria-modal="true" :aria-label="copy.heading" class="flex w-full flex-col overflow-y-auto bg-card shadow-xl" :class="mobile ? 'max-h-[90dvh] rounded-t-3xl border border-border/60 pb-[env(safe-area-inset-bottom)] overscroll-contain' : 'h-dvh max-w-[24rem] border-l border-border/60'" @keydown.tab="trapTab">
+      <header class="sticky top-0 z-10 flex items-center gap-3 border-b border-border/50 bg-card p-4">
+        <span v-if="mobile" aria-hidden="true" class="absolute left-1/2 top-1.5 h-1 w-9 -translate-x-1/2 rounded-full bg-muted-foreground/35"/>
+        <button ref="closeEl" type="button" class="min-h-11 min-w-11 rounded-lg p-2 hover:bg-muted" :aria-label="copy.close" @click="$emit('close')"><X class="h-4 w-4"/></button>
         <h2 class="text-sm font-semibold">{{ copy.heading }}</h2>
       </header>
       <section class="flex flex-col items-center gap-2 border-b border-border/50 p-5 text-center">
@@ -39,7 +40,7 @@ import type { ChatConversation, ChatMessage } from '@/stores/chat'
 import type { PublicProfile } from '@/stores/profile'
 import { useProfileStore } from '@/stores/profile'
 import { useI18n } from 'vue-i18n'
-const props = withDefaults(defineProps<{ conversation: ChatConversation; messages: ChatMessage[]; muted?: boolean; mutePending?: boolean }>(), { muted: undefined })
+const props = withDefaults(defineProps<{ conversation: ChatConversation; messages: ChatMessage[]; muted?: boolean; mutePending?: boolean; mobile?: boolean }>(), { muted: undefined })
 const emit = defineEmits<{ close: []; profile:[id:string]; search:[]; mute:[]; photo:[] }>()
 const store = useProfileStore()
 const { locale } = useI18n()
@@ -71,6 +72,20 @@ watch([()=>props.conversation.id,()=>props.conversation.peer_user_id], async ()=
     }
   } catch { /* Keep the explicit profile action unavailable on failures. */ } finally {if(token===generation)pending.value=false}
 },{immediate:true})
-onMounted(()=>nextTick(()=>closeEl.value?.focus()))
-onBeforeUnmount(()=>{generation++})
+let trigger: HTMLElement|null = null
+function trapTab(event: KeyboardEvent) {
+  if (!props.mobile) return
+  const dialog = event.currentTarget as HTMLElement
+  const targets = Array.from(dialog.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex="0"]')).filter(el => el.getClientRects().length > 0)
+  const first=targets[0], last=targets[targets.length-1]
+  if(!first || !last){event.preventDefault();return}
+  if(event.shiftKey && dialog.ownerDocument.activeElement===first){event.preventDefault();last.focus()}
+  else if(!event.shiftKey && dialog.ownerDocument.activeElement===last){event.preventDefault();first.focus()}
+}
+onMounted(()=>{
+  const active=closeEl.value?.ownerDocument.activeElement
+  trigger=active && 'focus' in active ? active as HTMLElement : null
+  void nextTick(()=>closeEl.value?.focus())
+})
+onBeforeUnmount(()=>{generation++; if(props.mobile)void nextTick(()=>{if(trigger?.isConnected && !trigger.ownerDocument.querySelector('[aria-modal="true"]'))trigger.focus()})})
 </script>

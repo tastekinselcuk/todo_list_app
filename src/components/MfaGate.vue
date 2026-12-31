@@ -50,6 +50,16 @@ async function verify(){
 }
 function remoteCheck(){void refresh(true)}
 watch(()=>auth.user?.id,()=>{generation++;state.value='checking';busy.value=false;code.value='';factors.value=[];void refresh()},{immediate:true})
+// Push activation follows the existing MFA gate, never an unverified session.
+let pushOwner:string|null=null,pushRevision=0
+function updateNativePushAccount(owner:string|null){
+ if(typeof document==='undefined'||document.documentElement.dataset.mobileBuild!=='true'||owner===pushOwner)return
+ pushOwner=owner;const revision=++pushRevision
+ void import('@/features/mobile/nativePush').then(async module=>{
+  if(revision===pushRevision)await module.setNativePushAccount(owner)
+ }).catch(()=>{/* Push is optional; the in-app inbox is authoritative. */})
+}
+watch(()=>state.value==='ready'?auth.user?.id||null:null,updateNativePushAccount,{immediate:true,flush:'sync'})
 onMounted(()=>{window.addEventListener('mfa-required',remoteCheck);window.addEventListener('focus',remoteCheck)})
-onBeforeUnmount(()=>{disposed=true;generation++;code.value='';window.removeEventListener('mfa-required',remoteCheck);window.removeEventListener('focus',remoteCheck)})
+onBeforeUnmount(()=>{disposed=true;generation++;updateNativePushAccount(null);code.value='';window.removeEventListener('mfa-required',remoteCheck);window.removeEventListener('focus',remoteCheck)})
 </script>
