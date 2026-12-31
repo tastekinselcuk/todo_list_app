@@ -121,19 +121,55 @@ async function rectOf(selector){
   return evaluate(`(()=>{const e=document.querySelector(${sel(selector)});if(!e||e.disabled||e.getClientRects().length===0)return null;const r=e.getBoundingClientRect();const v=window.visualViewport;const w=v?.width||innerWidth,h=v?.height||innerHeight;const x=r.left+r.width/2,y=r.top+r.height/2,offsetX=v?.offsetLeft||0,offsetY=v?.offsetTop||0;if(x<offsetX||y<offsetY||x>offsetX+w||y>offsetY+h)return null;return {x,y,width:w,height:h,dpr:devicePixelRatio,offsetX,offsetY}})()`)
 }
 function nativeNodes(){
-  adb('shell','uiautomator','dump',dump)
-  return [...adb('shell','cat',dump).matchAll(/<node\b[^>]*>/g)].map(x=>x[0])
+  let failure
+  for(let attempt=1;attempt<=3;attempt++){
+    try{
+      // Remove old XML first: uiautomator can fail while an animation or
+      // accessibility event stream is busy. Never read a stale successful dump.
+      adb('shell','rm','-f',dump)
+      const result=adb('shell','uiautomator','dump',dump)
+      assert.ok(!/ERROR|could not get idle state/i.test(result),'UIAutomator reported an error')
+      const xml=adb('shell','cat',dump)
+      assert.match(xml,/^<\?xml[\s\S]*<hierarchy\b/,'Fresh native hierarchy required')
+      const nodes=[...xml.matchAll(/<node\b[^>]*>/g)].map(x=>x[0])
+      assert.ok(nodes.length,'Native hierarchy is empty')
+      return nodes
+    }catch(error){
+      failure=String(error?.message||error).slice(0,160)
+      console.log('Native hierarchy temporary failure',attempt,failure)
+    }
+  }
+  throw new Error('Fresh UIAutomator hierarchy unavailable: '+failure)
 }
 function bounds(node){
   const match=node?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
   return match?match.slice(1).map(Number):null
 }
-function webViewBounds(){
-  const candidates=nativeNodes().filter(x=>x.includes('class="android.webkit.WebView"')).map(bounds).filter(Boolean)
-  const area=r=>(r[2]-r[0])*(r[3]-r[1])
-  const result=candidates.sort((a,b)=>area(b)-area(a))[0]
-  if(!result)throw new Error('Native UIAutomator WebView bounds not available')
-  return result
+let lastVerifiedBounds=null
+async function webViewBounds(){
+  try{
+    const candidates=nativeNodes().filter(x=>x.includes('class="android.webkit.WebView"')).map(bounds).filter(Boolean)
+    const area=r=>(r[2]-r[0])*(r[3]-r[1])
+    const result=candidates.sort((a,b)=>area(b)-area(a))[0]
+    if(!result)throw new Error('Native UIAutomator WebView bounds not available')
+    lastVerifiedBounds=result
+    return result
+  }catch(error){
+    if(!lastVerifiedBounds)throw error
+    // Accessibility can become temporarily busy after closing a dialog.
+    // Keep the last *verified* physical origin, use the currently measured
+    // CSS viewport and devicePixelRatio, and clamp to actual Android display.
+    // Actual input remains ADB; this is not a scripted click or a pass waiver.
+    const g=await evaluate('({width:visualViewport?.width||innerWidth,height:visualViewport?.height||innerHeight,dpr:devicePixelRatio,scale:visualViewport?.scale||1})')
+    const size=adb('shell','wm','size').match(/(?:Physical|Override) size: (\d+)x(\d+)/g)?.at(-1)?.match(/(\d+)x(\d+)/)
+    if(!size||!g||g.scale!==1||!Number.isFinite(g.dpr)||g.dpr<=0)throw error
+    const [l,t]=lastVerifiedBounds
+    const r=Math.min(Number(size[1]),Math.round(l+g.width*g.dpr))
+    const b=Math.min(Number(size[2]),Math.round(t+g.height*g.dpr))
+    if(r<=l||b<=t)throw error
+    console.log('Native bounds fallback',JSON.stringify({reason:String(error?.message||error).slice(0,180),lastVerifiedBounds,derived:[l,t,r,b],geometry:g}))
+    return [l,t,r,b]
+  }
 }
 async function tapNativeRecoveryLabel(){
   const node=nativeNodes().find(x=>/(?:text|content-desc)="(?:Forgot your password\?|Şifreni mi unuttun[^"]*|Şifremi unuttum[^"]*)"/i.test(x)&&!x.includes('enabled="false"'))
@@ -161,13 +197,13 @@ async function tap(selector){
   for(let i=0;!rect&&i<4;i++){
     const position=await evaluate(`(()=>{const e=document.querySelector(${sel(selector)});if(!e||e.disabled||!e.getClientRects().length)return null;const r=e.getBoundingClientRect();return {y:r.top+r.height/2,h:window.visualViewport?.height||innerHeight}})()`)
     if(position&&(position.y<0||position.y>position.h)){
-      const [l,t,r,b]=webViewBounds(),x=Math.round((l+r)/2),a=Math.round(t+(b-t)*.7),z=Math.round(t+(b-t)*.3)
+      const [l,t,r,b]=await webViewBounds(),x=Math.round((l+r)/2),a=Math.round(t+(b-t)*.7),z=Math.round(t+(b-t)*.3)
       adb('shell','input','swipe',String(x),String(position.y<0?z:a),String(x),String(position.y<0?a:z),'400')
     }
     await sleep(350);rect=await rectOf(selector)
   }
   rect=rect||await wait('touchable '+selector,()=>rectOf(selector))
-  let nativeBounds=webViewBounds()
+  let nativeBounds=await webViewBounds()
   // UIAutomator takes about a second. Re-measure after the dump to avoid
   // injecting a stale center when signup status or layout just changed.
   rect=await wait('stable touchable '+selector,()=>rectOf(selector))
@@ -176,7 +212,7 @@ async function tap(selector){
     const x=Math.round((point.left+point.right)/2)
     const a=Math.round(point.top+(point.bottom-point.top)*.75),z=Math.round(point.top+(point.bottom-point.top)*.25)
     adb('shell','input','swipe',String(x),String(point.y<point.top?z:a),String(x),String(point.y<point.top?a:z),'400')
-    await sleep(350);nativeBounds=webViewBounds()
+    await sleep(350);nativeBounds=await webViewBounds()
     rect=await wait('target after native scroll '+selector,()=>rectOf(selector));point=physicalPoint(rect,nativeBounds)
   }
   const hits=await evaluate(`(()=>{const e=document.querySelector(${sel(selector)});const r=e?.getBoundingClientRect();const hit=r?document.elementFromPoint(r.left+r.width/2,r.top+r.height/2):null;return !!(e&&hit&&e.contains(hit))})()`)
@@ -219,12 +255,14 @@ async function keyboardSnapshot(){
 async function captureDiagnostic(name,states){
   console.log('Native diagnostic',name,JSON.stringify(states))
   try{
-    adb('shell','uiautomator','dump',dump)
+    nativeNodes()
     const xml=adb('shell','cat',dump)
     writeFileSync('/tmp/pomodolist-native-'+name+'.xml',xml)
     // Show only element classes and bounds (no field values or request data).
     const nodes=[...xml.matchAll(/<node\b[^>]*>/g)].filter(x=>/android.webkit.WebView|android.widget.EditText|com.android.inputmethod/.test(x[0])).slice(0,12)
     console.log('Native UI bounds',nodes.map(x=>[x[0].match(/class="([^"]+)"/)?.[1],x[0].match(/bounds="([^"]+)"/)?.[1]]))
+  }catch(error){console.log('Native diagnostic hierarchy unavailable',String(error?.message||error).slice(0,120))}
+  try{
     const png=execFileSync('adb',['-s',adbSerial,'exec-out','screencap','-p'],{timeout:15000,maxBuffer:10*1024*1024})
     writeFileSync('/tmp/pomodolist-native-'+name+'.png',png)
     console.log('Synthetic screenshot captured',png.length,'bytes SHA256',createHash('sha256').update(png).digest('hex'))
@@ -282,7 +320,7 @@ async function field(selector,value,checkKeyboard=false){
 }
 async function swipeProfile(direction){
   const rect=await wait('profile sheet handle',()=>rectOf('#mobile-account-sheet [data-sheet-grip],#mobile-account-sheet .mobile-sheet-handle'))
-  const point=physicalPoint(rect,webViewBounds())
+  const point=physicalPoint(rect,await webViewBounds())
   assert.ok(point.x>=point.left&&point.x<=point.right&&point.y>=point.top&&point.y<=point.bottom,'Profile grip outside actual accessible WebView')
   const proposed=Math.round(point.y+(direction==='up'?-1:1)*(point.bottom-point.top)*.48)
   const end=Math.max(point.top+30,Math.min(point.bottom-30,proposed))
@@ -397,19 +435,31 @@ try{
     await back()
     try{check('hardware Back dismisses profile sheet',await wait('profile closed',()=>evaluate('!document.getElementById("mobile-account-sheet")?.open'),5000))}catch{failedChecks.push('hardware Back did not dismiss profile');await tap('#mobile-account-sheet header button')}
   }
-  await tap('[data-mobile-navigation] button:nth-child(1)')
-  check('modules sheet opens',await wait('catalog',()=>evaluate('document.getElementById("mobile-module-sheet")?.open')))
-  check('module catalog contains actual modules',await evaluate('document.querySelectorAll("#mobile-module-sheet .mobile-module").length>=10'))
-  await back()
-  check('hardware Back dismisses modules sheet',await wait('catalog closed',()=>evaluate('!document.getElementById("mobile-module-sheet")?.open')))
-  await tap('[data-mobile-navigation] button:nth-child(1)')
-  await tap('#mobile-module-sheet .mobile-module')
-  check('module selection opens actual plan content',await wait('plan content',()=>evaluate('!document.getElementById("mobile-module-sheet")?.open&&document.body.innerText.includes("Synthetic planning item")')))
-  for(const [index,label] of [[2,'Calendar'],[3,'Messages'],[4,'Voice rooms']]){
-    await tap('[data-mobile-navigation] button:nth-child('+index+')')
-    check(label+' selected through native touch',await wait(label+' active',()=>evaluate('document.querySelector("[data-mobile-navigation] button:nth-child('+index+')")?.getAttribute("aria-current")==="page"')))
+  try{
+    await tap('[data-mobile-navigation] button:nth-child(1)')
+    check('modules sheet opens',await wait('catalog',()=>evaluate('document.getElementById("mobile-module-sheet")?.open')))
+    check('module catalog contains actual modules',await evaluate('document.querySelectorAll("#mobile-module-sheet .mobile-module").length>=10'))
+    await back()
+    check('hardware Back dismisses modules sheet',await wait('catalog closed',()=>evaluate('!document.getElementById("mobile-module-sheet")?.open')))
+    await tap('[data-mobile-navigation] button:nth-child(1)')
+    await tap('#mobile-module-sheet .mobile-module')
+    check('module selection opens actual plan content',await wait('plan content',()=>evaluate('!document.getElementById("mobile-module-sheet")?.open&&document.body.innerText.includes("Synthetic planning item")')))
+  }catch(error){
+    failedChecks.push('module navigation: '+String(error?.message||error).slice(0,180))
+    await captureDiagnostic('modules',await evaluate('({route:location.hash,sheet:!!document.getElementById("mobile-module-sheet")?.open,viewport:innerHeight})'))
+    if(await evaluate('!!document.getElementById("mobile-module-sheet")?.open'))await back()
   }
-  check('synthetic voice lobby room visible (no live join)',await wait('voice room fixture',()=>evaluate('document.body.innerText.includes("Synthetic Study Room")')))
+  for(const [index,label] of [[2,'Calendar'],[3,'Messages'],[4,'Voice rooms']]){
+    try{
+      await tap('[data-mobile-navigation] button:nth-child('+index+')')
+      check(label+' selected through native touch',await wait(label+' active',()=>evaluate('document.querySelector("[data-mobile-navigation] button:nth-child('+index+')")?.getAttribute("aria-current")==="page"')))
+    }catch(error){
+      failedChecks.push(label+' navigation: '+String(error?.message||error).slice(0,180))
+      await captureDiagnostic('navigation-'+index,await evaluate('({route:location.hash,viewport:innerHeight})'))
+    }
+  }
+  try{check('synthetic voice lobby room visible (no live join)',await wait('voice room fixture',()=>evaluate('document.body.innerText.includes("Synthetic Study Room")')))}
+  catch(error){failedChecks.push('voice fixture: '+String(error?.message||error).slice(0,180))}
   assert.deepEqual(unexpected,[],'No non-fixture external requests permitted')
   assert.deepEqual(exceptionMessages,[],'No uncaught WebView exceptions')
   console.log('NATIVE ACCEPTANCE CHECKS',JSON.stringify({passed:assertions.length,failed:failedChecks,syntheticRoutes:[...new Set(calls)].sort()}))
