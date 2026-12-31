@@ -317,7 +317,7 @@ async function saveFocusLabel() {
 async function copyCode() {
   if (!focusRooms.activeRoom?.invite_code) return
   try {
-    await navigator.clipboard.writeText(focusRooms.activeRoom.invite_code)
+    await (typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true?(await import('@/lib/mobileTransfer')).copyText(focusRooms.activeRoom.invite_code):navigator.clipboard.writeText(focusRooms.activeRoom.invite_code))
     codeCopied.value = true
     setTimeout(() => { codeCopied.value = false }, 1800)
   } catch {

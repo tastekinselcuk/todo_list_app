@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import Capacitor
 import Security
 
@@ -14,6 +15,7 @@ final class SecureBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(SecureAuthStoragePlugin())
+        bridge?.registerPluginInstance(SensitiveClipboardPlugin())
         bridge?.registerPluginInstance(SecureChatOutboxPlugin())
     }
 }
@@ -91,6 +93,30 @@ public final class SecureAuthStoragePlugin: CAPPlugin, CAPBridgedPlugin {
             let status = SecItemDelete(query as CFDictionary)
             guard status == errSecSuccess || status == errSecItemNotFound
             else { call.reject(self.failure); return }
+            call.resolve()
+        }
+    }
+}
+
+// Official Clipboard plugin lacks local-only/expiration options. This
+// first-party bridge is called only for a user-initiated vault/recovery copy.
+@objc(SensitiveClipboardPlugin)
+public final class SensitiveClipboardPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "SensitiveClipboardPlugin"
+    public let jsName = "SensitiveClipboard"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "copy", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc public func copy(_ call: CAPPluginCall) {
+        guard let value = call.getString("value"), value.utf8.count <= 10 * 1024 * 1024 else {
+            call.reject("CLIPBOARD_UNAVAILABLE"); return
+        }
+        DispatchQueue.main.async {
+            UIPasteboard.general.setItems([["public.utf8-plain-text": value]], options: [
+                .localOnly: true,
+                .expirationDate: Date().addingTimeInterval(60)
+            ])
             call.resolve()
         }
     }

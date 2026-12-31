@@ -13,13 +13,23 @@ global.cancelAnimationFrame = clearTimeout
 global.getComputedStyle = dom.window.getComputedStyle.bind(dom.window)
 dom.window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
 const vue = require('vue')
+const { createI18n } = require('vue-i18n')
+function voiceMessages(locale){
+  const source=readFileSync('src/locales/'+locale+'.ts','utf8')
+  const block='{'+source.split('  voiceRooms: {')[1].split('  },')[0]+'}'
+  return Function('return ('+block+')')()
+}
+function translateVoice(locale){
+  return createI18n({legacy:false,locale,messages:{[locale]:{voiceRooms:voiceMessages(locale)}}}).global.t
+}
+
 const icons = new Proxy({}, { get: () => ({ render: () => null }) })
-function component(file, store) {
+function component(file, store, locale='tr') {
   const script = compileScript(parse(readFileSync(file, 'utf8')).descriptor, { id: 'mobile-voice', inlineTemplate: true }).content
   const js = ts.transpileModule(script, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText
   const deps = {
     vue,
-    'vue-i18n': { useI18n: () => ({ t: (key) => key }) },
+    'vue-i18n': { useI18n: () => ({ t: translateVoice(locale) }) },
     'lucide-vue-next': icons,
     '@/stores/voiceRooms': { useVoiceRoomsStore: () => store },
     '@/stores/auth': { useAuthStore: () => ({ user: { id: 'test' } }) },
@@ -62,6 +72,23 @@ test('mobile lobby uses an explicit listener-entry button and back dismisses its
     assert.equal(back(), true)
   } finally { app.unmount() }
 })
+test('English voice lobby renders translated search, counts and listener entry without duplicate native heading', async () => {
+  const room = { code:'english-room',title:'Focus',mode:'speaker',hostName:'Test',speakerNames:[],participantCount:2,speakerCount:1 }
+  const store=vue.reactive({activeRoom:null,ownedRooms:[room],busy:false,error:'',loadRooms:async()=>{},connect:async()=>true,cancelConnection:()=>{}})
+  assert.deepEqual(Object.keys(voiceMessages('en')).sort(),Object.keys(voiceMessages('tr')).sort())
+  const app=vue.createApp(component('src/components/ui/VoiceRoomLobby.vue',store,'en'))
+  app.mount(document.querySelector('main'))
+  try{
+    await vue.nextTick()
+    assert.equal(document.querySelector('[data-voice-lobby-header] h1'),null)
+    assert.equal(document.querySelector('input[type=search]').placeholder,'Search rooms, topics or hosts...')
+    const card=document.querySelector('[data-discover-group-id]')
+    assert.match(card.textContent,/Voice chat/)
+    assert.match(card.textContent,/2 people/)
+    assert.match(card.textContent,/Speakers: 1 · Listeners: 1/)
+    assert.match(card.textContent,/Join as listener/)
+  }finally{app.unmount()}
+})
 test('mobile room hides unavailable mic, maintains output/hand/leave actions and back minimizes without leaving', async () => {
   let hands=0, leaves=0
   const store=vue.reactive({
@@ -73,11 +100,13 @@ test('mobile room hides unavailable mic, maintains output/hand/leave actions and
     stopMicrophoneTest:()=>{}, minimizeRoom:()=>{store.isMinimized=true}, expandRoom:()=>{store.isMinimized=false},
     refreshAudioDevices:()=>{}, toggleMic:()=>{},
   })
-  const app = vue.createApp(component('src/components/ui/VoiceRoomPanel.vue', store))
+  const app = vue.createApp(component('src/components/ui/VoiceRoomPanel.vue', store, 'en'))
   app.mount(document.querySelector('main'))
   try {
     await vue.nextTick()
     assert.equal(document.querySelector('[data-voice-toggle-mic]'), null)
+    assert.match(document.querySelector('[data-voice-room-modal]').textContent,/Listener · 1 person/)
+    assert.match(document.querySelector('[data-voice-raise-hand]').textContent,/Raise hand/)
     assert.ok(document.querySelector('[data-voice-volume-menu]'))
     assert.ok(document.querySelector('[data-voice-leave]'))
     assert.ok(document.querySelector('[data-mobile-voice-collapse]'))

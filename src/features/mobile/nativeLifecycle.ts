@@ -52,7 +52,9 @@ async function install(): Promise<() => void> {
     root.dataset.mobileNetwork = connected ? 'online' : 'offline'
     window.dispatchEvent(new CustomEvent(MOBILE_NETWORK_EVENT, { detail: { connected } }))
   }
+  const clearExpiredTransfers=()=>{void import('@/lib/mobileTransfer').then(module=>module.cleanupNativeTransfers()).catch(()=>{/* Expired cache cleanup never blocks app startup. */})}
   root.dataset.mobileNative = 'true'
+  clearExpiredTransfers()
   const registrations = [
     safeRegister(Keyboard.addListener('keyboardWillShow', state => keyboardState(state.keyboardHeight))),
     safeRegister(Keyboard.addListener('keyboardDidShow', state => keyboardState(state.keyboardHeight))),
@@ -60,7 +62,7 @@ async function install(): Promise<() => void> {
     safeRegister(Keyboard.addListener('keyboardDidHide', () => keyboardState(0))),
     safeRegister(App.addListener('appStateChange', state => {
       root.dataset.mobileActive = state.isActive ? 'true' : 'false'
-      if (state.isActive) window.dispatchEvent(new Event(MOBILE_RESUME_EVENT))
+      if (state.isActive) { clearExpiredTransfers(); window.dispatchEvent(new Event(MOBILE_RESUME_EVENT)) }
     })),
     safeRegister(Network.addListener('networkStatusChange', state => networkState(state.connected))),
   ]

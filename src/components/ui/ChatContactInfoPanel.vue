@@ -1,6 +1,6 @@
 <template>
   <div class="fixed inset-0 z-[85] flex bg-background/45" :class="mobile ? 'items-end justify-center' : 'justify-end'" @click.self="$emit('close')" @keydown.esc.stop="$emit('close')">
-    <aside role="dialog" aria-modal="true" :aria-label="copy.heading" class="flex w-full flex-col overflow-y-auto bg-card shadow-xl" :class="mobile ? 'max-h-[90dvh] rounded-t-3xl border border-border/60 pb-[env(safe-area-inset-bottom)] overscroll-contain' : 'h-dvh max-w-[24rem] border-l border-border/60'" @keydown.tab="trapTab">
+    <aside role="dialog" aria-modal="true" :aria-label="copy.heading" class="flex w-full flex-col overflow-y-auto bg-card shadow-xl" :data-mobile-contact-sheet="mobile ? 'true' : undefined" :class="mobile ? 'max-h-[90dvh] rounded-t-3xl border border-border/60 pb-[env(safe-area-inset-bottom)] overscroll-contain' : 'h-dvh max-w-[24rem] border-l border-border/60'" @keydown.tab="trapTab">
       <header class="sticky top-0 z-10 flex items-center gap-3 border-b border-border/50 bg-card p-4">
         <span v-if="mobile" aria-hidden="true" class="absolute left-1/2 top-1.5 h-1 w-9 -translate-x-1/2 rounded-full bg-muted-foreground/35"/>
         <button ref="closeEl" type="button" class="min-h-11 min-w-11 rounded-lg p-2 hover:bg-muted" :aria-label="copy.close" @click="$emit('close')"><X class="h-4 w-4"/></button>
@@ -89,3 +89,7 @@ onMounted(()=>{
 })
 onBeforeUnmount(()=>{generation++; if(props.mobile)void nextTick(()=>{if(trigger?.isConnected && !trigger.ownerDocument.querySelector('[aria-modal="true"]'))trigger.focus()})})
 </script>
+
+<style scoped>
+[data-mobile-contact-sheet="true"] button { min-height:44px; min-width:44px; }
+</style>

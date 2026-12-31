@@ -133,7 +133,7 @@ function switchFormat(next:Format){
   format.value=next
 }
 async function copy(){
-  try {await navigator.clipboard.writeText(draft.value);status.value='copied'}
+  try {await (typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true?(await import('@/lib/mobileTransfer')).copyText(draft.value):navigator.clipboard.writeText(draft.value));status.value='copied'}
   catch {status.value='copyFailed'}
 }
 function apply(){

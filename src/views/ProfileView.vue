@@ -859,7 +859,7 @@ async function copyProfileLink() {
   const path = profile.value.username ? `/@${profile.value.username}` : `/u/${profile.value.id}`
   const shareUrl = `${window.location.origin}${path}`
   try {
-    await navigator.clipboard.writeText(shareUrl)
+    await (typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true?(await import('@/lib/mobileTransfer')).copyText(shareUrl):navigator.clipboard.writeText(shareUrl))
     ui.addToast('Profil bağlantısı kopyalandı.', 'success')
   } catch {
     ui.addToast('Bağlantı kopyalanamadı.', 'error')

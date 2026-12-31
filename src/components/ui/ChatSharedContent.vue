@@ -32,7 +32,7 @@ const attachments=ref<ChatAttachment[]>([]),busy=ref(false),failed=ref(false),mo
 const links=computed(()=>[...new Set((props.messages??[]).filter(m=>m.conversation_id===props.conversationId).flatMap(m=>m.body.match(/https?:\/\/[^\s<>"']+/g)??[]))].flatMap(s=>{try{const u=new URL(s);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password?[{url:u.href,domain:u.hostname}]:[]}catch{return []}}))
 const copied=ref(''),copyFailed=ref(false)
 let copyTimer:ReturnType<typeof setTimeout>|undefined
-async function copyLink(url:string){clearTimeout(copyTimer); copyFailed.value=false;try{await navigator.clipboard.writeText(url);copied.value=url;copyTimer=setTimeout(()=>copied.value='',1600)}catch{copyFailed.value=true}}
+async function copyLink(url:string){clearTimeout(copyTimer); copyFailed.value=false;try{await (typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true?(await import('@/lib/mobileTransfer')).copyText(url):navigator.clipboard.writeText(url));copied.value=url;copyTimer=setTimeout(()=>copied.value='',1600)}catch{copyFailed.value=true}}
 let generation=0
 async function load(append=false){const g=++generation;busy.value=true;failed.value=false;try{const rows=await listChatAttachments(props.conversationId,null,append?attachments.value[attachments.value.length-1]:undefined);if(g!==generation)return;attachments.value=append?[...attachments.value,...rows]:rows;more.value=rows.length===100}catch{if(g===generation){attachments.value=[];failed.value=true}}finally{if(g===generation)busy.value=false}}
 watch([()=>props.conversationId,()=>auth.user?.id],()=>{attachments.value=[];more.value=false;void load()},{immediate:true})

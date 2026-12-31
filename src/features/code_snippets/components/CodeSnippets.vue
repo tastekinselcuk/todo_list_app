@@ -165,7 +165,7 @@ const handleDeleteSnippet = async (snippetId: string) => {
 // Item'dan gelen Copy Event'ini karşıla
 const handleCopySnippet = async (code: string) => {
   try {
-    await navigator.clipboard.writeText(code)
+    await (typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true?(await import('@/lib/mobileTransfer')).copyText(code):navigator.clipboard.writeText(code))
     uiStore.addToast(t('code.copySuccess') || 'Kopyalandı!', 'success')
   } catch (err) {
     uiStore.addToast('Kopyalama başarısız', 'error')

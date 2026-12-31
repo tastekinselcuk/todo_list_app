@@ -6,9 +6,10 @@
         <CustomSelect v-model="workspace" :options="workspaceOptions" :aria-label="t('analytics.workspace')" size="sm" class="w-40" />
         <CustomSelect v-model="preset" :options="presetOptions" :aria-label="t('analytics.period')" size="sm" class="w-32" />
         <button type="button" class="analytics-icon" :disabled="refreshing" :title="t('analytics.refresh')" :aria-label="t('analytics.refresh')" @click="load"><RefreshCw :class="['h-3.5 w-3.5', refreshing && 'animate-spin motion-reduce:animate-none']" /></button>
-        <button type="button" class="analytics-icon" :disabled="!report" :title="t('analytics.export')" :aria-label="t('analytics.export')" @click="exportReport"><Download class="h-3.5 w-3.5" /></button>
+        <button type="button" class="analytics-icon" :disabled="!report||exporting" :title="t('analytics.export')" :aria-label="t('analytics.export')" @click="exportReport"><Download class="h-3.5 w-3.5" /></button>
       </div>
     </header>
+    <p v-if="exportFailed" role="alert" class="text-xs text-destructive">{{ t('common.exportFailed') }}</p>
     <div class="flex flex-wrap items-center justify-between gap-3 text-xs">
       <div class="flex items-center gap-1 rounded-xl border border-border/60 bg-card/60 p-1" role="group" :aria-label="t('analytics.activityScope')">
         <button v-for="choice in [true,false]" :key="String(choice)" type="button" :aria-pressed="personal===choice" :class="['rounded-lg px-3 py-1.5 transition-colors',personal===choice ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground']" @click="personal=choice">{{ t(choice ? 'analytics.myActivity' : 'analytics.areaActivity') }}</button>
@@ -108,7 +109,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ArrowUpRight, Clock3, Download, Info, ListTodo, RefreshCw, Repeat2, Timer } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
@@ -221,12 +222,25 @@ async function generateAiInsight() {
     aiLoading.value=false
   }
 }
-function exportReport() {
-  if(!report.value)return
+const exporting=ref(false),exportFailed=ref(false)
+let exportDisposed=false
+onBeforeUnmount(()=>{exportDisposed=true})
+async function exportReport() {
+  if(!report.value||exporting.value)return
+  const current=report.value
+  exporting.value=true;exportFailed.value=false
+  try{
   const lines=['day,focus_seconds,created,completed_unique,reopened,deleted,pending']
   for(const d of report.value.daily) lines.push([d.day,knownDay(d.day) || d.seconds>0 ? d.seconds : '',...(knownDay(d.day) ? [d.created,d.completed,d.reopened,d.deleted,d.pending ?? ''] : ['','','','',''])].join(','))
-  const url=URL.createObjectURL(new Blob(['\uFEFF'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}))
-  const anchor=document.createElement('a');anchor.href=url;anchor.download=`analytics-${report.value.date_from}-${report.value.date_to}.csv`;anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+  const blob=new Blob(['\uFEFF'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}),filename=`analytics-${current.date_from}-${current.date_to}.csv`
+  if(exportDisposed||report.value!==current)return
+  if(typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true){
+    const {downloadBlob}=await import('@/lib/mobileTransfer')
+    await downloadBlob(blob,filename,{isCurrent:()=>!exportDisposed&&report.value===current})
+  }else{
+    const url=URL.createObjectURL(blob),anchor=document.createElement('a');anchor.href=url;anchor.download=filename;anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+  }
+  }catch{exportFailed.value=true}finally{exporting.value=false}
 }
 </script>
 

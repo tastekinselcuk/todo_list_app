@@ -6,8 +6,10 @@ on:
     paths:
       - 'android/**'
       - 'ios/**'
-      - 'src/features/mobile/**'
-      - 'src/lib/nativeAuth*'
+      - 'src/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite.config.ts'
       - 'capacitor.config.ts'
       - '.github/workflows/mobile-verification.yml'
   workflow_dispatch:
@@ -39,4 +41,78 @@ jobs:
       - run: npx --no-install cap sync ios
       - run: xcodebuild -version
       - name: Build without signing or provisioning
-        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/pomodolist-ios-build CODE_SIGNING_ALLOWED=NO build
+      - name: Install and launch the signed-out simulator app
+        shell: bash
+        run: |
+          set -euo pipefail
+          device="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d, reverse=True) for x in d[k] if x.get("isAvailable") and x["name"].startswith("iPhone")))')"
+          trap 'xcrun simctl shutdown "$device" || true' EXIT
+          xcrun simctl boot "$device" || xcrun simctl list devices booted | grep -F "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" /tmp/pomodolist-ios-build/Build/Products/Debug-iphonesimulator/App.app
+          xcrun simctl launch "$device" app.pomodolist.mobile
+          sleep 8
+          xcrun simctl spawn "$device" launchctl list | awk '/app[.]pomodolist[.]mobile/ && $1 ~ /^[0-9]+$/ {ok=1} END{exit !ok}'
+          xcrun simctl io "$device" screenshot /tmp/pomodolist-ios-smoke.png
+          test -s /tmp/pomodolist-ios-smoke.png
+          echo 'Native iOS simulator installed, launched, and produced a screenshot.'
+  android-emulator-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run build:mobile
+      - run: npx --no-install cap sync android
+      - name: Install official Android SDK and free AOSP image
+        shell: bash
+        run: |
+          test -n "$JAVA_HOME_21_X64"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          sdkmanager --install 'platforms;android-37.0' 'build-tools;36.0.0' 'emulator' 'system-images;android-33;default;x86_64'
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --name pomodolist-ci --package 'system-images;android-33;default;x86_64' --force
+      - name: Assemble debug APK
+        working-directory: android
+        run: ./gradlew --no-daemon --console=plain assembleDebug
+      - name: Boot native Android and check the signed-out UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/emulator/emulator" -avd pomodolist-ci -no-window -no-audio -no-boot-anim -gpu swiftshader -no-snapshot -wipe-data -no-metrics > /tmp/pomodolist-emulator.log 2>&1 &
+          emulator_pid=$!
+          trap 'adb emu kill || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 300 adb wait-for-device
+          for i in {1..60}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; then break; fi
+            sleep 5
+          done
+          [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]
+          adb shell input keyevent 82
+          adb shell dumpsys webviewupdate | head -30 || true
+          adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+          adb logcat -c
+          adb shell am start -W -n app.pomodolist.mobile/.MainActivity
+          # Fixture hosts deliberately cannot sign into a real service.
+          for i in {1..20}; do
+            adb shell uiautomator dump /sdcard/pomodolist-window.xml >/dev/null 2>&1 || true
+            adb pull /sdcard/pomodolist-window.xml /tmp/pomodolist-window.xml >/dev/null 2>&1 || true
+            if grep -Eqi 'Sign in|Log in|Giriş yap|Oturum aç|Login|Email|E-posta' /tmp/pomodolist-window.xml; then break; fi
+            sleep 2
+          done
+          adb shell pidof app.pomodolist.mobile
+          grep -Eqi 'Sign in|Log in|Giriş yap|Oturum aç|Login|Email|E-posta' /tmp/pomodolist-window.xml
+          adb logcat -d -s AndroidRuntime:E > /tmp/pomodolist-android-runtime.log
+          if grep -q 'Process: app.pomodolist.mobile' /tmp/pomodolist-android-runtime.log; then
+            echo 'Native app runtime reported a fatal exception'
+            exit 1
+          fi
+          echo 'Native Android installed, launched and exposed signed-out UI to accessibility.'

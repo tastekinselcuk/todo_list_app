@@ -564,7 +564,7 @@ function formatDate(value?: string, time = false) {
 }
 async function copyId() {
   try {
-    await navigator.clipboard.writeText(auth.user?.id || '')
+    await (typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true?(await import('@/lib/mobileTransfer')).copyText(auth.user?.id || ''):navigator.clipboard.writeText(auth.user?.id || ''))
     idCopied.value = true
     clearTimeout(copyTimer)
     copyTimer = setTimeout(() => { idCopied.value = false }, 1800)

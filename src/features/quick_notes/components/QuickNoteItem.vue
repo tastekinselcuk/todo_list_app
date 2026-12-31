@@ -69,7 +69,7 @@ const { t } = useI18n()
 
 const handleCopy = async () => {
   try {
-    await navigator.clipboard.writeText(props.note.content)
+    await (typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true?(await import('@/lib/mobileTransfer')).copyText(props.note.content):navigator.clipboard.writeText(props.note.content))
     // SecureNotes ile aynı bildirim yapısı
     uiStore.addToast(t('common.copied') || 'Kopyalandı!', 'success')
   } catch (err) {

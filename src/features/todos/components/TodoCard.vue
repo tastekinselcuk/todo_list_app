@@ -311,7 +311,7 @@ const refreshDraftVersion = async () => {
 
 async function copyNote(){
   try{
-    await navigator.clipboard.writeText([props.todo.title,descriptionText(props.todo.description)].filter(Boolean).join('\n\n'))
+    await (typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true?(await import('@/lib/mobileTransfer')).copyText([props.todo.title,descriptionText(props.todo.description)].filter(Boolean).join('\n\n')):navigator.clipboard.writeText([props.todo.title,descriptionText(props.todo.description)].filter(Boolean).join('\n\n')))
     uiStore.addToast(t('todo.noteCopied'),'success')
   }catch{uiStore.addToast(t('todo.copyFailed'),'error')}
 }

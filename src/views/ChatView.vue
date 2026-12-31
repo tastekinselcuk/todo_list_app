@@ -16,7 +16,7 @@
       <!-- LEFT MASTER PANE: TITLE, SEARCH, SEGMENTED TABS & CONVERSATIONS -->
       <aside class="min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border/60 bg-card/80" :class="selectedConv ? 'hidden lg:flex' : 'flex'">
         <!-- Integrated Header inside Left Pane (no wasted vertical page title above) -->
-        <div class="shrink-0 space-y-3 border-b border-border/45 px-4 pb-3 pt-4">
+        <div data-chat-list-toolbar class="shrink-0 space-y-3 border-b border-border/45 px-4 pb-3 pt-4">
           <div class="flex items-center justify-between gap-2">
             <div class="flex min-w-0 items-center gap-2">
               <h1 class="truncate text-base font-semibold tracking-tight text-foreground">{{ t('chat.title') }}</h1>
@@ -59,6 +59,7 @@
           <!-- Chat Search & Filters -->
             <!-- Search Input -->
             <div
+              data-chat-list-search
               class="flex h-9 items-center gap-2 rounded-xl border border-transparent bg-muted/45 px-3 transition-colors focus-within:border-primary/35 focus-within:bg-background focus-within:ring-2 focus-within:ring-primary/10"
             >
               <Search class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -86,6 +87,7 @@
 
             <!-- WhatsApp-Style Filter Pills with Overflow Dropdown & Custom Lists (Zero Scrollbar) -->
             <div
+              data-chat-list-filters
               class="relative flex items-center gap-1.5 overflow-visible"
               role="tablist"
             >
@@ -3458,9 +3460,18 @@ function unseenMembersFor(msg: ChatMessage) {
 }
 
 async function copyMessageText(msg: ChatMessage) {
-  if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return
+  const owner = auth.user?.id
   try {
-    await navigator.clipboard.writeText(msg.body)
+    if (!owner || auth.user?.id !== owner || selectedConv.value?.id !== msg.conversation_id) return
+    const native = (window as Window & {Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.() === true
+    if (native) {
+      const { copyText } = await import('@/lib/mobileTransfer')
+      if (auth.user?.id !== owner || selectedConv.value?.id !== msg.conversation_id) return
+      await copyText(msg.body)
+    } else {
+      // Preserve the immediate browser clipboard call within the click gesture.
+      await navigator.clipboard.writeText(msg.body)
+    }
     ui.addToast(uiCopy.value.copiedToast, 'success')
   } catch {
     /* Ignore clipboard permission denial */
@@ -3834,6 +3845,20 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
+/* Larger native list hit areas without modifying the compact web toolbar.
+   Wrapping long localized filter labels keeps the overflow trigger reachable. */
+[data-mobile-app] [data-chat-list-toolbar] button { min-height:44px; min-width:44px; }
+[data-mobile-app] [data-chat-list-toolbar] [data-chat-list-search] { min-height:48px; }
+[data-mobile-app] [data-chat-list-toolbar] [data-chat-list-search] input { font-size:16px; }
+[data-mobile-app] [data-chat-list-filters] { flex-wrap:wrap; min-width:0; gap:4px; }
+[data-mobile-app] [data-chat-list-filters] > [data-chat-popover] { margin-inline-start:auto; }
+[data-mobile-app] [data-chat-list-filters] > button { max-width:100%; padding-inline:6px; }
+[data-mobile-app] [data-chat-filter-overflow-menu] { top:100%; margin-top:4px; max-width:calc(100vw - 32px); }
+[data-mobile-app] [data-chat-list-toolbar] [data-new-chat-btn] { min-height:48px; }
+[data-mobile-app] .chat-detail-header button { min-height:44px; }
+[data-mobile-app] .chat-detail-header button:not([data-chat-header-info]) { min-width:44px; }
+[data-mobile-app] [data-mobile-chat-detail] .chat-detail-header { padding-inline:8px; gap:4px; }
+[data-mobile-app] [data-mobile-chat-detail] .chat-detail-header > div { gap:4px; }
 /* A native-build conversation is its own screen; returning to the list
    removes this marker and restores the shared four-tab app chrome. */
 [data-mobile-app][data-app-screen="chat"]:has([data-mobile-chat-detail="true"]) .mobile-app-header,

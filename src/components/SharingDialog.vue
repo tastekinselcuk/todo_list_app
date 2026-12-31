@@ -221,7 +221,7 @@ function backdropClose(event: MouseEvent) {
 }
 async function copy() {
   try {
-    await navigator.clipboard.writeText(sharing.generatedLink); copied.value = true
+    await (typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true?(await import('@/lib/mobileTransfer')).copyText(sharing.generatedLink):navigator.clipboard.writeText(sharing.generatedLink)); copied.value = true
     if (copyTimer) clearTimeout(copyTimer)
     copyTimer = setTimeout(() => { copied.value = false }, 1800)
   } catch { ui.addToast(t('sharing.copyFailed'), 'error') }

@@ -111,9 +111,12 @@ export function mobileContrastRatio(a: string, b: string) {
 }
 export function nativePaletteColors(mode:ThemeMode, id:unknown) {
   const colors={...getThemePalette(id).colors[mode]} as Record<string,string>
+  // Web's dark destructive token is intentionally muted; native text and
+  // controls require an accessible red on both light and dark surfaces.
+  colors.destructive=mode==='dark'?'0 77% 68%':'0 72% 44%'
   const surfaces=[colors.background,colors.card,colors.muted]
   const adequate=(value:string)=>surfaces.every(surface=>mobileContrastRatio(value,surface)>=4.5)
-  for(const name of ['muted-foreground','primary']){
+  for(const name of ['muted-foreground','primary','destructive']){
     const source=colors[name]
     if(adequate(source))continue
     const [h,s,l]=source.split(/\s+/).map(parseFloat)
@@ -126,6 +129,8 @@ export function nativePaletteColors(mode:ThemeMode, id:unknown) {
   if(mobileContrastRatio(colors.primary,colors['primary-foreground'])<4.5){
     colors['primary-foreground']=mobileContrastRatio(colors.primary,'0 0% 100%')>=4.5?'0 0% 100%':'0 0% 0%'
   }
+  colors['destructive-foreground']=mobileContrastRatio(colors.destructive,'0 0% 100%')>=4.5?'0 0% 100%':'0 0% 0%'
+  colors.ring=colors.primary
   return colors
 }
 

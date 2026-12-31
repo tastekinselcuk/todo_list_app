@@ -6,9 +6,10 @@ test('native theme tokens retain palette identity and meet text contrast on stan
  for(const palette of themePalettes)for(const mode of ['light','dark']){
   const source=palette.colors[mode],adapted=nativePaletteColors(mode,palette.id)
   assert.equal(adapted.background,source.background);assert.equal(adapted.card,source.card)
-  for(const surface of ['background','card','muted'])for(const token of ['primary','muted-foreground']){
+  for(const surface of ['background','card','muted'])for(const token of ['primary','muted-foreground','destructive']){
    assert.ok(mobileContrastRatio(adapted[token],adapted[surface])>=4.5,`${palette.id} ${mode} ${token}/${surface}`)
   }
   assert.ok(mobileContrastRatio(adapted.primary,adapted['primary-foreground'])>=4.5)
+  assert.ok(mobileContrastRatio(adapted.destructive,adapted['destructive-foreground'])>=4.5)
  }
 })

@@ -61,11 +61,12 @@ const uiStore = useUIStore()
 const { t } = useI18n()
 
 const isExpanded=ref(false),showPassword=ref(false)
+let copyGeneration=0
 let maskTimer:ReturnType<typeof setTimeout>|undefined
 watch(showPassword,visible=>{if(maskTimer)clearTimeout(maskTimer);if(visible)maskTimer=setTimeout(()=>showPassword.value=false,30000)})
-onBeforeUnmount(()=>{if(maskTimer)clearTimeout(maskTimer)})
+onBeforeUnmount(()=>{copyGeneration++;if(maskTimer)clearTimeout(maskTimer)})
 watch(isExpanded,open=>{if(!open)showPassword.value=false})
-watch(()=>props.note,()=>{showPassword.value=false},{deep:true})
+watch(()=>props.note,()=>{copyGeneration++;showPassword.value=false},{deep:true})
 
 const safeUrl = computed(() => {
   try { const url = new URL(props.note.url || ''); return ['https:', 'http:'].includes(url.protocol) ? url.href : '' } catch { return '' }
@@ -73,7 +74,12 @@ const safeUrl = computed(() => {
 
 const copyToClipboard = async (text: string) => {
   try {
-    await navigator.clipboard.writeText(text)
+    const epoch=copyGeneration
+    if(typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true){
+      const {copyText}=await import('@/lib/mobileTransfer')
+      if(epoch!==copyGeneration)return
+      await copyText(text,{sensitive:true})
+    }else await navigator.clipboard.writeText(text)
     uiStore.addToast(t('secure.copySuccess'), 'success')
   } catch (e) {
     uiStore.addToast(t('secure.copyFailed'), 'error')
