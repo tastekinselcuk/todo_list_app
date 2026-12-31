@@ -51,7 +51,7 @@ test('navigation remains visible at the top and when its controls have keyboard 
   assert.equal(scroll.updateNavigationScroll(state, 48), true)
   assert.equal(scroll.updateNavigationScroll(state, -20), true)
 })
-function harness(authOverride) {
+function harness(authOverride, options={}) {
   require('pinia').setActivePinia(require('pinia').createPinia())
   const listeners = new Map()
   const documentListeners = new Map()
@@ -65,7 +65,7 @@ function harness(authOverride) {
   const theme = vue.reactive({ theme: 'light', initializeTheme() {}, toggleTheme() { this.theme = this.theme === 'light' ? 'dark' : 'light' } })
   const document = { title: 'Todo', activeElement: null, fonts: { ready: Promise.resolve() }, querySelector: () => null,
     addEventListener: (name, callback) => documentListeners.set(name, callback), removeEventListener: name => documentListeners.delete(name) }
-  const window = { scrollY: 0, matchMedia: () => ({ matches: false }), scrollTo({ top }) { this.scrollY = top },
+  const window = { scrollY: 0, ...(options.nativeTimerPopover?{innerWidth:1024,innerHeight:768}:{}), matchMedia: () => ({ matches: false }), scrollTo({ top }) { this.scrollY = top },
     addEventListener: (name, callback) => listeners.set(name, callback), removeEventListener: name => listeners.delete(name) }
   const globals = { document, window, crypto: require('node:crypto').webcrypto,
     Date: class extends Date { static now() { return clock } },
@@ -138,7 +138,8 @@ function harness(authOverride) {
   const host = tag => ({ tag, tagName: tag.toUpperCase(), children: [], props: {}, parent: null, style: {}, offsetLeft: 4, offsetWidth: 80,
     addEventListener() {}, removeEventListener() {},
     getRootNode() { return document },
-    focus() {}, select() {}, showModal() { this.open = true }, close() { this.open = false }, querySelector() { return null } })
+    focus() {}, select() {}, showModal() { this.open = true }, close() { this.open = false }, querySelector() { return null },
+    ...(options.nativeTimerPopover?{getBoundingClientRect(){return {left:4,right:530,top:24,bottom:60,width:80,height:30}},closest(){return null},querySelectorAll(){return []}}:{}) })
   const root = host('root')
   const body = host('body')
   const renderer = vue.createRenderer({
@@ -152,7 +153,17 @@ function harness(authOverride) {
     },
     remove(node) { if (node.parent) node.parent.children.splice(node.parent.children.indexOf(node), 1); node.parent = null },
     setText(node, text) { node.text = text }, setElementText(node, text) { node.text = text; node.children = [] },
-    patchProp(node, key, previous, next) { node.props[key] = next; if (key === 'style') Object.assign(node.style, next) },
+    patchProp(node, key, previous, next) {
+      node.props[key] = next; if (key === 'style') Object.assign(node.style, next)
+      // The modern Popover API must be present before mounted capability checks.
+      // Model both operations and fire the actual toggle callback; repeated
+      // hide calls on a closed menu do not count as successful dismissals.
+      if(options.nativeTimerPopover&&key==='id'&&next==='pomodoro-options'){
+        node.popoverOpen=false;node.popoverShown=0;node.popoverClosed=0
+        node.showPopover=()=>{if(node.popoverOpen)return;node.popoverOpen=true;node.popoverShown++;node.props.onToggle?.({newState:'open'})}
+        node.hidePopover=()=>{if(!node.popoverOpen)return;node.popoverOpen=false;node.popoverClosed++;node.props.onToggle?.({newState:'closed'})}
+      }
+    },
     parentNode: node => node?.parent, nextSibling: node => node?.parent?.children[node.parent.children.indexOf(node) + 1],
   })
   function nodes(node = root) { return [node, ...node.children.flatMap(child => nodes(child))] }
@@ -533,17 +544,18 @@ test('workspace and standalone pages use stable widths without a size switch',as
 })
 
 test('the shared timer options move the card and the centered dock keeps session controls together',async()=>{
- const h=harness(),app=h.renderer.createApp(h.component('src/App.vue'));app.config.globalProperties.$t=key=>key;app.mount(h.root);await settle()
+ const h=harness(undefined,{nativeTimerPopover:true}),app=h.renderer.createApp(h.component('src/App.vue'));app.config.globalProperties.$t=key=>key;app.mount(h.root);await settle()
  const menu=h.find(node=>node.props.id==='pomodoro-options')
  const menuButton=label=>{const visit=node=>node.tag==='button'&&h.text(node).includes(label)?node:node.children.map(visit).find(Boolean);return visit(menu)}
- let closed=0;menu.hidePopover=()=>closed++
- h.click(menuButton('pomodoro.expandToNavbar'));await settle()
+ const openMenu=async()=>{const trigger=h.find(node=>node.tag==='button'&&node.props['aria-label']==='pomodoro.controls');assert.ok(trigger);trigger.props.onClick({currentTarget:trigger});await settle();assert.equal(menu.popoverOpen,true);assert.equal(trigger.props['aria-expanded'],true)}
+ h.click(h.find(node=>node.props['data-pomodoro-toggle']!==undefined));await settle()
+ await openMenu();h.click(menuButton('pomodoro.expandToNavbar'));await settle();assert.equal(menu.popoverOpen,false)
  const controls=h.find(node=>node.props['data-pomodoro-controls']!==undefined);assert.ok(controls)
- h.click(menuButton('pomodoro.shortBreak'));await settle();assert.ok(h.find(node=>node.props.role==='timer'&&h.text(node)==='05:00'))
+ await openMenu();h.click(menuButton('pomodoro.shortBreak'));await settle();assert.equal(menu.popoverOpen,false);assert.ok(h.find(node=>node.props.role==='timer'&&h.text(node)==='05:00'))
  const byClass=value=>h.find(node=>node.tag==='button'&&String(node.props.class||'').split(' ').includes(value))
  h.click(byClass('dock-toggle'));h.advance(5_000);await settle();assert.ok(h.find(node=>node.props.role==='timer'&&h.text(node)==='04:55'))
  h.click(byClass('dock-reset'));await settle();assert.equal(h.intervals.size,0);assert.ok(h.find(node=>node.props.role==='timer'&&h.text(node)==='05:00'))
- h.click(menuButton('pomodoro.collapse'));await settle();assert.ok(closed>=3)
+ await openMenu();h.click(menuButton('pomodoro.collapse'));await settle();assert.equal(menu.popoverOpen,false);assert.equal(menu.popoverShown,3);assert.ok(menu.popoverClosed>=3)
  assert.equal(h.find(node=>node.props['data-pomodoro-navigation']!==undefined),undefined)
  assert.ok(h.find(node=>node.props['aria-label']==='pomodoro.controls'));app.unmount()
 })

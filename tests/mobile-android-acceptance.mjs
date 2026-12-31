@@ -3,6 +3,8 @@
 // external service. The WebView's debug-only CDP Fetch domain supplies fake data;
 // ADB performs real screen touches, system keyboard input and hardware Back.
 import { execFileSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 const host='mobile-fixture.invalid'
 const base='https://'+host
@@ -148,19 +150,67 @@ async function visible(selector){
   return evaluate(`(()=>{const e=document.querySelector(${sel(selector)});if(!e||!e.getClientRects().length)return false;const r=e.getBoundingClientRect();return r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth})()`)
 }
 const viewport=()=>evaluate('window.visualViewport?.height||window.innerHeight')
-function keyboardShown(){
-  return /mInputShown\s*=\s*true|mIsInputViewShown\s*=\s*true|isInputViewShown\s*=\s*true/i.test(adb('shell','dumpsys','input_method'))
+async function keyboardSnapshot(){
+  const state=await evaluate('({viewport:window.visualViewport?.height||innerHeight,inner:innerHeight,nativeKeyboard:document.documentElement.dataset.mobileKeyboard||null})')
+  const dump=adb('shell','dumpsys','input_method')
+  // Only the first current input-method flag, never a match anywhere in IME
+  // history/event logs. Current flag can be on a combined state line.
+  const current=dump.split('\n').find(line=>/^\s*mInputShown\s*=\s*(?:true|false)\b/i.test(line))
+    ||dump.split('\n').find(line=>/^\s*mIsInputViewShown\s*=\s*(?:true|false)\b/i.test(line))
+  const match=current?.match(/=\s*(true|false)/i)
+  return {...state,osIme:match?match[1].toLowerCase()==='true':null}
 }
-async function back(){adb('shell','input','keyevent','4');await sleep(300)}
+async function captureDiagnostic(name,states){
+  console.log('Native diagnostic',name,JSON.stringify(states))
+  try{
+    adb('shell','uiautomator','dump',dump)
+    const xml=adb('shell','cat',dump)
+    writeFileSync('/tmp/pomodolist-native-'+name+'.xml',xml)
+    // Show only element classes and bounds (no field values or request data).
+    const nodes=[...xml.matchAll(/<node\b[^>]*>/g)].filter(x=>/android.webkit.WebView|android.widget.EditText|com.android.inputmethod/.test(x[0])).slice(0,12)
+    console.log('Native UI bounds',nodes.map(x=>[x[0].match(/class="([^"]+)"/)?.[1],x[0].match(/bounds="([^"]+)"/)?.[1]]))
+    const png=execFileSync('adb',['-s',adbSerial,'exec-out','screencap','-p'],{timeout:15000,maxBuffer:10*1024*1024})
+    writeFileSync('/tmp/pomodolist-native-'+name+'.png',png)
+    console.log('Synthetic screenshot captured',png.length,'bytes SHA256',createHash('sha256').update(png).digest('hex'))
+  }catch(error){console.log('Native diagnostic capture unavailable',String(error?.message||error).slice(0,120))}
+}
+async function back(){adb('shell','input','keyevent','4');await sleep(350)}
 async function field(selector,value,checkKeyboard=false){
-  const initial=await viewport()
+  const initial=checkKeyboard?await keyboardSnapshot():null
   await tap(selector)
-  if(checkKeyboard)check('real Android keyboard opens',await wait('system keyboard',async()=>keyboardShown()||(await viewport())<initial-50,10000))
+  let opened=null
+  if(checkKeyboard){
+    opened=await wait('system keyboard',async()=>{
+      const state=await keyboardSnapshot()
+      return state.osIme===true||state.nativeKeyboard==='open'&&state.viewport<initial.viewport-40?state:null
+    },10000)
+    check('real Android keyboard opens',opened)
+  }
   // ADB text is synthetic only; no production password or token ever enters the harness.
   adb('shell','input','text',value)
-  await wait('field receives native input '+selector,()=>evaluate(`document.querySelector(${sel(selector)})?.value===${JSON.stringify(value)}`))
+  const retained=()=>evaluate(`document.querySelector(${sel(selector)})?.value===${JSON.stringify(value)}`)
+  await wait('field receives native input '+selector,retained)
   await back()
-  if(checkKeyboard)check('Android Back closes keyboard, form retained',await wait('keyboard dismissed',async()=>!keyboardShown()&&(await viewport())>=initial-60))
+  if(checkKeyboard){
+    const observedShrink=opened.viewport<initial.viewport-40
+    let latest=null
+    try{
+      const closed=await wait('keyboard dismissed',async()=>{
+        latest=await keyboardSnapshot()
+        // When the keyboard actually resized the viewport, require restoration.
+        // If the OS flag is unavailable, both native flag and viewport are required.
+        const recovered=!observedShrink||latest.viewport>=initial.viewport-60
+        const currentImeGone=latest.osIme===false||(latest.osIme===null&&latest.nativeKeyboard!=='open'&&recovered)
+        return currentImeGone&&recovered&&latest.nativeKeyboard!=='open'?latest:null
+      },18000)
+      console.log('Native keyboard states',JSON.stringify({initial,opened,closed}))
+      check('Android Back closes keyboard and restores form viewport',closed)
+      check('hardware Back preserves entered signup email',await retained())
+    }catch(error){
+      await captureDiagnostic('keyboard-dismissal',{initial,opened,latest})
+      throw error
+    }
+  }
 }
 async function swipeProfile(direction){
   const rect=await wait('profile sheet handle',()=>rectOf('#mobile-account-sheet [data-sheet-grip],#mobile-account-sheet .mobile-sheet-handle'))
