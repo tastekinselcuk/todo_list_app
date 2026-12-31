@@ -23,7 +23,7 @@
       />
     </button>
 
-    <Teleport :to="fallbackTarget || 'body'" :disabled="!floating || supportsPopover || !isOpen">
+    <Teleport :to="fallbackTarget || 'body'" :disabled="!mobileSurface || !floating || supportsPopover || !isOpen">
     <Transition
       enter-active-class="transition duration-150 ease-out"
       enter-from-class="opacity-0 scale-95 translate-y-1"
@@ -217,14 +217,14 @@ function toggle() {
   emit('open-change', isOpen.value)
   if (isOpen.value) {
     query.value=''
-    fallbackTarget.value=containerRef.value?.closest('dialog')||undefined
+    fallbackTarget.value=mobileSurface.value ? containerRef.value?.closest?.('dialog')||undefined : undefined
     void nextTick(async()=>{
       if(!isOpen.value)return
       updatePosition()
       if(floating.value){
         if(supportsPopover.value&&typeof dropdownRef.value?.showPopover==='function'){
-          try{dropdownRef.value.showPopover()}catch{supportsPopover.value=false}
-        }else supportsPopover.value=false
+          try{dropdownRef.value.showPopover()}catch{if(mobileSurface.value)supportsPopover.value=false}
+        }else if(mobileSurface.value) supportsPopover.value=false
         await nextTick()
         if(!isOpen.value)return
         updatePosition()

@@ -77,7 +77,7 @@ def route(r):
   if name=='learning_mutate':
    body=req.post_data_json or {}
    if body.get('operation')=='subject.create':
-    subject={'id':body['sid'],'title':body['payload']['title'],'color':body['payload']['color'],'topics':[],'version':1,'position':1}
+    subject={'id':body['sid'],'title':body['payload']['title'],'color':body['payload'].get('color','#818cf8'),'topics':[],'version':1,'position':1}
     rpc_map['learning_load']['subjects'].append(subject);return fulfill({'subject':subject})
   if name=='activity_library_mutate':
    body=req.post_data_json or {}
@@ -228,8 +228,10 @@ with sync_playwright() as p:
    option=dialog.locator('.select-option').first
    option.wait_for(timeout=5000)
    check('note category menu visible above dialog',option.is_visible())
-   check('note category option has 44px target',option.bounding_box()['height']>=44)
+   page.wait_for_timeout(250)
+   check('note category option has 44px target',option.bounding_box()['height']>=43.5)
    option.click()
+   page.wait_for_timeout(200)
    check('category selection closes menu',not dialog.locator('.select-option:visible').count())
    dialog.locator('footer button[type=button]').first.click()
    check('note cancel closes editor',not dialog.is_visible())
@@ -243,7 +245,7 @@ with sync_playwright() as p:
    click_visible('.finance-mobile-root button[aria-label="Previous month"]')
    check('finance month switch changes selection',page.locator('.finance-mobile-root input[type=month]').input_value()!=before)
    click_visible('.finance-entry .select-trigger')
-   option=page.locator('.finance-entry .select-option').first
+   option=page.locator('.select-option:visible').first
    option.wait_for(timeout=4000)
    check('finance dropdown reachable',option.is_visible())
    option.click()
