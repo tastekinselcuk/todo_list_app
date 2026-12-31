@@ -1,5 +1,5 @@
 <template>
-  <section class="space-y-4" :aria-label="t('finance.analysis')">
+  <section class="space-y-4 finance-report-mobile" :aria-label="t('finance.analysis')">
     <div class="flex flex-wrap items-center justify-between gap-2"><p class="text-xs text-muted-foreground">{{ t('finance.analysisHint') }}</p><input v-model="month" type="month" min="1900-01" max="2100-12" :aria-label="t('finance.month')" class="finance-input !h-8 !w-36 !text-xs" /></div>
     <p v-if="error" class="workspace-card bg-card/40 p-4 text-sm" role="alert">{{ t(`finance.${error}`) }}<button type="button" class="ml-2 text-primary" @click="load">{{ t('finance.refresh') }}</button></p>
     <div v-else-if="!summary" class="workspace-card h-40 animate-pulse bg-muted/30 motion-reduce:animate-none" role="status" :aria-label="t('app.loading')" />
@@ -103,3 +103,9 @@ const distributions=computed(()=>{
 })
 function selectMonth(day:string){month.value=day.slice(0,7)}
 </script>
+
+<style scoped>
+:global([data-mobile-app] .finance-report-mobile button) { min-height:44px; }
+:global([data-mobile-app] .finance-report-mobile input) { min-height:44px; font-size:16px!important; }
+:global([data-mobile-app] .finance-report-mobile strong) { text-overflow:clip; white-space:normal; overflow-wrap:anywhere; }
+</style>

@@ -1,5 +1,6 @@
 <template>
-  <div class="workspace-content space-y-4">
+  <div class="workspace-content space-y-4 finance-mobile-root">
+    <p v-if="mobileOffline" role="status" class="rounded-xl border border-border/60 bg-muted/30 px-3 py-3 text-sm text-muted-foreground">{{ offlineMessage }}</p>
     <div class="workspace-toolbar">
       <div class="flex flex-wrap items-end justify-between gap-2.5 border-b border-border/50 pb-3.5">
         <div class="finance-entry min-w-0">
@@ -10,6 +11,7 @@
             :record="null"
             :currency="store.summary.currency"
             :draft-id="draftId"
+            :offline="mobileOffline"
             @saved="resetDraft"
             @manage-categories="budgets?.open('')"
             @remove-category="removeCategory"
@@ -70,7 +72,7 @@
         </section>
 
         <template v-if="tab==='transaction'">
-          <FinanceTransactions :month-label="monthLabel" @edit="edit" @remove="remove" />
+          <FinanceTransactions :offline="mobileOffline" :month-label="monthLabel" @edit="edit" @remove="remove" />
         </template>
 
         <template v-else>
@@ -132,7 +134,7 @@
                   </div>
                   <div class="flex shrink-0 gap-0.5 md:hidden">
                     <button type="button" class="finance-icon !h-7 !w-7" :disabled="store.saving" :aria-label="`${t('common.edit')}: ${positionName(row)}`" @click="edit(row)"><Pencil class="h-3.5 w-3.5" /></button>
-                    <button type="button" class="finance-icon !h-7 !w-7 hover:!bg-destructive/10 hover:!text-destructive" :disabled="store.saving" :aria-label="`${t('common.delete')}: ${positionName(row)}`" @click="remove(row)"><Trash2 class="h-3.5 w-3.5" /></button>
+                    <button type="button" class="finance-icon !h-7 !w-7 hover:!bg-destructive/10 hover:!text-destructive" :disabled="store.saving || mobileOffline" :aria-label="`${t('common.delete')}: ${positionName(row)}`" @click="remove(row)"><Trash2 class="h-3.5 w-3.5" /></button>
                   </div>
                 </div>
 
@@ -159,7 +161,7 @@
 
                 <div class="hidden shrink-0 justify-end gap-0.5 md:flex">
                   <button type="button" class="finance-icon !h-7 !w-7" :disabled="store.saving" :aria-label="`${t('common.edit')}: ${positionName(row)}`" @click="edit(row)"><Pencil class="h-3.5 w-3.5" /></button>
-                  <button type="button" class="finance-icon !h-7 !w-7 hover:!bg-destructive/10 hover:!text-destructive" :disabled="store.saving" :aria-label="`${t('common.delete')}: ${positionName(row)}`" @click="remove(row)"><Trash2 class="h-3.5 w-3.5" /></button>
+                  <button type="button" class="finance-icon !h-7 !w-7 hover:!bg-destructive/10 hover:!text-destructive" :disabled="store.saving || mobileOffline" :aria-label="`${t('common.delete')}: ${positionName(row)}`" @click="remove(row)"><Trash2 class="h-3.5 w-3.5" /></button>
                 </div>
               </article>
 
@@ -180,7 +182,7 @@
 
       <aside class="min-w-0 space-y-4">
         <template v-if="tab==='transaction'">
-          <FinanceBudgets ref="budgets" @filter="store.setFilters({category:$event,kind:'expense',search:'',recurring:''})" />
+          <FinanceBudgets :offline="mobileOffline" ref="budgets" @filter="store.setFilters({category:$event,kind:'expense',search:'',recurring:''})" />
 
           <section v-if="store.summary.schedules?.length" ref="schedulesCardRef" class="workspace-card bg-card/50 p-4" :aria-label="t('finance.schedules')">
             <div class="flex items-center justify-between gap-2">
@@ -237,8 +239,8 @@
                       <button
                         type="button"
                         class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-foreground hover:bg-muted/50"
-                        :disabled="store.saving"
-                        @click="openScheduleMenuId = null; store.mutateSchedule(row.active?'pause':'resume',row.id,{},row.version)"
+                        :disabled="store.saving || mobileOffline"
+                        @click="openScheduleMenuId = null; toggleSchedule(row)"
                       >
                         <Pause v-if="row.active" class="h-3.5 w-3.5 text-muted-foreground" />
                         <Play v-else class="h-3.5 w-3.5 text-muted-foreground" />
@@ -247,7 +249,7 @@
                       <button
                         type="button"
                         class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-destructive hover:bg-destructive/10"
-                        :disabled="store.saving"
+                        :disabled="store.saving || mobileOffline"
                         @click="openScheduleMenuId = null; removeSchedule(row)"
                       >
                         <Trash2 class="h-3.5 w-3.5" />
@@ -308,7 +310,7 @@
             <button type="button" class="finance-icon" :disabled="store.saving" :aria-label="t('common.close')" @click="resetForm"><X class="h-4 w-4" /></button>
           </div>
           <div class="p-5">
-            <FinanceEntryForm v-if="editing || editingSchedule" :key="editing?.id || editingSchedule?.id" :entity="tab" :record="editing" :schedule="editingSchedule" :currency="store.summary?.currency || 'TRY'" :draft-id="draftId" @cancel="resetForm" @saved="resetForm" @manage-categories="budgets?.open('')" @remove-category="removeCategory" />
+            <FinanceEntryForm v-if="editing || editingSchedule" :key="editing?.id || editingSchedule?.id" :entity="tab" :record="editing" :schedule="editingSchedule" :currency="store.summary?.currency || 'TRY'" :draft-id="draftId" :offline="mobileOffline" @cancel="resetForm" @saved="resetForm" @manage-categories="budgets?.open('')" @remove-category="removeCategory" />
           </div>
         </div>
       </dialog>
@@ -330,13 +332,21 @@ import { useWorkspacesStore } from '@/stores/workspaces'
 import { workspaceNavigationKey, workspaceActiveViewKey } from '@/lib/workspaceNavigation'
 const store=useFinanceStore(),workspaces=useWorkspacesStore(),{t,locale}=useI18n()
 const openAnalysis=inject(openFinanceAnalysisKey,undefined),ui=useUIStore()
+const mobileOffline=ref(false)
+const offlineMessage=computed(()=>locale.value==='tr'?'Çevrimdışısınız. Finans kayıtları düzenlenemez; bağlantı kurulduğunda tekrar deneyin.':'You are offline. Finance changes require a connection; try again when online.')
+function updateConnectivity(){
+ if(typeof document==='undefined'||typeof navigator==='undefined')return
+ mobileOffline.value=!!document.querySelector('[data-mobile-app]')&&(navigator.onLine===false||document.documentElement.dataset.mobileNetwork==='offline')
+}
+function writeAvailable(){updateConnectivity();return !mobileOffline.value}
+async function toggleSchedule(row:FinanceSchedule){if(writeAvailable())await store.mutateSchedule(row.active?'pause':'resume',row.id,{},row.version)}
 const budgets=ref<InstanceType<typeof FinanceBudgets>>(),editDialog=ref<HTMLDialogElement>(),schedulesCardRef=ref<HTMLElement>()
 const openScheduleMenuId=ref<string|null>(null)
 function toggleScheduleMenu(id:string){openScheduleMenuId.value=openScheduleMenuId.value===id?null:id}
 function onDocClick(event:MouseEvent){if(openScheduleMenuId.value && schedulesCardRef.value && !schedulesCardRef.value.contains(event.target as Node))openScheduleMenuId.value=null}
 function onDocKeydown(event:KeyboardEvent){if(openScheduleMenuId.value && event.key==='Escape')openScheduleMenuId.value=null}
-onMounted(()=>{if(typeof document!=='undefined'){document.addEventListener('click',onDocClick);document.addEventListener('keydown',onDocKeydown)}})
-onBeforeUnmount(()=>{if(typeof document!=='undefined'){document.removeEventListener('click',onDocClick);document.removeEventListener('keydown',onDocKeydown)}})
+onMounted(()=>{if(typeof document!=='undefined'){document.addEventListener('click',onDocClick);document.addEventListener('keydown',onDocKeydown);updateConnectivity();window.addEventListener('online',updateConnectivity);window.addEventListener('offline',updateConnectivity);window.addEventListener('pomodolist:mobile-network',updateConnectivity)}})
+onBeforeUnmount(()=>{if(typeof document!=='undefined'){document.removeEventListener('click',onDocClick);document.removeEventListener('keydown',onDocKeydown);window.removeEventListener('online',updateConnectivity);window.removeEventListener('offline',updateConnectivity);window.removeEventListener('pomodolist:mobile-network',updateConnectivity)}})
 const schedules=computed(()=>[...(store.summary?.schedules || [])].sort((a,b)=>Number(b.active)-Number(a.active)||a.next_on.localeCompare(b.next_on)))
 const monthLabel=computed(()=>new Date(`${store.month}-01T12:00:00Z`).toLocaleDateString(locale.value,{month:'long',year:'numeric',timeZone:'UTC'}))
 function shiftMonth(offset:number){const date=new Date(`${store.month}-01T12:00:00Z`);date.setUTCMonth(date.getUTCMonth()+offset);const value=date.toISOString().slice(0,7);if(value>='1900-01'&&value<='2100-12')store.month=value}
@@ -392,20 +402,23 @@ if(navigationIntent)watch([navigationIntent,()=>store.saving],([intent,saving])=
 },{immediate:true})
 watch(tab,value=>reportView?.('finance',value),{immediate:true})
 async function remove(row:FinanceTransaction|FinancePosition) {
+ if(!writeAvailable())return
  const scope=workspaces.sessionKey,entity=tab.value
- if(!await ui.showConfirm(t('finance.deleteTitle'),t('finance.deleteBody',{title:row.title}),t('common.delete'),t('common.cancel')) || scope!==workspaces.sessionKey)return
+ if(!await ui.showConfirm(t('finance.deleteTitle'),t('finance.deleteBody',{title:row.title}),t('common.delete'),t('common.cancel')) || scope!==workspaces.sessionKey||!writeAvailable())return
  if(await store.mutate(entity,'delete',row.id,{},row.version) && scope===workspaces.sessionKey)resetForm()
 }
 async function removeCategory(id:string) {
+ if(!writeAvailable())return
  const row=(store.summary?.budget_categories || []).find(item=>item.id===id && !item.archived)
  if(!row)return
  const scope=workspaces.sessionKey
- if(!await ui.showConfirm(t('finance.deleteCategory'),t('finance.deleteCategoryBody',{name:row.name}),t('common.delete'),t('common.cancel')) || scope!==workspaces.sessionKey)return
+ if(!await ui.showConfirm(t('finance.deleteCategory'),t('finance.deleteCategoryBody',{name:row.name}),t('common.delete'),t('common.cancel')) || scope!==workspaces.sessionKey||!writeAvailable())return
  await store.mutateCategory('update',row.id,{archived:true},row.version)
 }
 async function removeSchedule(row:FinanceSchedule) {
+ if(!writeAvailable())return
  const scope=workspaces.sessionKey
- if(!await ui.showConfirm(t('finance.deleteSchedule'),t('finance.deleteScheduleBody',{title:row.title}),t('common.delete'),t('common.cancel')) || scope!==workspaces.sessionKey)return
+ if(!await ui.showConfirm(t('finance.deleteSchedule'),t('finance.deleteScheduleBody',{title:row.title}),t('common.delete'),t('common.cancel')) || scope!==workspaces.sessionKey||!writeAvailable())return
  if(await store.mutateSchedule('delete',row.id,{},row.version) && scope===workspaces.sessionKey)resetForm()
 }
 async function refresh(){await store.load();if(tab.value==='position')await store.refreshPrices()}
@@ -418,4 +431,11 @@ useModuleLoad(async()=>{if(await store.load())void store.refreshPrices()})
 .finance-entry:empty { display: none; }
 .finance-edit-dialog{width:calc(100vw - 32px);max-width:680px;max-height:calc(100dvh - 32px);margin:auto;padding:0;overflow-y:auto;border:1px solid hsl(var(--border));border-radius:18px;background:hsl(var(--card));color:hsl(var(--foreground));box-shadow:0 24px 80px rgb(0 0 0 / .2)}
 .finance-edit-dialog::backdrop{background:rgb(0 0 0 / .4);backdrop-filter:blur(2px)}
+
+:global([data-mobile-app] .finance-mobile-root button:not([role="tab"])) { min-height:44px; }
+:global([data-mobile-app] .finance-mobile-root .finance-icon), :global(body:has([data-mobile-app]) .finance-edit-dialog .finance-icon) { min-width:44px; min-height:44px; }
+:global([data-mobile-app] .finance-mobile-root input[type="month"]) { min-height:44px; font-size:16px; }
+:global([data-mobile-app] .finance-mobile-root .finance-entry) { flex-basis:100%; }
+:global([data-mobile-app] .finance-mobile-root time), :global([data-mobile-app] .finance-mobile-root dd) { overflow-wrap:anywhere; }
+:global(body:has([data-mobile-app]) .finance-edit-dialog) { max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - max(16px,env(safe-area-inset-bottom))); width:calc(100vw - 16px); overscroll-behavior:contain; }
 </style>

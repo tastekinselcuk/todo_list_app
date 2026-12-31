@@ -94,10 +94,50 @@ export function getThemePalette(id: unknown) {
   return themePalettes.find(palette => palette.id === normalizeThemePaletteId(id)) || themePalettes[0]
 }
 
+// Native text tokens retain the original hue/chroma whenever possible, but
+// increase contrast against each standard surface. Desktop tokens are untouched.
+export function mobileContrastRatio(a: string, b: string) {
+  const luminosity = (value: string) => {
+    const [h,s,l] = value.split(/\s+/).map(parseFloat)
+    const sat=s/100, light=l/100
+    const channel=(n:number)=>{
+      const k=(n+h/30)%12
+      return light-sat*Math.min(light,1-light)*Math.max(-1,Math.min(k-3,9-k,1))
+    }
+    return [channel(0),channel(8),channel(4)].reduce((sum,c,i)=>sum+(c<=.04045?c/12.92:((c+.055)/1.055)**2.4)*[.2126,.7152,.0722][i],0)
+  }
+  const x=luminosity(a),y=luminosity(b)
+  return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)
+}
+export function nativePaletteColors(mode:ThemeMode, id:unknown) {
+  const colors={...getThemePalette(id).colors[mode]} as Record<string,string>
+  // Web's dark destructive token is intentionally muted; native text and
+  // controls require an accessible red on both light and dark surfaces.
+  colors.destructive=mode==='dark'?'0 77% 68%':'0 72% 44%'
+  const surfaces=[colors.background,colors.card,colors.muted]
+  const adequate=(value:string)=>surfaces.every(surface=>mobileContrastRatio(value,surface)>=4.5)
+  for(const name of ['muted-foreground','primary','destructive']){
+    const source=colors[name]
+    if(adequate(source))continue
+    const [h,s,l]=source.split(/\s+/).map(parseFloat)
+    for(let step=1;step<=100;step++){
+      const light=Math.max(0,Math.min(100,l+(mode==='light'?-step:step)))
+      const candidate=`${h} ${s}% ${light}%`
+      if(adequate(candidate)){colors[name]=candidate;break}
+    }
+  }
+  if(mobileContrastRatio(colors.primary,colors['primary-foreground'])<4.5){
+    colors['primary-foreground']=mobileContrastRatio(colors.primary,'0 0% 100%')>=4.5?'0 0% 100%':'0 0% 0%'
+  }
+  colors['destructive-foreground']=mobileContrastRatio(colors.destructive,'0 0% 100%')>=4.5?'0 0% 100%':'0 0% 0%'
+  colors.ring=colors.primary
+  return colors
+}
+
 export function applyThemeAppearance(root: HTMLElement, mode: ThemeMode, id: unknown) {
   const palette = getThemePalette(id)
   root.classList.toggle('dark', mode === 'dark')
   root.style.colorScheme = mode
   root.dataset.palette = palette.id
-  for (const [key, value] of Object.entries(palette.colors[mode])) root.style.setProperty(`--${key}`, value)
+  for (const [key, value] of Object.entries(root.dataset.mobileBuild==='true'?nativePaletteColors(mode,palette.id):palette.colors[mode])) root.style.setProperty(`--${key}`, value)
 }

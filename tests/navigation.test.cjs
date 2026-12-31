@@ -7,9 +7,9 @@ const { parse, compileScript } = require('@vue/compiler-sfc')
 const vue = require('vue')
 
 function load(source, dependencies = {}, globals = {}) {
-  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText
+  const code = ts.transpileModule(source.replaceAll('import.meta.env.MODE', JSON.stringify('test')), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText
   const exports = {}
-  vm.runInNewContext(code, { exports, require: name => dependencies[name] || (name === '@/features/tasks/lib/connectedCalendars' ? load(fs.readFileSync('src/features/tasks/lib/connectedCalendars.ts','utf8'),{vue},globals) : null) || (name === '@/lib/utils' ? load(fs.readFileSync('src/lib/utils.ts','utf8'), {}, globals) : null) || (['@/lib/workspaceTrash','./workspaceTrash'].includes(name) ? load(fs.readFileSync('src/lib/workspaceTrash.ts','utf8'), {'./supabase':dependencies['./supabase']||dependencies['@/lib/supabase']||{supabase:{}}}, globals) : null) || (name === '@/features/finance/lib/finance' ? load(fs.readFileSync('src/features/finance/lib/finance.ts','utf8'), {}, globals) : null) || (name === '@/lib/searchNavigation' ? load(fs.readFileSync('src/lib/searchNavigation.ts','utf8'), {vue}, globals) : null) || (name === '@/lib/storage' ? load(fs.readFileSync('src/lib/storage.ts', 'utf8'), {}, globals) : name === '@/lib/moduleCatalog' ? load(fs.readFileSync('src/lib/moduleCatalog.ts', 'utf8'), {}, globals) : require(name)), Date, console, ...globals })
+  vm.runInNewContext(code, { exports, require: name => dependencies[name] || (name === '@/features/tasks/lib/connectedCalendars' ? load(fs.readFileSync('src/features/tasks/lib/connectedCalendars.ts','utf8'),{vue},globals) : null) || (name === '@/lib/utils' ? load(fs.readFileSync('src/lib/utils.ts','utf8'), {}, globals) : null) || (['@/lib/workspaceTrash','./workspaceTrash'].includes(name) ? load(fs.readFileSync('src/lib/workspaceTrash.ts','utf8'), {'./supabase':dependencies['./supabase']||dependencies['@/lib/supabase']||{supabase:{}}}, globals) : null) || (name === '@/features/finance/lib/finance' ? load(fs.readFileSync('src/features/finance/lib/finance.ts','utf8'), {}, globals) : null) || (name === '@/lib/searchNavigation' ? load(fs.readFileSync('src/lib/searchNavigation.ts','utf8'), {vue}, globals) : null) || (name === '@/lib/storage' ? load(fs.readFileSync('src/lib/storage.ts', 'utf8'), {}, globals) : name === '@/lib/moduleCatalog' ? load(fs.readFileSync('src/lib/moduleCatalog.ts', 'utf8'), {}, globals) : require(name)), Date, console, setTimeout, clearTimeout, ...globals })
   return exports
 }
 const scroll = load(fs.readFileSync('src/lib/navigationScroll.ts', 'utf8'))
@@ -51,7 +51,7 @@ test('navigation remains visible at the top and when its controls have keyboard 
   assert.equal(scroll.updateNavigationScroll(state, 48), true)
   assert.equal(scroll.updateNavigationScroll(state, -20), true)
 })
-function harness(authOverride) {
+function harness(authOverride, options={}) {
   require('pinia').setActivePinia(require('pinia').createPinia())
   const listeners = new Map()
   const documentListeners = new Map()
@@ -65,7 +65,7 @@ function harness(authOverride) {
   const theme = vue.reactive({ theme: 'light', initializeTheme() {}, toggleTheme() { this.theme = this.theme === 'light' ? 'dark' : 'light' } })
   const document = { title: 'Todo', activeElement: null, fonts: { ready: Promise.resolve() }, querySelector: () => null,
     addEventListener: (name, callback) => documentListeners.set(name, callback), removeEventListener: name => documentListeners.delete(name) }
-  const window = { scrollY: 0, matchMedia: () => ({ matches: false }), scrollTo({ top }) { this.scrollY = top },
+  const window = { scrollY: 0, ...(options.nativeTimerPopover?{innerWidth:1024,innerHeight:768}:{}), matchMedia: () => ({ matches: false }), scrollTo({ top }) { this.scrollY = top },
     addEventListener: (name, callback) => listeners.set(name, callback), removeEventListener: name => listeners.delete(name) }
   const globals = { document, window, crypto: require('node:crypto').webcrypto,
     Date: class extends Date { static now() { return clock } },
@@ -75,6 +75,11 @@ function harness(authOverride) {
   }
   const placeholder = label => ({ setup: () => () => vue.h('div', label) })
   const dependencies = {
+    '@/features/mobile/mobile.css':{},
+    '@/features/mobile/components/MobileNavigation.vue':{default:placeholder('Mobile navigation')},
+    '@/features/mobile/components/MobileAccountMenu.vue':{default:placeholder('Mobile account')},
+    '@/components/ui/WorkspacePicker.vue':{default:placeholder('Workspace picker')},
+    '@/features/mobile/localNotifications': {nativeNotificationsAvailable:()=>false},
     vue: { ...vue, Transition: (props, { slots }) => vue.h(vue.BaseTransition, { ...props, onLeave(_element, done) { Promise.resolve().then(done) } }, slots) },
     'vue-i18n': { useI18n: () => ({ t: key => key, locale: vue.ref('tr') }) },
     '@/stores/auth': { useAuthStore: () => authOverride || ({ isLoading: false, isAuthenticated: true, user: { id: 'owner', email: 'user@example.com' }, async initializeAuth() {}, setupAuthListener() {} }) },
@@ -95,7 +100,7 @@ function harness(authOverride) {
     '@/components/ui/PublicProfileDialog.vue': { default: placeholder('Public profile') },
     '@/components/MfaGate.vue': { default: {setup:(_props,{slots})=>()=>slots.default?.()} },
     '@/stores/ui': { useUIStore: () => ({ clearUndoToasts() {}, resolveConfirm() {}, async showConfirm() { return false }, addToast() {} }) },
-    '@/lib/workspaceScroll': { createWorkspaceScroll: () => ({refresh(){},reset(){},settle(){},reveal(){},dispose(){}}) },
+    '@/lib/workspaceScroll': { createWorkspaceScroll: () => ({refresh(){},reset(){},settle(){},reveal(){},setBottomInset(){},dispose(){}}) },
     '@/lib/navigationScroll': scroll, '@/lib/workspaceReminders': { startWorkspaceReminders: () => () => {} },
     '@/lib/accountProfile': account,
     '@/lib/workspaceSections': workspaceSections, '@/lib/workspaceNavigation': workspaceNavigation,
@@ -133,7 +138,8 @@ function harness(authOverride) {
   const host = tag => ({ tag, tagName: tag.toUpperCase(), children: [], props: {}, parent: null, style: {}, offsetLeft: 4, offsetWidth: 80,
     addEventListener() {}, removeEventListener() {},
     getRootNode() { return document },
-    focus() {}, select() {}, showModal() { this.open = true }, close() { this.open = false }, querySelector() { return null } })
+    focus() {}, select() {}, showModal() { this.open = true }, close() { this.open = false }, querySelector() { return null },
+    ...(options.nativeTimerPopover?{getBoundingClientRect(){return {left:4,right:530,top:24,bottom:60,width:80,height:30}},closest(){return null},querySelectorAll(){return []}}:{}) })
   const root = host('root')
   const body = host('body')
   const renderer = vue.createRenderer({
@@ -147,7 +153,17 @@ function harness(authOverride) {
     },
     remove(node) { if (node.parent) node.parent.children.splice(node.parent.children.indexOf(node), 1); node.parent = null },
     setText(node, text) { node.text = text }, setElementText(node, text) { node.text = text; node.children = [] },
-    patchProp(node, key, previous, next) { node.props[key] = next; if (key === 'style') Object.assign(node.style, next) },
+    patchProp(node, key, previous, next) {
+      node.props[key] = next; if (key === 'style') Object.assign(node.style, next)
+      // The modern Popover API must be present before mounted capability checks.
+      // Model both operations and fire the actual toggle callback; repeated
+      // hide calls on a closed menu do not count as successful dismissals.
+      if(options.nativeTimerPopover&&key==='id'&&next==='pomodoro-options'){
+        node.popoverOpen=false;node.popoverShown=0;node.popoverClosed=0
+        node.showPopover=()=>{if(node.popoverOpen)return;node.popoverOpen=true;node.popoverShown++;node.props.onToggle?.({newState:'open'})}
+        node.hidePopover=()=>{if(!node.popoverOpen)return;node.popoverOpen=false;node.popoverClosed++;node.props.onToggle?.({newState:'closed'})}
+      }
+    },
     parentNode: node => node?.parent, nextSibling: node => node?.parent?.children[node.parent.children.indexOf(node) + 1],
   })
   function nodes(node = root) { return [node, ...node.children.flatMap(child => nodes(child))] }
@@ -168,7 +184,7 @@ test('login stays mounted during submission and displays errors instead of reset
   let release
   const gate=new Promise(resolve=>release=resolve)
   const auth=vue.reactive({isLoading:false,isAuthenticated:false,user:null,async initializeAuth(){},setupAuthListener(){},
-    async login(){this.isLoading=true;await gate;this.isLoading=false;return {success:false,message:'Session could not be saved'}}})
+    async login(){this.isLoading=true;await gate;this.isLoading=false;return {success:false,message:'AUTH_STORAGE_UNAVAILABLE'}}})
   const h=harness(auth)
   h.dependencies['@/views/LoginSignup.vue']={default:h.component('src/views/LoginSignup.vue')}
   const app=h.renderer.createApp(h.component('src/App.vue'));app.config.globalProperties.$t=key=>key;app.mount(h.root)
@@ -181,7 +197,7 @@ test('login stays mounted during submission and displays errors instead of reset
     assert.ok(h.find(node=>node.props.id==='email')===email,'the pending form must keep its component and feedback')
     assert.equal(h.find(node=>node.props.type==='submit').props.disabled,true)
     release();await settle()
-    assert.ok(h.text(h.root).includes('Session could not be saved'))
+    assert.ok(h.text(h.root).includes('auth.errors.storageUnavailable'))
     assert.equal(h.find(node=>node.props.id==='email').value,'user@example.test')
   }finally{release();await settle();app.unmount();global.Document=previousDocument;global.ShadowRoot=previousShadowRoot}
 })
@@ -528,17 +544,18 @@ test('workspace and standalone pages use stable widths without a size switch',as
 })
 
 test('the shared timer options move the card and the centered dock keeps session controls together',async()=>{
- const h=harness(),app=h.renderer.createApp(h.component('src/App.vue'));app.config.globalProperties.$t=key=>key;app.mount(h.root);await settle()
+ const h=harness(undefined,{nativeTimerPopover:true}),app=h.renderer.createApp(h.component('src/App.vue'));app.config.globalProperties.$t=key=>key;app.mount(h.root);await settle()
  const menu=h.find(node=>node.props.id==='pomodoro-options')
  const menuButton=label=>{const visit=node=>node.tag==='button'&&h.text(node).includes(label)?node:node.children.map(visit).find(Boolean);return visit(menu)}
- let closed=0;menu.hidePopover=()=>closed++
- h.click(menuButton('pomodoro.expandToNavbar'));await settle()
+ const openMenu=async()=>{const trigger=h.find(node=>node.tag==='button'&&node.props['aria-label']==='pomodoro.controls');assert.ok(trigger);trigger.props.onClick({currentTarget:trigger});await settle();assert.equal(menu.popoverOpen,true);assert.equal(trigger.props['aria-expanded'],true)}
+ h.click(h.find(node=>node.props['data-pomodoro-toggle']!==undefined));await settle()
+ await openMenu();h.click(menuButton('pomodoro.expandToNavbar'));await settle();assert.equal(menu.popoverOpen,false)
  const controls=h.find(node=>node.props['data-pomodoro-controls']!==undefined);assert.ok(controls)
- h.click(menuButton('pomodoro.shortBreak'));await settle();assert.ok(h.find(node=>node.props.role==='timer'&&h.text(node)==='05:00'))
+ await openMenu();h.click(menuButton('pomodoro.shortBreak'));await settle();assert.equal(menu.popoverOpen,false);assert.ok(h.find(node=>node.props.role==='timer'&&h.text(node)==='05:00'))
  const byClass=value=>h.find(node=>node.tag==='button'&&String(node.props.class||'').split(' ').includes(value))
  h.click(byClass('dock-toggle'));h.advance(5_000);await settle();assert.ok(h.find(node=>node.props.role==='timer'&&h.text(node)==='04:55'))
  h.click(byClass('dock-reset'));await settle();assert.equal(h.intervals.size,0);assert.ok(h.find(node=>node.props.role==='timer'&&h.text(node)==='05:00'))
- h.click(menuButton('pomodoro.collapse'));await settle();assert.ok(closed>=3)
+ await openMenu();h.click(menuButton('pomodoro.collapse'));await settle();assert.equal(menu.popoverOpen,false);assert.equal(menu.popoverShown,3);assert.ok(menu.popoverClosed>=3)
  assert.equal(h.find(node=>node.props['data-pomodoro-navigation']!==undefined),undefined)
  assert.ok(h.find(node=>node.props['aria-label']==='pomodoro.controls'));app.unmount()
 })
@@ -975,7 +992,8 @@ test('sticky workspace toolbar projects viewport canvas without fixed attachment
   assert.doesNotMatch(formCss,/\.routine-input\s*\{[^}]*backdrop-blur-sm/)
   const tabsSrc=fs.readFileSync('src/views/WorkspaceTabs.vue','utf8')
   assert.match(tabsSrc,/<Teleport to="body">[\s\S]*data-open-ai-assistant/)
-  assert.match(tabsSrc,/bottomInset:\s*10/)
+  assert.match(tabsSrc,/bottomInset:\s*props\.bottomInset\s*\?\?\s*10/)
+  assert.match(tabsSrc,/setBottomInset\(value\s*\?\?\s*10\)/)
   assert.doesNotMatch(tabsSrc,/padding-bottom:\s*40px/)
   const assistantSrc=fs.readFileSync('src/features/ai/components/WorkspaceAssistant.vue','utf8')
   assert.match(assistantSrc,/\.workspace-ai-sidebar\s*\{[^}]*inset:\s*10px 10px 10px auto;/)

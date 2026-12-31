@@ -214,9 +214,10 @@
             </div>
             <div class="flex items-center gap-2.5">
               <span class="inline-flex items-center gap-1 text-[11px] text-muted-foreground"><BadgeCheck v-if="auth.user?.emailVerified" class="h-3.5 w-3.5 text-emerald-500" />{{ t(auth.user?.emailVerified ? 'account.verified' : 'account.unverified') }}</span>
-              <button type="button" class="account-link" :disabled="auth.accountBusy" :aria-expanded="editor === 'email'" aria-controls="account-email-form" @click="toggleEditor('email')">{{ t(editor === 'email' ? 'common.cancel' : 'account.change') }}</button>
+              <button type="button" class="account-link" :disabled="auth.accountBusy" :aria-expanded="auth.nativeEmailFlowsEnabled ? editor === 'email' : undefined" :aria-controls="auth.nativeEmailFlowsEnabled ? 'account-email-form' : undefined" @click="openEmailEditor">{{ t(!auth.nativeEmailFlowsEnabled ? 'auth.nativeEmailWebAction' : editor === 'email' ? 'common.cancel' : 'account.change') }}</button>
             </div>
           </div>
+          <p v-if="!auth.nativeEmailFlowsEnabled" class="mt-2 text-xs text-muted-foreground">{{ t('auth.nativeEmailUnavailable') }}</p>
           <p v-if="auth.user?.pendingEmail" class="mt-2 break-words text-xs text-muted-foreground">{{ t('account.pendingEmail', { email: auth.user.pendingEmail }) }}</p>
           <form v-if="editor === 'email'" id="account-email-form" class="mt-3 space-y-3 rounded-xl border border-border/40 bg-background/30 p-3.5" @submit.prevent="saveEmail">
             <div class="grid gap-3 sm:grid-cols-2">
@@ -326,6 +327,15 @@ const idCopied = ref(false)
 let copyTimer: ReturnType<typeof setTimeout> | undefined
 let focusFrame = 0, disposed = false
 function clearPasswords() { emailPassword.value = ''; password.current = ''; password.next = ''; password.confirm = ''; needsCode.value = false; nonce.value = '' }
+async function openEmailEditor(){
+  if(auth.accountBusy)return
+  if(auth.nativeEmailFlowsEnabled){toggleEditor('email');return}
+  editor.value=null;clearPasswords();feedback.email=undefined
+  const owner=auth.user?.id
+  const result=await auth.openWebEmailSettings()
+  if(auth.user?.id!==owner)return
+  feedback.email={error:!result.success,text:t(result.success?'auth.nativeEmailWebOpened':'auth.nativeRecoveryWebFailed')}
+}
 function toggleEditor(value: 'email' | 'password') {
   if (auth.accountBusy) return
   editor.value = editor.value === value ? null : value
@@ -563,7 +573,7 @@ function formatDate(value?: string, time = false) {
 }
 async function copyId() {
   try {
-    await navigator.clipboard.writeText(auth.user?.id || '')
+    await (typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true?(await import('@/lib/mobileTransfer')).copyText(auth.user?.id || ''):navigator.clipboard.writeText(auth.user?.id || ''))
     idCopied.value = true
     clearTimeout(copyTimer)
     copyTimer = setTimeout(() => { idCopied.value = false }, 1800)

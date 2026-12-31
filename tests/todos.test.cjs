@@ -7,7 +7,7 @@ const { renderToString } = require('@vue/server-renderer')
 const copy = value => JSON.parse(JSON.stringify(value))
 function load(source, dependencies = {}, globals = {}) {
   const exports = {}
-  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, {
+  vm.runInNewContext(ts.transpileModule(source.replaceAll('import.meta.env.MODE', JSON.stringify('test')), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, {
     exports, require: name => dependencies[name] || (name === '@/lib/utils' ? load(fs.readFileSync('src/lib/utils.ts','utf8'), {}, globals) : null) || (name === '@/lib/searchNavigation' ? load(fs.readFileSync('src/lib/searchNavigation.ts','utf8'), {vue}, globals) : null) || (name === '@/lib/storage' ? load(fs.readFileSync('src/lib/storage.ts', 'utf8'), {}, globals) : name === '@/lib/moduleCatalog' ? load(fs.readFileSync('src/lib/moduleCatalog.ts', 'utf8'), {}, globals) : require(name)), console: { error() {} }, setTimeout, clearTimeout, ...globals,
   })
   return exports

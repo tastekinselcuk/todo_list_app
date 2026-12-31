@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-5 relative z-10 w-full flex flex-col items-center min-h-[400px]">
+  <div ref="root" class="flashcards-view space-y-5 relative z-10 w-full flex flex-col items-center min-h-[400px]">
     
     <slot v-if="currentView !== 'decks'" name="sharedStatus" />
     <div v-if="currentView === 'decks'" class="workspace-content space-y-6">
@@ -34,7 +34,7 @@
           v-for="deck in store.decks"
           :key="deck.id"
           :data-search-record="deck.id"
-          @click="openDeck(deck)"
+          @click="!mobileCards && openDeck(deck)"
           class="workspace-card group flex flex-col p-5 cursor-pointer overflow-hidden relative bg-card/40 backdrop-blur-xl hover:bg-card transition-all duration-300 hover:-translate-y-1 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
         >
           <div class="absolute top-0 right-0 w-24 h-24 blur-[40px] -mr-8 -mt-8 pointer-events-none opacity-0 transition-opacity duration-500" :style="{ backgroundColor: deck.color }"></div>
@@ -59,13 +59,13 @@
             <template v-else>
               <div class="flex items-center gap-2 min-w-0">
                 <Layers class="w-4 h-4 shrink-0 opacity-70" :style="{ color: deck.color }" />
-                <h3 class="font-bold text-sm text-foreground tracking-tight line-clamp-1 group-hover:text-primary transition-colors">{{ deck.title }}</h3>
+                <button v-if="mobileCards" type="button" class="mobile-deck-title font-bold text-sm text-foreground tracking-tight text-left" @click.stop="openDeck(deck)">{{ deck.title }}</button><h3 v-else class="font-bold text-sm text-foreground tracking-tight line-clamp-1 group-hover:text-primary transition-colors">{{ deck.title }}</h3>
               </div>
               <div v-if="canWrite" class="flex items-center gap-0.5 shrink-0">
-                <button type="button" data-edit-deck-btn @click.stop="startEditDeck(deck)" class="opacity-0 group-hover:opacity-100 p-1 text-muted-foreground hover:text-primary transition-all">
+                <button type="button" data-edit-deck-btn :aria-label="$t('common.edit')" @click.stop="startEditDeck(deck)" class="opacity-0 group-hover:opacity-100 p-1 text-muted-foreground hover:text-primary transition-all">
                   <Pencil class="w-3.5 h-3.5" />
                 </button>
-                <button type="button" @click.stop="handleDeleteDeck(deck.id)" class="opacity-0 group-hover:opacity-100 p-1 text-muted-foreground hover:text-rose-500 transition-all">
+                <button type="button" @click.stop="handleDeleteDeck(deck.id)" :aria-label="$t('common.delete')" class="opacity-0 group-hover:opacity-100 p-1 text-muted-foreground hover:text-rose-500 transition-all">
                   <Trash2 class="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -91,7 +91,7 @@
     <div v-else-if="currentView === 'study' && activeDeck" class="workspace-content space-y-6 animate-in slide-in-from-bottom-4 duration-500">
       <div :data-search-record="activeDeck.id" class="workspace-toolbar flex flex-col sm:flex-row sm:items-center justify-between bg-card/40 backdrop-blur-2xl p-3 sm:p-4 rounded-2xl shadow-sm border border-white/10 dark:border-white/5 gap-4 relative z-20">
         <div class="flex items-center gap-3 min-w-0 flex-1">
-          <button @click="currentView = 'decks'" class="p-2 rounded-xl bg-muted/50 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors border border-border/50">
+          <button :aria-label="$t('workout.back')" @click="currentView = 'decks'" class="p-2 rounded-xl bg-muted/50 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors border border-border/50">
             <ArrowLeft class="w-4 h-4" />
           </button>
           <div class="p-2 rounded-xl shadow-inner border" :style="{ backgroundColor: `${activeDeck.color}15`, color: activeDeck.color, borderColor: `${activeDeck.color}30` }">
@@ -115,7 +115,7 @@
           </div>
           <div v-else class="flex items-center gap-1.5 min-w-0">
             <h2 class="text-sm font-bold tracking-tight text-foreground truncate">{{ activeDeck.title }}</h2>
-            <button v-if="canWrite" type="button" data-edit-active-deck-btn class="p-1 text-muted-foreground hover:text-primary rounded-lg transition-colors" @click="startEditDeck(activeDeck)">
+            <button v-if="canWrite" type="button" data-edit-active-deck-btn :aria-label="$t('common.edit')" class="p-1 text-muted-foreground hover:text-primary rounded-lg transition-colors" @click="startEditDeck(activeDeck)">
               <Pencil class="w-3.5 h-3.5" />
             </button>
           </div>
@@ -168,9 +168,9 @@
           :key="card.id"
           :data-search-record="activeDeck.id"
           :data-search-child="card.id"
-          class="relative w-full h-32 group"
+          class="relative w-full h-32 group flashcard-study-item"
           :class="editingCardId === card.id ? '' : 'cursor-pointer'"
-          @click="editingCardId === card.id ? null : toggleCard(card.id)"
+          @click="!mobileCards && editingCardId !== card.id && toggleCard(card.id)"
         >
           <div
             v-if="editingCardId === card.id"
@@ -203,6 +203,13 @@
               </button>
             </div>
           </div>
+          <article v-else-if="mobileCards" class="mobile-flashcard-face workspace-card">
+            <div class="mobile-flashcard-toolbar"><span class="text-xs text-muted-foreground">{{ flippedCards.includes(card.id) ? $t('flashcards.backPlaceholder') : $t('flashcards.frontPlaceholder') }}</span><div v-if="canWrite" class="flex items-center gap-1">
+              <button type="button" data-edit-mobile-card :aria-label="$t('common.edit')" @click.stop="startEditCard(card)"><Pencil class="w-4 h-4" /></button>
+              <button type="button" :aria-label="$t('common.delete')" @click.stop="handleDeleteCard(card.id)"><Trash2 class="w-4 h-4" /></button>
+            </div></div>
+            <button type="button" class="mobile-flashcard-content" :aria-pressed="flippedCards.includes(card.id)" @click.stop="toggleCard(card.id)">{{ flippedCards.includes(card.id) ? card.back : card.front }}<span aria-hidden="true" class="text-xs mt-2 text-muted-foreground">↻</span></button>
+          </article>
           <div v-else class="absolute inset-0 w-full h-full transition-all duration-500 transform-style-3d shadow-sm rounded-xl" :class="{ 'rotate-y-180': flippedCards.includes(card.id) }">
             <div class="workspace-card absolute inset-0 w-full h-full bg-card/60 backdrop-blur-sm backface-hidden flex items-center justify-center p-4 text-center">
               <div v-if="canWrite" class="absolute top-2 right-2 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-all z-10">
@@ -279,7 +286,7 @@
 <script setup lang="ts">
 import { useSearchReveal } from '@/lib/searchNavigation'
 import { useModuleAccess, useModuleLoad } from '@/lib/workspaceScope'
-import { ref, computed, watch, onDeactivated } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, onDeactivated } from 'vue'
 import { Layers, Trash2, ArrowLeft, Play, Award, CheckSquare, Pencil, Check, X } from 'lucide-vue-next'
 import { useFlashcardStore, type Deck, type Flashcard } from '@/features/flashcards/stores/flashcards'
 import { useUIStore } from '@/stores/ui'
@@ -296,6 +303,17 @@ const { t } = useI18n()
 
 // Base State
 const currentView = ref<'decks' | 'study' | 'test' | 'game' | 'results'>('decks')
+const root = ref<HTMLElement|null>(null), mobileCards=ref(false)
+function mobileBack(event:Event){
+  if(!mobileCards.value||event.defaultPrevented||!root.value?.isConnected)return
+  if(editingDeckId.value){event.preventDefault();cancelEditDeck();return}
+  if(editingCardId.value){event.preventDefault();cancelEditCard();return}
+  if(currentView.value==='decks')return
+  event.preventDefault()
+  currentView.value=currentView.value==='study'?'decks':'study'
+}
+onMounted(()=>{mobileCards.value=Boolean(root.value?.closest('[data-mobile-app]'));if(typeof window!=='undefined')window.addEventListener('pomodolist:mobile-back',mobileBack)})
+onBeforeUnmount(()=>{if(typeof window!=='undefined')window.removeEventListener('pomodolist:mobile-back',mobileBack)})
 const activeDeck = ref<Deck | null>(null)
 watch(() => store.decks, decks => {
   if (!activeDeck.value || ['test', 'game', 'results'].includes(currentView.value)) return
@@ -479,3 +497,5 @@ useSearchReveal('flashcards', async (hit, isCurrent) => { await store.fetchDecks
 .backface-hidden { backface-visibility: hidden; }
 .rotate-y-180 { transform: rotateY(180deg); }
 </style>
+
+<style src="./flashcards-mobile.css"></style>

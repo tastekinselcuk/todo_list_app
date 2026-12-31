@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed,inject,nextTick,onActivated,onDeactivated,onBeforeUnmount,onMounted,ref,watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { BookOpen,Plus,Trash2,Upload,GripVertical,ArrowLeft,X,List } from 'lucide-vue-next'
+import { BookOpen,Plus,Trash2,Upload,GripVertical,ArrowLeft,X,List,ChevronUp,ChevronDown } from 'lucide-vue-next'
 import draggable from 'vuedraggable'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import LearningDialog from './LearningDialog.vue'
@@ -155,9 +155,9 @@ async function removeMistake(m:Mistake,restore=false){
   <p v-if="store.isLoading&&!store.subjects.length" class="study-empty" role="status">{{ t('study.loading') }}</p>
   <template v-else-if="view==='topics'">
    <draggable v-if="listMode==='subjects'" v-model="orderedSubjects" item-key="id" handle=".study-subject-handle" class="space-y-3" :disabled="orderBlocked" :animation="reducedMotion?0:180" :delay="150" :delay-on-touch-only="true" :touch-start-threshold="5" :force-fallback="true" :fallback-on-body="true" :fallback-tolerance="5" ghost-class="study-order-ghost" fallback-class="study-order-dragging" @start="startOrder" @end="finishOrder">
-    <template #item="{element:s}">
+    <template #item="{element:s,index}">
      <LearningSubjectItem :subject="s" :topics="studyTopics(s,'',status,store.state)" :filtered="status!=='all'" :can-write="canWrite" :disabled="disabled||working" :can-reorder="canReorder" :create-topics="titles=>saveTopics(s,titles)" :save-order="(ids,version)=>saveOrder(s.id,ids,{[s.id]:version})" @manage="openPanel('subject',s)" @delete="deleteSubject(s)">
-      <template v-if="canWrite&&store.subjects.length>1" #handle><button type="button" class="study-drag-handle study-subject-handle" :disabled="orderBlocked" :title="t('study.reorderHint')" :aria-label="t('study.reorder',{name:s.title})" aria-keyshortcuts="ArrowUp ArrowDown" @click.stop @keydown.up.prevent="moveOrder(s.id,-1)" @keydown.down.prevent="moveOrder(s.id,1)"><GripVertical :size="15" /></button></template>
+      <template v-if="canWrite&&store.subjects.length>1" #handle><button type="button" class="study-drag-handle study-subject-handle" :disabled="orderBlocked" :title="t('study.reorderHint')" :aria-label="t('study.reorder',{name:s.title})" aria-keyshortcuts="ArrowUp ArrowDown" @click.stop @keydown.up.prevent="moveOrder(s.id,-1)" @keydown.down.prevent="moveOrder(s.id,1)"><GripVertical :size="15" /></button><span class="mobile-study-reorder"><button type="button" :disabled="orderBlocked||index===0" :aria-label="t('study.moveUp')" @click.stop="moveOrder(s.id,-1)"><ChevronUp :size="18" /></button><button type="button" :disabled="orderBlocked||index===orderedSubjects.length-1" :aria-label="t('study.moveDown')" @click.stop="moveOrder(s.id,1)"><ChevronDown :size="18" /></button></span></template>
 
      </LearningSubjectItem>
     </template>
@@ -176,7 +176,7 @@ async function removeMistake(m:Mistake,restore=false){
   </template>
 
   <Teleport to="body">
-   <LearningDialog v-if="panel" :title="panelTitle" :busy="panelBusy" :wide="panel==='template'" :workspace="panel!=='template'" :contained="panel==='subject'" @close="closePanel()">
+   <LearningDialog v-if="panel" :title="panelTitle" :busy="panelBusy" :wide="panel==='template'" :workspace="panel!=='template'" :contained="panel==='subject'" @close="closePanel()" @back="panel='subject';selectedTopic=''" :can-back="Boolean((panel==='plan'||panel==='mistake')&&subject)">
     <template v-if="subject&&panel==='subject'" #title><LearningTitle class="study-detail-title" :title="subject.title" :version="subject.version" :limit="studyNameLimit" :label="t('study.subjectName')" :editable="canWrite" :disabled="panelBusy" :save="(title,version)=>rename(subject!,null,title,version)" /></template>
     <template v-if="panel==='subject'&&subject">
      <LearningSubjectItem ref="focusedStudy" :key="subject.id" :subject="subject" :topics="studyTopics(subject,'','all',store.state)" focused :can-write="canWrite" :disabled="disabled||working" :can-reorder="true" :save-title="(topic,title,version)=>rename(subject!,topic,title,version)" :create-topics="titles=>saveTopics(subject!,titles)" :save-order="(ids,version)=>saveOrder(subject!.id,ids,{[subject!.id]:version})" @status="(topic,status)=>changeStatus(subject!,topic,status)" @remove="removeTopic(subject!,$event)" @link="(topic,kind)=>withTopic(subject!,topic,()=>link(kind))" @plan="withTopic(subject!,$event,openPlan)" @mistake="withTopic(subject!,$event,()=>openMistake())">
@@ -215,3 +215,5 @@ async function removeMistake(m:Mistake,restore=false){
 .study-list-modes{display:inline-flex;gap:2px;padding:2px;border:1px solid hsl(var(--border)/.5);border-radius:10px}.study-list-modes button{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:4px 9px;border-radius:7px;font-size:11px;color:hsl(var(--muted-foreground))}.study-list-modes button[aria-pressed='true']{background:hsl(var(--primary)/.08);color:hsl(var(--primary))}.study-summary{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;color:hsl(var(--muted-foreground));font-variant-numeric:tabular-nums}
 .study-review-row{display:flex;align-items:center;gap:8px;padding:12px 15px;border-radius:14px;background:hsl(var(--card))}.study-template-group{border:1px solid hsl(var(--border)/.7);border-radius:12px;margin-top:8px;padding:8px 12px}.study-template-group summary{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13px;padding:3px 0}.study-template-group[open] summary{margin-bottom:8px}.learning-workspace input[type=checkbox]{accent-color:hsl(var(--primary))}@media(max-width:520px){.study-review-row{flex-wrap:wrap}.study-review-row>button:first-child{flex-basis:100%}}
 </style>
+
+<style src="./learning-mobile.css"></style>

@@ -18,10 +18,10 @@ function fixture(options={}) {
  pinia.setActivePinia(pinia.createPinia())
  let clock=options.clock||Date.parse('2026-10-11T08:00:00Z'),server=null,offline=false,reject=null,held=null,writeHeld=null
  const uid=options.owner||'owner',wid=options.wid||'work'
- const auth=vue.reactive({user:{id:uid}}),workspaces=vue.reactive({userId:uid,activeId:wid,sessionKey:`${uid}:${wid}`,sharingAvailable:true})
+ const auth=vue.reactive({user:{id:uid}}),workspaces=vue.reactive({userId:uid,activeId:wid,sessionKey:`${uid}:${wid}`,sharingAvailable:true,available:[{id:wid}]})
  const settings=vue.reactive({pomodoroDurations:{focus:25,shortBreak:5,longBreak:15}})
  const storage=options.storage||cache(),intervals=new Map(),listeners=new Map(),sent=[],requests=[]
- const broadcasts=[]
+ const broadcasts=[],notices=[]
  const journals=new Map();let next=0
  const globals={localStorage:storage,crypto,Date:class extends Date {constructor(...args){super(...(args.length?args:[clock]))}static now(){return clock}},
   setInterval:callback=>{const id=++next;intervals.set(id,callback);return id},clearInterval:id=>intervals.delete(id),
@@ -52,7 +52,7 @@ function fixture(options={}) {
    return {data:{status:'claimed',active:structuredClone(server)}}
   }
  }}
- const dependencies={'@/stores/auth':{useAuthStore:()=>auth},'@/stores/workspaces':{useWorkspacesStore:()=>workspaces},'@/stores/settings':{useSettingsStore:()=>settings},'@/lib/storage':storageLib,'@/lib/supabase':{supabase:client},
+ const dependencies={'@/features/mobile/localNotifications':{nativeNotificationsAvailable:()=>Boolean(options.native),reconcileLocalNotices:(kind,rows)=>{notices.push({kind,rows:JSON.parse(JSON.stringify(rows))});return Promise.resolve()},LOCAL_PERMISSION_EVENT:'pomodolist:local-notification-permission'},'@/stores/auth':{useAuthStore:()=>auth},'@/stores/workspaces':{useWorkspacesStore:()=>workspaces},'@/stores/settings':{useSettingsStore:()=>settings},'@/lib/storage':storageLib,'@/lib/supabase':{supabase:client},
   '@/features/analytics/lib/focusService':{focusJournal(uid){
    if(!journals.has(uid))journals.set(uid,new FocusJournal(uid,storage,'tab',async payload=>{
     if(writeHeld)await writeHeld
@@ -64,7 +64,7 @@ function fixture(options={}) {
    return journals.get(uid)
   }}}
  const module=evaluate('src/features/pomodoro/stores/pomodoro.ts',dependencies,globals),store=module.usePomodoroStore()
- return {store,auth,workspaces,storage,sent,requests,intervals,listeners,journals,broadcasts,
+ return {store,auth,workspaces,storage,sent,requests,intervals,listeners,journals,broadcasts,notices,elapseWithoutTick(ms){clock+=ms},
   async advance(ms){clock+=ms;for(const fn of [...intervals.values()])fn();await settle()},
   get clock(){return clock},setOffline(value){offline=value},setReject(value){reject=value},setServer(value){server=value},
   hold(){let release;held=new Promise(resolve=>release=resolve);return ()=>{held=null;release()}},
@@ -452,5 +452,31 @@ test('configured focus starts explicitly, updating an active target never pauses
   f.store.pauseTimer();await settle();await f.store.startConfiguredFocus({...target(),estimated_sessions:8,focus_seconds:1200})
   assert.equal(f.store.isRunning,true);assert.equal(f.store.activeSession.id,session,'a paused session resumes with its original journal')
   f.workspaces.activeId='other';await settle();assert.equal(f.store.planSettings,null)
+ }finally{f.cleanup()}
+})
+
+test('native Pomodoro counts elapsed wall-clock time through background, then completes immediately on resume exactly once',async()=>{
+ const f=fixture({native:true});try{
+  f.store.init();await settle();await f.store.startTimer();await settle()
+  const before=f.store.completionSequence
+  const scheduled=f.notices.at(-1).rows[0];assert.ok(scheduled)
+  f.listeners.get('pomodolist:mobile-background')();await settle()
+  assert.equal(f.store.isRunning,true)
+  f.elapseWithoutTick(1501*1000)
+  f.listeners.get('pomodolist:mobile-resume')()
+  assert.equal(f.store.completionSequence,before+1)
+  assert.equal(f.store.modeKey,'shortBreak');assert.equal(f.store.isRunning,false)
+  await f.advance(1000);assert.equal(f.store.completionSequence,before+1)
+  assert.equal(f.notices.at(-1).rows.length,0)
+ }finally{f.cleanup()}
+})
+test('native global focus reminder survives switching between authorized workspaces and cancels on access removal',async()=>{
+ const f=fixture({native:true});try{
+  f.store.init();await settle();await f.store.startTimer();await settle()
+  const scheduled=f.notices.at(-1).rows[0];assert.ok(scheduled)
+  f.workspaces.available.push({id:'other'});f.workspaces.activeId='other';await settle()
+  assert.equal(f.notices.at(-1).rows[0].key,scheduled.key);assert.equal(f.notices.at(-1).rows[0].at,scheduled.at)
+  f.workspaces.available=[{id:'other'}];f.listeners.get('pomodolist:mobile-resume')();await settle()
+  assert.equal(f.notices.at(-1).rows.length,0)
  }finally{f.cleanup()}
 })

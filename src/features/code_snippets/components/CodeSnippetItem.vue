@@ -1,27 +1,28 @@
 <template>
   <article
-    class="workspace-card group bg-card/40 dark:bg-muted/5 relative z-10 hover:bg-card/70 cursor-pointer"
+    class="snippet-mobile-card workspace-card group bg-card/40 dark:bg-muted/5 relative z-10 hover:bg-card/70 cursor-pointer"
     :data-shared-editing="isEditing"
     @click="openFocusedView"
   >
     <div 
-      class="flex items-center justify-between gap-3 py-2.5 px-4"
+      class="snippet-mobile-row flex items-center justify-between gap-3 py-2.5 px-4"
     >
-      <button ref="openButtonRef" type="button" class="flex items-center gap-3 flex-1 min-w-0 text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30" aria-haspopup="dialog" :aria-expanded="isOpen" @click.stop="openFocusedView">
+      <button ref="openButtonRef" type="button" class="snippet-mobile-open flex items-center gap-3 flex-1 min-w-0 text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30" aria-haspopup="dialog" :aria-expanded="isOpen" @click.stop="openFocusedView">
         <Code2 class="w-4 h-4 shrink-0 text-muted-foreground/60" />
         <span class="font-normal text-[13px] leading-5 truncate text-foreground">
           {{ snippet.title }}
         </span>
-        <span class="hidden sm:inline-flex shrink-0 items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-muted/30 text-muted-foreground border border-border/40">
+        <span class="snippet-mobile-language hidden sm:inline-flex shrink-0 items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-muted/30 text-muted-foreground border border-border/40">
           {{ formatLanguageLabel(snippet.language) }}
         </span>
+        <span class="snippet-mobile-date">{{ formatDate(snippet.updatedAt) }}</span>
       </button>
       
       <div class="flex items-center gap-3 shrink-0">
         <span class="text-[10px] text-muted-foreground/60 hidden sm:block">
           {{ formatDate(snippet.updatedAt) }}
         </span>
-        <div class="flex items-center opacity-100 sm:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+        <div class="snippet-mobile-actions flex items-center opacity-100 sm:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
           <button v-if="canWrite" @click.stop="beginInlineEdit" class="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors" :title="$t('code.edit')" :aria-label="$t('code.edit')">
             <Pencil class="w-3.5 h-3.5" />
           </button>
@@ -153,4 +154,20 @@ pre::-webkit-scrollbar { width: 6px; height: 6px; }
 pre::-webkit-scrollbar-track { background: transparent; }
 pre::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 4px; }
 pre::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
+
+.snippet-mobile-date { display:none; }
+:global([data-mobile-app] .snippet-mobile-date) { display:block;grid-column:2;color:hsl(var(--muted-foreground));font-size:11px; }
+</style>
+
+<style scoped>
+:global([data-mobile-app] .snippet-mobile-row) { padding:8px 10px;gap:4px; }
+:global([data-mobile-app] .snippet-mobile-open) { display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 8px;min-height:50px; }
+:global([data-mobile-app] .snippet-mobile-open>svg) { grid-row:1/3; }
+:global([data-mobile-app] .snippet-mobile-open>span:nth-child(2)) { white-space:normal;overflow-wrap:anywhere;font-size:14px; }
+:global([data-mobile-app] .snippet-mobile-language) { display:inline-flex;grid-column:2;justify-self:start; }
+:global([data-mobile-app] .snippet-mobile-actions) { opacity:1; }
+:global([data-mobile-app] .snippet-mobile-actions button) { display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;margin:0; }
+
+.snippet-mobile-date { display:none; }
+:global([data-mobile-app] .snippet-mobile-date) { display:block;grid-column:2;color:hsl(var(--muted-foreground));font-size:11px; }
 </style>

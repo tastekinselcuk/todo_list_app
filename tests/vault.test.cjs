@@ -89,13 +89,14 @@ function vaultView() {
   const dependencies={vue,'lucide-vue-next':{},'@/lib/workspaceScope':{useModuleLoad:callback=>vue.onMounted(callback),useWorkspaceClient:()=>client,useModuleAccess:()=>({canWrite:vue.ref(true)})},'@/lib/vaultCrypto':cryptoApi,
     '@/stores/auth':{useAuthStore:()=>({user:{id:'owner'}})},'@/stores/ui':{useUIStore:()=>({addToast:(...args)=>toasts.push(args),showConfirm:async()=>true})},
     'vue-i18n':{useI18n:()=>({t:key=>key})},'@/components/ui/CustomSelect.vue':{default:{}},'./SecureNoteItem.vue':{default:{}},'./VaultManager.vue':{default:{}},'./VaultNotice.vue':{default:{}}}
-  vm.runInNewContext(code,{exports,require:name=>dependencies[name]||(name==='@/lib/utils'?sharedUtils:require(name)),console:quietConsole,crypto:webcrypto,Date})
+  const document={documentElement:{dataset:{}}}
+  vm.runInNewContext(code,{exports,require:name=>dependencies[name]||(name==='@/lib/utils'?sharedUtils:require(name)),console:quietConsole,crypto:webcrypto,Date,document})
   const scope=vue.effectScope()
   let state
   // Script methods are checked independently of browser layout and native dialogs.
   const warn=console.warn;console.warn=()=>{}
   try { scope.run(()=>{state=exports.default.setup({}, {expose(){}})}) } finally {console.warn=warn}
-  return {state,sessions,notes,calls,toasts,listeners,close:()=>scope.stop(),fail(){fail=true},
+  return {state,sessions,notes,calls,toasts,listeners,document,close:()=>scope.stop(),fail(){fail=true},
     holdSeal(){let release,start;gate=new Promise(resolve=>release=resolve);const started=new Promise(resolve=>start=resolve);entered=start;return {release,started}}}
 }
 async function openLegacy(f) {
@@ -197,4 +198,22 @@ test('peer password changes lock the active vault and clear decrypted content', 
     assert.equal(f.state.secureNotes.value.length,0)
     assert.equal(f.toasts.at(-1)[0],'secure.passwordChanged')
   } finally { f.close() }
+})
+
+test('native vault background immediately clears decrypted state and an unsaved sensitive draft',async()=>{
+ const f=vaultView()
+ try{
+  await openLegacy(f)
+  f.state.vaultRoot.value={closest:()=>({})}
+  f.state.editNote(f.state.secureNotes.value[0])
+  f.state.editingNote.value.content='Sensitive draft'
+  f.document.documentElement.dataset.mobileActive='false'
+  f.state.nativeBackgroundChanged()
+  assert.equal(f.state.vaultKey.value,null)
+  assert.equal(f.state.isAuthenticated.value,false)
+  assert.equal(f.state.secureNotes.value.length,0)
+  assert.equal(f.state.editingNote.value.content,undefined)
+  assert.equal(f.state.showAddNoteDialog.value,false)
+  assert.equal(f.notes[0].content,null)
+ }finally{f.close()}
 })

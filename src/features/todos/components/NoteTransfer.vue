@@ -121,6 +121,7 @@
               </div>
               <Download class="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-y-0.5 group-hover:text-primary" />
             </button>
+            <p v-if="exportError" role="alert" class="text-xs text-destructive">{{ t('common.exportFailed') }}</p>
           </div>
 
           <!-- IMPORT TAB -->
@@ -337,6 +338,8 @@ const example = JSON.stringify([{ title: 'Note', category: 'Work', document: '<p
 const source = ref('')
 const busy = ref(false)
 const message = ref('')
+const exportError = ref(false)
+let transferEpoch=0
 
 interface Row {
   changes?: boolean
@@ -385,6 +388,7 @@ watch(
     await nextTick()
     if (isOpen) showDialog()
     else {
+      transferEpoch++
       dialogRef.value?.close()
       releaseScrollLock()
     }
@@ -393,6 +397,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  transferEpoch++
   dialogRef.value?.close()
   releaseScrollLock()
 })
@@ -439,7 +444,11 @@ function statusBadgeClass(status: string) {
   return 'bg-rose-500/12 text-rose-600 dark:text-rose-400'
 }
 
-function download(format: Format | 'page') {
+async function download(format: Format | 'page') {
+  if(busy.value)return
+  const epoch=transferEpoch
+  busy.value=true;exportError.value=false
+  try{
   const items = props.notes.map((note) => {
     const div = document.implementation.createHTMLDocument().createElement('div')
     div.innerHTML = sanitizeNoteHtml(note.description)
@@ -451,7 +460,12 @@ function download(format: Format | 'page') {
       document: format === 'json' ? doc.toJSON() : exportSource(doc, 'html'),
     }
   })
-  const a = document.createElement('a')
+  const save=(blob:Blob,filename:string):Promise<void>|void=>{
+    if(epoch!==transferEpoch||!props.open)return
+    if(typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true)return import('@/lib/mobileTransfer').then(({downloadBlob})=>downloadBlob(blob,filename,{isCurrent:()=>epoch===transferEpoch&&props.open}))
+    const anchor=document.createElement('a');anchor.href=URL.createObjectURL(blob);anchor.download=filename;anchor.click();setTimeout(()=>URL.revokeObjectURL(anchor.href),1000)
+    return
+  }
   if (format === 'page') {
     const page = document.implementation.createHTMLDocument('Notes')
     const charset = page.createElement('meta')
@@ -469,14 +483,12 @@ function download(format: Format | 'page') {
       article.append(body)
       page.body.append(article)
     }
-    a.href = URL.createObjectURL(new Blob(['<!doctype html>', page.documentElement.outerHTML], { type: 'text/html' }))
-    a.download = 'notes.html'
+    await save(new Blob(['<!doctype html>', page.documentElement.outerHTML], { type: 'text/html' }), 'notes.html')
   } else {
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(items, null, 2)], { type: 'application/json' }))
-    a.download = 'notes-' + format + '.json'
+    await save(new Blob([JSON.stringify(items, null, 2)], { type: 'application/json' }), 'notes-' + format + '.json')
   }
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  }catch{if(epoch===transferEpoch)exportError.value=true}
+  finally{busy.value=false}
 }
 
 async function ingestFile(file: File) {

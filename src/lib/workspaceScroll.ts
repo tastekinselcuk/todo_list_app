@@ -4,7 +4,7 @@ export function createWorkspaceScroll(stage: HTMLElement, frame: HTMLElement, na
   let disposed = false, queued = 0, needsMeasure = false, transitioning = false, holdHeight = 0
   let maxScroll = 0, expectedScroll = 0
   const minTopInset = Math.max(0, options.minTopInset || 0)
-  const bottomInset = Math.max(0, options.bottomInset || 0)
+  let bottomInset = Math.max(0, options.bottomInset || 0)
   let headerInset = Math.max(minTopInset, options.headerInset || 0), targetInset = headerInset
   let insetAnimation: { from: number; started: number } | undefined
   let pinned: boolean | undefined, scrolled = false, resetAnchor = false
@@ -127,6 +127,13 @@ export function createWorkspaceScroll(stage: HTMLElement, frame: HTMLElement, na
     refresh()
   }
 
+  function setBottomInset(value: number) {
+    const next = Math.max(0, value || 0)
+    if (next === bottomInset || disposed) return
+    bottomInset = next
+    refresh()
+  }
+
   function reveal(element: HTMLElement, behavior: ScrollBehavior) {
     if (disposed) return
     measure()
@@ -154,7 +161,7 @@ export function createWorkspaceScroll(stage: HTMLElement, frame: HTMLElement, na
   measure()
 
   return {
-    refresh, reset, settle, reveal, setHeaderInset,
+    refresh, reset, settle, reveal, setHeaderInset, setBottomInset,
     dispose() {
       disposed = true
       if (queued) cancelAnimationFrame(queued)

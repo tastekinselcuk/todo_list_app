@@ -89,7 +89,7 @@ onBeforeUnmount(()=>{
      <div class="min-w-0"><h2 class="text-sm font-semibold">{{t('trash.title')}} <span v-if="total" class="ml-1.5 text-xs font-normal tabular-nums text-muted-foreground">{{total}}</span></h2><p class="mt-1 text-[11px] text-muted-foreground">{{spaces.active?.name}} · {{t('trash.hint')}}</p></div>
      <button type="button" data-trash-close class="trash-icon" :disabled="busy" :aria-label="t('common.close')" @click="close"><X class="h-4 w-4" /></button>
     </header>
-    <div class="flex shrink-0 items-center gap-2 border-b border-border/40 px-4 py-3">
+    <div class="trash-toolbar flex shrink-0 items-center gap-2 border-b border-border/40 px-4 py-3">
      <CustomSelect v-model="module" :options="options" :disabled="busy" :aria-label="t('trash.all')" size="sm" class="w-40 shrink-0" />
      <div class="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-xl border border-border/60 bg-background/40 px-2.5"><Search class="h-3.5 w-3.5 shrink-0 text-muted-foreground"/><input v-model="query" :disabled="busy" maxlength="100" :placeholder="t('trash.search')" :aria-label="t('trash.search')" class="min-w-0 flex-1 bg-transparent text-xs outline-none"/></div>
      <button type="button" class="trash-icon" :disabled="busy||loading" :aria-label="t('trash.refresh')" :title="t('trash.refresh')" @click="load()"><RefreshCw class="h-3.5 w-3.5"/></button>
@@ -125,4 +125,18 @@ onBeforeUnmount(()=>{
 .trash-icon{@apply inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-40}
 @media(max-width:479px){.trash-dialog{width:calc(100vw - 16px);height:calc(100dvh - 24px);max-height:calc(100dvh - 24px);border-radius:20px}}
 @media(prefers-reduced-motion:no-preference){.trash-dialog[open],.trash-confirm[open]{animation:trash-appear .18s ease-out}@keyframes trash-appear{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}}
+</style>
+
+<style>
+body:has([data-mobile-app]) .trash-dialog[open]{inset:0;width:100%;max-width:none;height:100dvh;max-height:100dvh;margin:0;border-radius:0;border:0;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body:has([data-mobile-app]) .trash-toolbar{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px}
+body:has([data-mobile-app]) .trash-toolbar>[role=combobox],body:has([data-mobile-app]) .trash-toolbar>:first-child{grid-column:1/-1;width:100%}
+body:has([data-mobile-app]) .trash-toolbar>div{min-height:44px}
+body:has([data-mobile-app]) .trash-toolbar input{font-size:16px;min-width:0}
+body:has([data-mobile-app]) :is(.trash-dialog,.trash-confirm) button{min-height:44px}
+body:has([data-mobile-app]) .trash-icon{min-width:44px;min-height:44px}
+body:has([data-mobile-app]) .trash-list li p:first-child{white-space:normal;overflow-wrap:anywhere}
+body:has([data-mobile-app]) .trash-confirm{max-width:calc(100vw - 24px);max-height:90dvh;overflow-y:auto}
+body:has([data-mobile-app]) .trash-confirm p{white-space:normal;overflow-wrap:anywhere}
+body:has([data-mobile-app]) :is(.trash-dialog,.trash-confirm) button:focus-visible{outline:2px solid hsl(var(--primary));outline-offset:2px}
 </style>

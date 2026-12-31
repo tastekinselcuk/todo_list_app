@@ -1,5 +1,5 @@
 <template>
-  <div class="relative z-10 w-full">
+  <div class="relative z-10 w-full vault-mobile-root" ref="vaultRoot">
     <VaultNotice><div class="workspace-content mx-auto space-y-4">
       <template v-if="!isAuthenticated">
         <form v-if="isOwner" class="workspace-toolbar vault-create-form" @submit.prevent="handleInlineAddSession">
@@ -62,10 +62,12 @@
               :type="showUnlockPassword ? 'text' : 'password'"
               class="secure-field w-full h-11 rounded-xl border border-border/50 bg-background/50 text-foreground px-4 pr-12 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all font-mono tracking-wide"
               :placeholder="$t('secure.enterPasswordPlaceholder')"
+              :aria-label="$t('secure.enterPasswordPlaceholder')"
+              autocomplete="current-password" autocapitalize="none" spellcheck="false"
               required
               autofocus
             />
-            <button type="button" @click="showUnlockPassword = !showUnlockPassword" class="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center hover:bg-muted rounded-lg text-muted-foreground transition-colors">
+            <button type="button" :aria-label="$t(showUnlockPassword?'secure.hidePassword':'secure.showPassword')" :aria-pressed="showUnlockPassword" @click="showUnlockPassword = !showUnlockPassword" class="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center hover:bg-muted rounded-lg text-muted-foreground transition-colors">
               <Eye v-if="showUnlockPassword" class="h-4 w-4" />
               <EyeOff v-else class="h-4 w-4" />
             </button>
@@ -200,6 +202,7 @@ const { t } = useI18n()
 const supabase = useWorkspaceClient(), uiStore = useUIStore()
 const isOwner=computed(()=>supabase.isOwner('secure'))
 const manager=ref<InstanceType<typeof VaultManager>>()
+const vaultRoot=ref<HTMLElement>()
 const showDeleted=ref(false),historyOpen=ref(false),noteHistory=ref<{id:string;saved_at:string}[]>([])
 const visibleNotes=computed(()=>secureNotes.value.filter(note=>showDeleted.value?note.deleted_at&&Date.parse(note.deleted_at)>Date.now()-30*86400000:!note.deleted_at))
 function openManagement(){if(currentSession.value&&isOwner.value)manager.value?.open(isRecoverableVault(currentSession.value.password_hash)?'password':'upgrade',currentSession.value)}
@@ -273,12 +276,13 @@ const loadPasswordSessions = async () => {
 }
 const loadSecureNotes = async () => {
   const session = currentSession.value, key = vaultKey.value, epoch = lockEpoch,ticket=++noteLoad
-  if (!session) return
+  if (!session || !key) return
   const rows = await fetchRows(session.id)
-  const decoded = key ? await Promise.all(rows.map(async row => {
+  if(epoch!==lockEpoch || ticket!==noteLoad || currentSession.value?.id!==session.id)return
+  const decoded = await Promise.all(rows.map(async row => {
     if (!row.encrypted_payload) throw new Error('VAULT_INVALID_DATA')
     return { ...row, ...await decryptVaultValue<ReturnType<typeof sensitive>>(key, row.encrypted_payload, session.id + ':' + row.id) }
-  })) : rows
+  }))
   if (epoch === lockEpoch && ticket===noteLoad && currentSession.value?.id === session.id) secureNotes.value = decoded
 }
 const handleInlineAddSession = () => {
@@ -306,6 +310,7 @@ const authenticate = async () => {
     if (epoch !== lockEpoch || selectedSessionForUnlock.value?.id !== session.id) return
     currentSession.value = session; vaultKey.value = key; isAuthenticated.value = true
     await loadSecureNotes()
+    if(epoch!==lockEpoch)return
     const index = passwordSessions.value.findIndex(s => s.id === session.id)
     if (index !== -1) passwordSessions.value[index] = session
     closeUnlockDialog()
@@ -411,17 +416,32 @@ useModuleLoad(loadPasswordSessions)
 let lastActivity=Date.now(),hiddenAt=0,active=true,lockTimer:ReturnType<typeof setInterval>|undefined
 const touch=()=>{lastActivity=Date.now()}
 const checkLock=()=>{if(active&&(Date.now()-lastActivity>=300000||(hiddenAt>0&&Date.now()-hiddenAt>=60000))){lockVault();lastActivity=Date.now()}}
-const visibility=()=>{if(document.hidden){hiddenAt=Date.now()}else{checkLock();hiddenAt=0}}
+let nativeObserver:MutationObserver|undefined
+const nativeVault=()=>!!vaultRoot.value?.closest('[data-mobile-app]')
+const nativeBackgroundChanged=()=>{
+  if(nativeVault()&&document.documentElement.dataset.mobileActive==='false'&&active)lockVault()
+}
+const visibility=()=>{
+  if(document.hidden){hiddenAt=Date.now();if(nativeVault())lockVault()}
+  else{checkLock();hiddenAt=0}
+}
+const nativeResume=()=>{if(nativeVault()&&active){lockVault();void loadPasswordSessions();lastActivity=Date.now()}}
 onMounted(()=>{
   document.addEventListener('pointerdown',touch,{passive:true});document.addEventListener('keydown',touch);document.addEventListener('visibilitychange',visibility)
   document.addEventListener('wheel',touch,{passive:true});window.addEventListener('pagehide',pageHide)
+  if(nativeVault()){
+    if(typeof window.MutationObserver==='function'){nativeObserver=new window.MutationObserver(nativeBackgroundChanged);nativeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-mobile-active']})}
+    window.addEventListener('pomodolist:mobile-resume',nativeResume)
+    nativeBackgroundChanged()
+    if(document.hidden)lockVault()
+  }
   hiddenAt=document.hidden?Date.now():0
   lockTimer=setInterval(checkLock,1000)
 })
 onActivated(()=>{active=true;lastActivity=Date.now()})
 onDeactivated(()=>{active=false;lockVault()})
 const pageHide=()=>lockVault()
-onBeforeUnmount(()=>{active=false;if(lockTimer)clearInterval(lockTimer);document.removeEventListener('pointerdown',touch);document.removeEventListener('keydown',touch);document.removeEventListener('visibilitychange',visibility);document.removeEventListener('wheel',touch);window.removeEventListener('pagehide',pageHide);lockVault()})
+onBeforeUnmount(()=>{active=false;nativeObserver?.disconnect();window.removeEventListener('pomodolist:mobile-resume',nativeResume);if(lockTimer)clearInterval(lockTimer);document.removeEventListener('pointerdown',touch);document.removeEventListener('keydown',touch);document.removeEventListener('visibilitychange',visibility);document.removeEventListener('wheel',touch);window.removeEventListener('pagehide',pageHide);lockVault()})
 </script>
 
 <style scoped>
@@ -460,4 +480,13 @@ onBeforeUnmount(()=>{active=false;if(lockTimer)clearInterval(lockTimer);document
 .secure-type-select :deep(.select-trigger) { height:40px; min-height:40px; font-size:13px; font-weight:400; }
 .vault-submit { @apply inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-40; }
 @media(max-width:639px){.vault-record-dialog{width:calc(100vw - 24px)}.vault-dialog-layout{max-height:calc(100dvh - 32px)}.vault-dialog-header,.vault-dialog-footer{padding:14px 16px}.vault-dialog-body{padding:16px}}
+
+:global(html[data-mobile-active="false"] [data-mobile-app] .vault-mobile-root) { visibility:hidden; }
+:global([data-mobile-app] .vault-mobile-root button) { min-height:44px; }
+:global([data-mobile-app] .vault-mobile-root .vault-icon) { min-width:44px; }
+:global([data-mobile-app] .vault-mobile-root input),
+:global([data-mobile-app] .vault-mobile-root textarea),
+:global([data-mobile-app] .vault-mobile-root .select-trigger) { min-height:44px; font-size:16px; }
+:global([data-mobile-app] .vault-mobile-root input[type="checkbox"]) { min-width:24px; min-height:24px; }
+:global([data-mobile-app] .vault-mobile-root .vault-dialog) { max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - max(16px,env(safe-area-inset-bottom))); width:calc(100vw - 16px); }
 </style>

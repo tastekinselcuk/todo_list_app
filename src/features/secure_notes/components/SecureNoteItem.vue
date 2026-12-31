@@ -61,11 +61,12 @@ const uiStore = useUIStore()
 const { t } = useI18n()
 
 const isExpanded=ref(false),showPassword=ref(false)
+let copyGeneration=0
 let maskTimer:ReturnType<typeof setTimeout>|undefined
 watch(showPassword,visible=>{if(maskTimer)clearTimeout(maskTimer);if(visible)maskTimer=setTimeout(()=>showPassword.value=false,30000)})
-onBeforeUnmount(()=>{if(maskTimer)clearTimeout(maskTimer)})
+onBeforeUnmount(()=>{copyGeneration++;if(maskTimer)clearTimeout(maskTimer)})
 watch(isExpanded,open=>{if(!open)showPassword.value=false})
-watch(()=>props.note,()=>{showPassword.value=false},{deep:true})
+watch(()=>props.note,()=>{copyGeneration++;showPassword.value=false},{deep:true})
 
 const safeUrl = computed(() => {
   try { const url = new URL(props.note.url || ''); return ['https:', 'http:'].includes(url.protocol) ? url.href : '' } catch { return '' }
@@ -73,7 +74,12 @@ const safeUrl = computed(() => {
 
 const copyToClipboard = async (text: string) => {
   try {
-    await navigator.clipboard.writeText(text)
+    const epoch=copyGeneration
+    if(typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true){
+      const {copyText}=await import('@/lib/mobileTransfer')
+      if(epoch!==copyGeneration)return
+      await copyText(text,{sensitive:true})
+    }else await navigator.clipboard.writeText(text)
     uiStore.addToast(t('secure.copySuccess'), 'success')
   } catch (e) {
     uiStore.addToast(t('secure.copyFailed'), 'error')
@@ -87,4 +93,9 @@ const copyToClipboard = async (text: string) => {
 .vault-note-icon { @apply inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30; }
 .vault-detail { @apply flex min-w-0 items-center gap-2 rounded-xl border border-border/45 bg-background/30 px-3 py-2; }
 @media(max-width:639px){.vault-note-icon{width:26px;height:28px}}
+
+:global([data-mobile-app] .vault-note-icon) { min-width:44px; min-height:44px; }
+:global([data-mobile-app] .vault-note-summary > div) { flex-wrap:wrap; }
+:global([data-mobile-app] .vault-note-summary > div > div) { margin-left:auto; }
+:global([data-mobile-app] .vault-note a) { min-height:44px; }
 </style>

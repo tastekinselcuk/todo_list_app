@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>Pomodolist — timer and completed task</title>
+  <rect width="1024" height="1024" fill="#465668"/>
+  <g fill="none" stroke="#FAFBFC" stroke-width="49" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M445 204h134M512 204v54"/>
+    <circle cx="512" cy="529" r="276"/>
+    <path d="m393 529 79 79 158-158" stroke="#DDEBE2" stroke-width="58"/>
+  </g>
+</svg>

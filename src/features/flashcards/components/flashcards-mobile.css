@@ -1,0 +1,21 @@
+/* Native shell only; keep current desktop deck and 3D card behavior. */
+body:has([data-mobile-app]) :is(.flashcards-view,.flashcards-test,.flashcards-memory) :is(button,input){min-height:44px}
+body:has([data-mobile-app]) :is(.flashcards-view,.flashcards-test,.flashcards-memory) :is(button,input):focus-visible{outline:2px solid hsl(var(--primary));outline-offset:2px}
+body:has([data-mobile-app]) .flashcards-view input,body:has([data-mobile-app]) .flashcards-test input{font-size:16px;min-width:0}
+body:has([data-mobile-app]) .flashcards-view .workspace-card-grid{grid-template-columns:minmax(0,1fr)}
+body:has([data-mobile-app]) .flashcards-view .workspace-card button{opacity:1;min-width:44px}
+body:has([data-mobile-app]) .flashcards-view .workspace-card{transform:none}
+body:has([data-mobile-app]) .flashcards-view .flashcard-study-item{height:auto;min-height:150px}
+body:has([data-mobile-app]) .mobile-deck-title{overflow-wrap:anywhere}
+body:has([data-mobile-app]) .mobile-flashcard-face{padding:12px;border-radius:16px;color:hsl(var(--foreground));background:hsl(var(--card));min-height:150px;display:flex;flex-direction:column}
+body:has([data-mobile-app]) .mobile-flashcard-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px}
+body:has([data-mobile-app]) .mobile-flashcard-toolbar button{display:grid;place-items:center;border-radius:10px;color:hsl(var(--muted-foreground))}
+body:has([data-mobile-app]) .mobile-flashcard-content{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;text-align:center;flex:1;width:100%;min-height:88px;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:600;border-radius:12px;background:hsl(var(--muted)/.3)}
+body:has([data-mobile-app]) .mobile-flashcard-content[aria-pressed=true]{background:hsl(var(--primary)/.08);color:hsl(var(--primary))}
+body:has([data-mobile-app]) .flashcards-test .flashcard-question{width:100%;overflow-wrap:anywhere}
+body:has([data-mobile-app]) .flashcards-test .flashcard-answer{min-width:0}
+body:has([data-mobile-app]) .flashcards-memory .memory-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+body:has([data-mobile-app]) .flashcards-memory .memory-grid button{height:144px;min-width:0}
+body:has([data-mobile-app]) .flashcards-memory .memory-grid button span{overflow-wrap:anywhere}
+@media(prefers-reduced-motion:reduce){body:has([data-mobile-app]) .flashcards-memory .transform-style-3d{transition:none}body:has([data-mobile-app]) .flashcards-memory .shake{animation:none}}
+body:has([data-mobile-app]) .flashcards-memory .memory-grid button .rotate-y-180>span{-webkit-line-clamp:unset;display:block;max-height:100%;overflow-y:auto;overscroll-behavior:contain;white-space:pre-wrap}

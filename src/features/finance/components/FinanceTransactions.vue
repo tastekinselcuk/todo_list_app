@@ -49,7 +49,7 @@
       >
         <time :datetime="row.occurred_on" class="hidden text-xs tabular-nums text-muted-foreground md:block">{{ shortDate(row.occurred_on) }}</time>
 
-        <div class="flex min-w-0 items-center justify-between gap-2 md:contents">
+        <div class="finance-transaction-row flex min-w-0 items-center justify-between gap-2 md:contents">
           <button
             type="button"
             class="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 sm:gap-3"
@@ -81,7 +81,7 @@
             </span>
           </button>
 
-          <div class="flex shrink-0 items-center gap-1.5 md:hidden">
+          <div class="finance-mobile-row-actions flex shrink-0 items-center gap-1.5 md:hidden">
             <span
               class="text-right text-[13px] font-semibold tabular-nums"
               :class="row.kind==='income'?'text-emerald-700 dark:text-emerald-400':'text-rose-700 dark:text-rose-400'"
@@ -97,7 +97,7 @@
             <button
               type="button"
               class="finance-icon !h-7 !w-7 hover:!bg-destructive/10 hover:!text-destructive"
-              :disabled="store.saving"
+              :disabled="store.saving || offline"
               :aria-label="`${t('common.delete')}: ${entryName(row)}`"
               :title="t('common.delete')"
               @click="$emit('remove',row)"
@@ -129,7 +129,7 @@
           <button
             type="button"
             class="finance-icon !h-7 !w-7 hover:!bg-destructive/10 hover:!text-destructive"
-            :disabled="store.saving"
+            :disabled="store.saving || offline"
             :aria-label="`${t('common.delete')}: ${entryName(row)}`"
             :title="t('common.delete')"
             @click="$emit('remove',row)"
@@ -156,7 +156,7 @@ import { ArrowDownLeft, ArrowUpRight, Pencil, ReceiptText, Repeat2, Trash2, X } 
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import { useFinanceStore } from '../stores/finance'
 import { money, type FinanceTransaction } from '../lib/finance'
-defineProps<{monthLabel?:string}>()
+defineProps<{monthLabel?:string;offline?:boolean}>()
 defineEmits<{edit:[row:FinanceTransaction];remove:[row:FinanceTransaction]}>()
 const store=useFinanceStore(),{t,locale}=useI18n()
 function clear(){void store.setFilters({search:'',kind:'',category:'',recurring:''})}
@@ -169,3 +169,11 @@ const format=(value:number)=>money(value,store.summary?.currency || 'TRY',locale
 const shortDate=(day:string)=>new Date(`${day}T12:00:00Z`).toLocaleDateString(locale.value,{day:'2-digit',month:'short',timeZone:'UTC'})
 const entryName=(row:FinanceTransaction)=>['income','expense'].includes(row.title)?t(`finance.${row.kind}`):row.title
 </script>
+
+<style scoped>
+@media(max-width:639px){
+ :global([data-mobile-app] .finance-transaction-row) { flex-wrap:wrap; }
+ :global([data-mobile-app] .finance-mobile-row-actions) { width:100%; justify-content:flex-end; flex-wrap:wrap; }
+ :global([data-mobile-app] .finance-mobile-row-actions > span) { margin-right:auto; min-width:0; overflow-wrap:anywhere; }
+}
+</style>

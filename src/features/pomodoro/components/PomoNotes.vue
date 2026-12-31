@@ -64,7 +64,7 @@ async function save() {
 }
 async function copy(task:PomoTask) {
   menu.value=null
-  try{await navigator.clipboard.writeText(task.title);ui.addToast(t('pomoNotes.copied'),'success')}
+  try{await (typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true?(await import('@/lib/mobileTransfer')).copyText(task.title):navigator.clipboard.writeText(task.title));ui.addToast(t('pomoNotes.copied'),'success')}
   catch{ui.addToast(t('pomoNotes.copyFailed'),'error')}
 }
 async function remove(task:PomoTask) {

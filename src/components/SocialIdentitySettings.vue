@@ -377,7 +377,7 @@ async function copyHandle() {
   const handle = formatHandle(profileStore.profile?.username)
   if (!handle) return
   try {
-    await navigator.clipboard.writeText(handle)
+    await (typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true?(await import('@/lib/mobileTransfer')).copyText(handle):navigator.clipboard.writeText(handle))
     handleCopied.value = true
     clearTimeout(copyTimer)
     copyTimer = setTimeout(() => {

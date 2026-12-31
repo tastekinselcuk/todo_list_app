@@ -1,7 +1,7 @@
 <template>
   <article ref="itemRef" :data-search-record="todo.id" :data-shared-editing="isEditing && canWrite" class="workspace-card note-card group/item relative w-full" :class="{ 'is-complete': todo.completed }" @click="onCardClick">
     <div class="note-summary">
-      <button v-if="canWrite" type="button" class="note-drag-handle" :class="{ 'drag-handle':!disabled && !saving && !mediaBusy && !isOpen }" :disabled="disabled || saving || mediaBusy || isOpen" :aria-label="`${t('todo.dragToReorder')}: ${todo.title}`" :title="t('todo.reorderHint')" aria-keyshortcuts="ArrowUp ArrowDown" @click.stop @keydown.up.stop.prevent="$emit('move', -1)" @keydown.down.stop.prevent="$emit('move', 1)"><GripVertical class="h-4 w-4" /></button>
+      <button v-if="canWrite" type="button" class="note-drag-handle" :class="{ 'drag-handle':!mobileBuild && !disabled && !saving && !mediaBusy && !isOpen }" :disabled="disabled || saving || mediaBusy || isOpen" :aria-label="`${t('todo.dragToReorder')}: ${todo.title}`" :title="t('todo.reorderHint')" aria-keyshortcuts="ArrowUp ArrowDown" :aria-expanded="mobileBuild ? mobileReorderOpen : undefined" @click.stop="mobileBuild && (mobileReorderOpen = !mobileReorderOpen)" @keydown.up.stop.prevent="$emit('move', -1)" @keydown.down.stop.prevent="$emit('move', 1)"><GripVertical class="h-4 w-4" /></button>
       <div class="note-content">
         <button ref="openButtonRef" type="button" class="note-heading" :class="{ 'line-through':todo.completed }" :aria-label="`${t('todo.viewNote')}: ${todo.title}`" aria-haspopup="dialog" :aria-expanded="isOpen" :disabled="disabled || saving || mediaBusy" :title="todo.title" @click.stop="onCardClick()">{{ todo.title }}</button>
         <span v-if="todo.pinned" class="ml-2 text-[10px] text-primary">{{ t('notesPlus.pinned') }}</span>
@@ -12,6 +12,11 @@
         <button v-if="canWrite && !isOpen" type="button" :disabled="disabled || saving" class="note-icon" :aria-label="t('todo.editTask')" :title="t('todo.editTask')" @click="startEdit"><Pencil class="h-[15px] w-[15px]" /></button>
         <button v-if="canWrite" type="button" :disabled="disabled || saving || mediaBusy" class="note-icon delete-action" :aria-label="t('todo.deleteTask')" :title="t('todo.deleteTask')" @click="$emit('delete')"><Trash2 class="h-[15px] w-[15px]" /></button>
       </div>
+    </div>
+    <div v-if="mobileBuild && mobileReorderOpen && canWrite && !isOpen" class="mobile-note-order" role="group" :aria-label="t('todo.dragToReorder')" @click.stop>
+      <button type="button" :disabled="disabled || saving || mediaBusy" :aria-label="locale==='tr'?'Yukarı taşı':'Move up'" @click="$emit('move', -1)"><ChevronUp :size="19" />{{ locale==='tr'?'Yukarı':'Up' }}</button>
+      <button type="button" :disabled="disabled || saving || mediaBusy" :aria-label="locale==='tr'?'Aşağı taşı':'Move down'" @click="$emit('move', 1)"><ChevronDown :size="19" />{{ locale==='tr'?'Aşağı':'Down' }}</button>
+      <button type="button" :aria-label="t('common.close')" @click="mobileReorderOpen=false"><X :size="19" /></button>
     </div>
     <Teleport to="body">
       <dialog ref="editDialogRef" class="note-edit-dialog" :closedby="saving || mediaBusy || categorySaving ? 'none' : 'closerequest'" :aria-label="isEditing ? t('todo.editTask') : todo.title" @dblclick="event=>{if(isDialogBackdropDoubleClick(event))leaveEditing()}" @keydown.esc.stop.prevent="leaveEditing" @cancel.prevent="leaveEditing" @close="onEditDialogClosed">
@@ -78,7 +83,7 @@
 <script setup lang="ts">
 import { useModuleAccess } from '@/lib/workspaceScope'
 import { ref, watch, computed, nextTick, defineAsyncComponent, onBeforeUnmount, onActivated, onDeactivated } from 'vue'
-import { Check, GripVertical, Trash2, Pencil, Copy, Loader2, X } from 'lucide-vue-next'
+import { Check, GripVertical, Trash2, Pencil, Copy, Loader2, X, ChevronUp, ChevronDown } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import type { Todo } from '@/features/todos/stores/todo'
 import { useTodoStore, TODO_TITLE_MAX_LENGTH } from '@/features/todos/stores/todo'
@@ -130,6 +135,7 @@ onActivated(()=>{moduleActive=true})
 onDeactivated(()=>{editForm.value={...props.todo};editConflict.value=false;draftRefreshed.value=false;moduleActive=false;dialogEpoch++;isEditing.value=false;isOpen.value=false;categoryOpen.value=false;categorySaving.value=false;closeEditorDialog()})
 
 const isOpen = ref(false), isEditing = ref(false)
+const mobileBuild = import.meta.env.MODE === 'mobile', mobileReorderOpen = ref(false)
 const categoryOpen=ref(false),categorySaving=ref(false)
 const editConflict = ref(false), draftRefreshed = ref(false), saving = ref(false), mediaBusy = ref(false)
 const editForm = ref<Todo>({ ...props.todo })
@@ -305,7 +311,7 @@ const refreshDraftVersion = async () => {
 
 async function copyNote(){
   try{
-    await navigator.clipboard.writeText([props.todo.title,descriptionText(props.todo.description)].filter(Boolean).join('\n\n'))
+    await (typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true?(await import('@/lib/mobileTransfer')).copyText([props.todo.title,descriptionText(props.todo.description)].filter(Boolean).join('\n\n')):navigator.clipboard.writeText([props.todo.title,descriptionText(props.todo.description)].filter(Boolean).join('\n\n')))
     uiStore.addToast(t('todo.noteCopied'),'success')
   }catch{uiStore.addToast(t('todo.copyFailed'),'error')}
 }

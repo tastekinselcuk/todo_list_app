@@ -1,12 +1,12 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript')
 const {parse,compileScript}=require('@vue/compiler-sfc'),vue=require('vue')
-function fixture(transactionTitle='Atıştırmalık'){
- const {JSDOM}=require('jsdom'),dom=new JSDOM('<main></main>',{url:'http://localhost/'}),doc=dom.window.document,runtime=require('@vue/runtime-dom')
+function fixture(transactionTitle='Atıştırmalık',mobile=false){
+ const {JSDOM}=require('jsdom'),dom=new JSDOM(mobile?'<main data-mobile-app></main>':'<main></main>',{url:'http://localhost/'}),doc=dom.window.document,runtime=require('@vue/runtime-dom')
  dom.window.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','')}
  dom.window.HTMLDialogElement.prototype.close=function(){if(this.open){this.removeAttribute('open');queueMicrotask(()=>this.dispatchEvent(new dom.window.Event('close')))}}
  const renderer=vue.createRenderer({...runtime.nodeOps,patchProp:runtime.patchProp,createElement:(tag,ns)=>ns==='svg'?doc.createElementNS('http://www.w3.org/2000/svg',tag):doc.createElement(tag),createText:text=>doc.createTextNode(text),createComment:text=>doc.createComment(text),querySelector:selector=>doc.querySelector(selector),insertStaticContent(content,parent,anchor){const template=doc.createElement('template');template.innerHTML=content;const first=template.content.firstChild,last=template.content.lastChild;parent.insertBefore(template.content,anchor);return[first,last]}})
  const deps={vue,'@/lib/workspaceScope':{useModuleLoad(){}},'@/lib/workspaceNavigation':{workspaceNavigationKey:Symbol(),workspaceActiveViewKey:Symbol()},'@/stores/workspaces':{useWorkspacesStore:()=>({sessionKey:'one'})},'@/stores/ui':{useUIStore:()=>({showConfirm:async()=>true})}}
- const evaluate=source=>{const exports={};vm.compileFunction(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,['exports','require','document','window','crypto'])(exports,name=>deps[name]||require(name),doc,dom.window,require('node:crypto').webcrypto);return exports}
+ const evaluate=source=>{const exports={};vm.compileFunction(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,['exports','require','document','window','crypto','navigator'])(exports,name=>deps[name]||require(name),doc,dom.window,require('node:crypto').webcrypto,dom.window.navigator);return exports}
  deps['@/features/secure_notes/lib/messages']=evaluate(fs.readFileSync('src/features/secure_notes/lib/messages.ts','utf8'))
  deps['@/lib/mfaMessages']=evaluate(fs.readFileSync('src/lib/mfaMessages.ts','utf8'))
  const tr=evaluate(fs.readFileSync('src/locales/tr.ts','utf8')).default
@@ -119,5 +119,25 @@ test('transaction descriptions enforce the existing 40-character limit without t
   f.input(edit,'x'.repeat(41))
   dialog.querySelector('form').dispatchEvent(new f.dom.window.Event('submit',{bubbles:true,cancelable:true}));await f.flush()
   assert.equal(f.actions.at(-1)[4].title,'x'.repeat(41))
+ }finally{f.close()}
+})
+
+test('mobile finance remains online-only, retains the decimal draft and blocks submitting offline',async()=>{
+ const f=fixture('Atıştırmalık',true)
+ try{
+  const form=f.doc.querySelector('main form')
+  f.input(form.querySelector('input[aria-label="Tutar"]'),'1300,25')
+  f.doc.documentElement.dataset.mobileNetwork='offline'
+  f.dom.window.dispatchEvent(new f.dom.window.Event('pomodolist:mobile-network'));await f.flush()
+  assert.match(f.doc.body.textContent,/Çevrimdışısınız/)
+  assert.ok(form.querySelector('button[type="submit"]').disabled)
+  form.dispatchEvent(new f.dom.window.Event('submit',{bubbles:true,cancelable:true}));await f.flush()
+  assert.equal(f.actions.some(action=>['mutate','budget','category','schedule'].includes(action[0])),false)
+  assert.equal(form.querySelector('input[aria-label="Tutar"]').value,'1300,25')
+  f.doc.documentElement.dataset.mobileNetwork='online'
+  f.dom.window.dispatchEvent(new f.dom.window.Event('pomodolist:mobile-network'));await f.flush()
+  assert.equal(form.querySelector('button[type="submit"]').disabled,false)
+  form.dispatchEvent(new f.dom.window.Event('submit',{bubbles:true,cancelable:true}));await f.flush()
+  assert.equal(f.actions.find(action=>action[0]==='mutate')[4].amount,1300.25)
  }finally{f.close()}
 })

@@ -53,3 +53,6 @@ test-results/
 *.njsproj
 *.sln
 *.sw?
+
+# Native generated web bundle
+dist-mobile/

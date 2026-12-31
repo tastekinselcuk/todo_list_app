@@ -1,5 +1,5 @@
 <template>
-  <div class="profile-page page-width-transition mx-auto flex w-full min-w-0 max-w-[98%] flex-col gap-5 pb-4">
+  <div ref="profileRoot" class="profile-page page-width-transition mx-auto flex w-full min-w-0 max-w-[98%] flex-col gap-5 pb-4">
     <div v-if="loading" class="flex min-h-80 items-center justify-center rounded-[20px] border border-border/60 bg-card/80">
       <Loader2 class="h-5 w-5 animate-spin text-muted-foreground" />
     </div>
@@ -168,6 +168,11 @@
           </div>
         </div>
 
+        <div v-if="mobileProfile && repositioningCover && isOwnerView" data-mobile-cover-position class="mobile-profile-position">
+          <label>Yatay kadraj <input type="range" min="0" max="100" v-model.number="draftCoverFocalX" /></label>
+          <label>Dikey kadraj <input type="range" min="0" max="100" v-model.number="draftCoverFocalY" /></label>
+        </div>
+
         <!-- Open Identity Row -->
         <div class="flex flex-col gap-3.5 px-2 sm:flex-row sm:items-start sm:gap-5 sm:px-5">
           <!-- Overlapping Circular Avatar -->
@@ -193,6 +198,7 @@
             <!-- Inline Circular Avatar Edit Overlay -->
             <div
               v-if="editing"
+              data-profile-avatar-actions
               class="absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-full bg-black/55 p-2 opacity-100 backdrop-blur-[1px] transition-opacity sm:opacity-0 sm:group-hover/avatar:opacity-100 sm:focus-within:opacity-100"
             >
               <button
@@ -521,6 +527,8 @@
           <!-- Unified Showcase Grid (5-tile Bento OR 3-col Expanded; supports live in-frame drag repositioning) -->
           <div
             v-else
+            class="mobile-profile-gallery"
+            :data-profile-gallery-editing="editing ? 'true' : undefined"
             :class="galleryExpanded ? 'grid grid-cols-2 gap-2.5 sm:grid-cols-3' : 'grid h-[290px] grid-cols-12 grid-rows-2 gap-2.5 sm:h-[330px]'"
           >
             <div
@@ -623,6 +631,10 @@
                 </span>
               </template>
             </div>
+          </div>
+          <div v-if="mobileProfile && editing && repositioningPhotoId && selectedDraftPhoto" data-mobile-gallery-position class="mobile-profile-position">
+            <label>Yatay kadraj <input type="range" min="0" max="100" :value="selectedDraftPhoto.focal_x" @input="setMobilePhotoPosition('x',$event)" /></label>
+            <label>Dikey kadraj <input type="range" min="0" max="100" :value="selectedDraftPhoto.focal_y" @input="setMobilePhotoPosition('y',$event)" /></label>
           </div>
         </section>
 
@@ -742,6 +754,7 @@ const bannerToneClasses: Record<AvatarTone, string> = {
   rose: 'bg-gradient-to-br from-rose-500/25 via-primary/15 to-muted/50',
 }
 
+const profileRoot=ref<HTMLElement|null>(null), mobileProfile=ref(false)
 const loading = ref(false)
 const saving = ref(false)
 const savingAll = ref(false)
@@ -846,7 +859,7 @@ async function copyProfileLink() {
   const path = profile.value.username ? `/@${profile.value.username}` : `/u/${profile.value.id}`
   const shareUrl = `${window.location.origin}${path}`
   try {
-    await navigator.clipboard.writeText(shareUrl)
+    await (typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true?(await import('@/lib/mobileTransfer')).copyText(shareUrl):navigator.clipboard.writeText(shareUrl))
     ui.addToast('Profil bağlantısı kopyalandı.', 'success')
   } catch {
     ui.addToast('Bağlantı kopyalanamadı.', 'error')
@@ -1054,6 +1067,15 @@ function centerDraftPhoto(photoId: string) {
   draftPhotos.value = draftPhotos.value.map((photo) =>
     photo.id === photoId ? { ...photo, focal_x: 50, focal_y: 50, focalDirty: photo.file ? false : true } : photo,
   )
+}
+
+const selectedDraftPhoto=computed(()=>draftPhotos.value.find(photo=>photo.id===repositioningPhotoId.value))
+function setMobilePhotoPosition(axis:'x'|'y',event:Event){
+  if(!editing.value||!isOwnerView.value||!repositioningPhotoId.value||savingAll.value)return
+  const value=clampFocal(Number((event.target as HTMLInputElement).value))
+  if(!Number.isFinite(value))return
+  const photoId=repositioningPhotoId.value
+  draftPhotos.value=draftPhotos.value.map(photo=>photo.id===photoId?{...photo,[axis==='x'?'focal_x':'focal_y']:value,focalDirty:photo.file?false:true}:photo)
 }
 
 function startPhotoDrag(event: PointerEvent, photo: DraftPhoto) {
@@ -1408,8 +1430,24 @@ function handlePreviewEscape(event: KeyboardEvent) {
   }
 }
 
+function handleProfileMobileBack(event:Event){
+  if(!mobileProfile.value||event.defaultPrevented||!profileRoot.value?.isConnected)return
+  if(document.querySelector('[data-profile-photo-lightbox]'))return
+  if(cropModalOpen.value){event.preventDefault();closeCropModal();return}
+  if(moreMenuOpen.value){event.preventDefault();moreMenuOpen.value=false;return}
+  if(previewAsVisitor.value){event.preventDefault();previewAsVisitor.value=false;return}
+  if(repositioningCover.value||repositioningPhotoId.value){event.preventDefault();repositioningCover.value=false;repositioningPhotoId.value=null;return}
+  if(editing.value){
+    event.preventDefault()
+    if(savingAll.value)return
+    if(!hasDraftChanges.value)cancelEditing()
+    else ui.addToast('Düzenlemeleri kaydedebilir veya Vazgeç ile kapatabilirsin.','info')
+  }
+}
 onMounted(() => {
+  mobileProfile.value=Boolean(profileRoot.value?.closest('[data-mobile-app]'))
   if (typeof window !== 'undefined') {
+    window.addEventListener('pomodolist:mobile-back',handleProfileMobileBack)
     window.addEventListener('keydown', handlePreviewEscape)
   }
 })
@@ -1417,8 +1455,27 @@ onMounted(() => {
 onBeforeUnmount(() => {
   if (typeof window !== 'undefined') {
     window.removeEventListener('keydown', handlePreviewEscape)
+    window.removeEventListener('pomodolist:mobile-back',handleProfileMobileBack)
   }
   closeCropModal()
   revokeAllBlobUrls()
 })
 </script>
+
+<style>
+[data-mobile-app] .profile-page :is(button,label:has(input[type=file])){min-height:44px}
+[data-mobile-app] .profile-page :is(button,input,textarea):focus-visible{outline:2px solid hsl(var(--primary));outline-offset:2px}
+[data-mobile-app] .profile-page :is(input:not([type=file]):not([type=range]),textarea){font-size:16px;min-height:44px}
+[data-mobile-app] .profile-page h1{white-space:normal;overflow-wrap:anywhere}
+[data-mobile-app] .profile-page [data-profile-avatar-actions]{position:static;border-radius:12px;background:hsl(var(--card));opacity:1;backdrop-filter:none;padding:4px;flex-direction:row;flex-wrap:wrap}
+[data-mobile-app] .profile-page [data-profile-avatar-actions] button{min-width:44px;min-height:44px;background:hsl(var(--muted));color:hsl(var(--foreground))}
+[data-mobile-app] .profile-page [data-profile-avatar-actions] button[aria-label="Fotoğrafı kaldır"]{color:hsl(var(--destructive))}
+[data-mobile-app] .profile-page [data-profile-gallery-editing=true]{display:grid;height:auto;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto;gap:8px}
+[data-mobile-app] .profile-page [data-profile-gallery-editing=true]>div{grid-column:auto!important;grid-row:auto!important;aspect-ratio:4/3}
+[data-mobile-app] .profile-page [data-profile-gallery-editing=true] button{opacity:1;min-width:44px}
+[data-mobile-app] .profile-page .mobile-profile-position{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px;margin:6px 0;border:1px solid hsl(var(--border));border-radius:12px;font-size:12px;color:hsl(var(--muted-foreground));background:hsl(var(--card))}
+[data-mobile-app] .profile-page .mobile-profile-position label{display:flex;flex-direction:column;min-width:0}
+[data-mobile-app] .profile-page .mobile-profile-position input{min-height:44px;width:100%;accent-color:hsl(var(--primary))}
+[data-mobile-app] .profile-page [data-mobile-cover-position]+div>div:first-child{margin-top:0}
+[data-mobile-app] .profile-page .mobile-profile-gallery [class*="group-hover:opacity-100"]{opacity:1}
+</style>

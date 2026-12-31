@@ -1,6 +1,6 @@
 <template>
-  <article class="workspace-card group/task flex w-full items-center gap-3 px-3.5 py-3 transition-colors" :class="done?'bg-muted/20':'bg-card/30 hover:bg-background/40'">
-    <button type="button" :disabled="!canWrite || busy" class="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-default" :class="done?'border-primary bg-primary':'border-muted-foreground/40 hover:border-primary/50'" :aria-label="t(done?'periodicTasks.undo':'periodicTasks.complete')" :aria-pressed="done" @click="$emit('toggle',task.id)"><Check v-if="done" class="h-3 w-3 text-primary-foreground" /></button>
+  <article class="routine-mobile-card workspace-card group/task flex w-full items-center gap-3 px-3.5 py-3 transition-colors" :class="done?'bg-muted/20':'bg-card/30 hover:bg-background/40'">
+    <button type="button" :disabled="!canWrite || busy" class="routine-mobile-check flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-default" :class="done?'border-primary bg-primary':'border-muted-foreground/40 hover:border-primary/50'" :aria-label="t(done?'periodicTasks.undo':'periodicTasks.complete')" :aria-pressed="done" @click="$emit('toggle',task.id)"><Check v-if="done" class="h-3 w-3 text-primary-foreground" /></button>
     <div class="min-w-0 flex-1">
       <button type="button" :disabled="!canWrite || busy" class="w-full min-w-0 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-default" @click="$emit('toggle',task.id)"><p class="break-words text-sm font-medium leading-snug" :class="done?'text-muted-foreground line-through':'text-foreground'">{{ task.title }}</p></button>
       <p v-if="plainNotes" class="mt-1 line-clamp-2 text-xs text-muted-foreground">{{ plainNotes }}</p>
@@ -10,7 +10,7 @@
         <Mail v-if="task.notify_email" class="h-3 w-3" :aria-label="t('periodicTasks.notifyEmail')" :title="t('periodicTasks.notifyEmail')" />
       </div>
     </div>
-    <div v-if="canWrite" class="flex shrink-0 items-center gap-0.5 transition-opacity sm:opacity-0 sm:group-hover/task:opacity-100 sm:group-focus-within/task:opacity-100">
+    <div v-if="canWrite" class="routine-mobile-actions flex shrink-0 items-center gap-0.5 transition-opacity sm:opacity-0 sm:group-hover/task:opacity-100 sm:group-focus-within/task:opacity-100">
       <button type="button" :disabled="busy" class="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-50" :title="t('periodicTasks.edit')" :aria-label="t('periodicTasks.edit')" @click="$emit('edit',task)"><Pencil class="h-3.5 w-3.5" /></button>
       <button type="button" :disabled="busy" class="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-50" :title="t('common.delete')" :aria-label="t('common.delete')" @click="$emit('delete',task.id)"><Trash2 class="h-3.5 w-3.5" /></button>
     </div>
@@ -41,3 +41,12 @@ const recurrenceLabel=computed(()=>{
  return t('periodicTasks.'+task.frequency)
 })
 </script>
+
+<style scoped>
+:global([data-mobile-app] .routine-mobile-card) { gap:8px;padding:10px;align-items:flex-start; }
+:global([data-mobile-app] .routine-mobile-check) { position:relative;margin:10px;isolation:isolate; }
+:global([data-mobile-app] .routine-mobile-check::before) { content:'';position:absolute;inset:-12px; }
+:global([data-mobile-app] .routine-mobile-actions) { opacity:1;gap:0; }
+:global([data-mobile-app] .routine-mobile-actions button) { min-width:44px;min-height:44px; }
+:global([data-mobile-app] .routine-mobile-card>div:nth-child(2)>button) { min-height:44px; }
+</style>

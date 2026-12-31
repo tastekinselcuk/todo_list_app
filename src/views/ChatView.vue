@@ -1,5 +1,5 @@
 <template>
-  <div class="flex h-full min-h-0 w-full max-w-none flex-1 flex-col pb-0">
+  <div ref="chatRoot" :data-mobile-chat-detail="mobileChat && selectedConv ? 'true' : undefined" class="flex h-full min-h-0 w-full max-w-none flex-1 flex-col pb-0">
     <p
       v-if="chatStore.unavailable"
       class="workspace-card border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-700 dark:text-amber-300"
@@ -16,7 +16,7 @@
       <!-- LEFT MASTER PANE: TITLE, SEARCH, SEGMENTED TABS & CONVERSATIONS -->
       <aside class="min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border/60 bg-card/80" :class="selectedConv ? 'hidden lg:flex' : 'flex'">
         <!-- Integrated Header inside Left Pane (no wasted vertical page title above) -->
-        <div class="shrink-0 space-y-3 border-b border-border/45 px-4 pb-3 pt-4">
+        <div data-chat-list-toolbar class="shrink-0 space-y-3 border-b border-border/45 px-4 pb-3 pt-4">
           <div class="flex items-center justify-between gap-2">
             <div class="flex min-w-0 items-center gap-2">
               <h1 class="truncate text-base font-semibold tracking-tight text-foreground">{{ t('chat.title') }}</h1>
@@ -59,6 +59,7 @@
           <!-- Chat Search & Filters -->
             <!-- Search Input -->
             <div
+              data-chat-list-search
               class="flex h-9 items-center gap-2 rounded-xl border border-transparent bg-muted/45 px-3 transition-colors focus-within:border-primary/35 focus-within:bg-background focus-within:ring-2 focus-within:ring-primary/10"
             >
               <Search class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -86,6 +87,7 @@
 
             <!-- WhatsApp-Style Filter Pills with Overflow Dropdown & Custom Lists (Zero Scrollbar) -->
             <div
+              data-chat-list-filters
               class="relative flex items-center gap-1.5 overflow-visible"
               role="tablist"
             >
@@ -187,6 +189,7 @@
                     </button>
                     <button
                       type="button"
+                      data-mobile-chat-action
                       class="shrink-0 rounded-md p-1 text-muted-foreground/70 opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover/list:opacity-100 focus-visible:opacity-100"
                       :title="uiCopy.deleteListAction"
                       :aria-label="uiCopy.deleteListAction"
@@ -311,6 +314,7 @@
                     <button
                       type="button"
                       data-chat-popover
+                      data-mobile-chat-action
                       class="inline-flex h-5 w-5 items-center justify-center rounded-md text-muted-foreground/80 transition-opacity hover:bg-background/80 hover:text-foreground focus-visible:opacity-100"
                       :class="openConvMenuId === conv.id ? 'opacity-100 bg-background/80 text-foreground' : 'opacity-0 group-hover:opacity-100'"
                       :title="uiCopy.conversationMenuTitle"
@@ -524,7 +528,7 @@
       </aside>
 
       <!-- RIGHT DETAIL PANE: HEADER + CHAT CANVAS + SLIM COMPOSER BAR -->
-      <main class="min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border/60 bg-card/60"
+      <main class="relative min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border/60 bg-card/60"
         :class="!selectedConv ? 'hidden lg:flex' : 'flex'">
         <!-- CHAT DETAIL CANVAS -->
           <div
@@ -544,6 +548,7 @@
           <!-- Clean Active Chat Header (Search + 3-Dot Menu, Above Message Stacking Context) -->
           <header class="chat-detail-header relative z-30 flex min-h-[64px] shrink-0 items-center gap-2 border-b border-border/50 bg-card/95 px-5 py-3 backdrop-blur-md">
             <div class="flex min-w-0 flex-1 self-stretch items-center gap-2">
+              <button v-if="mobileChat" type="button" class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg hover:bg-muted" :aria-label="locale==='tr'?'Sohbetlere dön':'Back to conversations'" @click="returnToConversationList"><ArrowLeft class="h-5 w-5" /></button>
               <button
                 type="button"
                 data-chat-header-avatar
@@ -948,6 +953,7 @@
                         v-if="editingMessageId !== msg.id"
                         type="button"
                         data-chat-popover
+                        data-mobile-chat-action
                         class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border/55 bg-card/90 text-muted-foreground shadow-2xs transition-opacity hover:border-border hover:text-foreground focus-visible:opacity-100"
                         :class="openReactionMenuFor === msg.id ? 'opacity-100 border-primary/40 text-primary' : 'opacity-0 group-hover:opacity-100'"
                         :title="uiCopy.reactMenuAction"
@@ -964,6 +970,7 @@
                           type="button"
                           data-chat-popover
                           data-message-menu-btn
+                          data-mobile-chat-action
                           class="absolute right-1.5 top-1.5 z-10 inline-flex h-5 w-5 items-center justify-center rounded-full transition-opacity focus-visible:opacity-100"
                           :class="[
                             isOwnMessage(msg)
@@ -1455,6 +1462,7 @@
             </div>
           </div>
 
+          <p v-if="chatStore.outboxStorageError" role="alert" class="shrink-0 border-t bg-card px-4 py-2 text-xs text-destructive">{{ locale === 'tr' ? 'Güvenli mesaj kuyruğu kullanılamıyor. Bağlantını kontrol edip uygulamayı yeniden aç.' : 'Secure message queue unavailable. Check your connection and reopen the app.' }}</p>
           <div v-if="chatStore.selectedOutbox?.length" class="max-h-36 shrink-0 overflow-y-auto border-t bg-card/80 px-4 py-2 space-y-2" aria-live="polite">
             <div v-for="entry in chatStore.selectedOutbox" :key="entry.key" data-chat-outbox-entry class="flex items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-xs">
               <div class="min-w-0 flex-1"><p class="truncate">{{ entry.input.body }}</p>
@@ -1609,7 +1617,11 @@
         <!-- WhatsApp-Style "Mesajlarda Ara" Side Panel -->
         <aside
           v-if="messageSearchOpen"
-          class="flex w-80 shrink-0 flex-col border-l border-border/60 bg-card/95 backdrop-blur-md sm:w-96"
+          :role="mobileChat ? 'dialog' : undefined"
+          :aria-modal="mobileChat ? true : undefined"
+          :aria-label="uiCopy.searchInMessagesTitle"
+          @keydown.tab="trapModalTab"
+          class="flex shrink-0 flex-col border-l border-border/60 bg-card/95 backdrop-blur-md" :class="mobileChat ? 'absolute inset-0 z-40 w-full' : 'w-80 sm:w-96'"
         >
           <!-- Drawer Header (Close cross + Title) -->
           <header class="flex h-14 items-center gap-3 border-b border-border/40 px-4">
@@ -1744,7 +1756,7 @@
       </main>
     </section>
 
-    <ChatContactInfoPanel v-if="contactInfoOpen && selectedConv?.kind === 'dm'" :key="selectedConv.id" :conversation="selectedConv" :messages="chatStore.messages" :muted="displayedMuted(selectedConv)" :mute-pending="mutePending(selectedConv)" @close="closeContactInfo" @profile="viewContactProfile" @search="openMessageSearchFromContact" @photo="openContactPhoto" @mute="runConvAction('mute', selectedConv)"><ChatSharedContent :conversation-id="selectedConv.id" :messages="chatStore.messages" /></ChatContactInfoPanel>
+    <ChatContactInfoPanel v-if="contactInfoOpen && selectedConv?.kind === 'dm'" :key="selectedConv.id" :conversation="selectedConv" :messages="chatStore.messages" :muted="displayedMuted(selectedConv)" :mute-pending="mutePending(selectedConv)" :mobile="mobileChat" @close="closeContactInfo" @profile="viewContactProfile" @search="openMessageSearchFromContact" @photo="openContactPhoto" @mute="runConvAction('mute', selectedConv)"><ChatSharedContent :conversation-id="selectedConv.id" :messages="chatStore.messages" /></ChatContactInfoPanel>
     <div v-if="contactPhoto && (contactPhoto.id===selectedConv?.id || (contactPhoto.teamId && contactPhoto.teamId===groupInfoId))" class="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4" role="dialog" aria-modal="true" :aria-label="contactPhoto.teamId ? (locale==='tr'?'Grup fotoğrafı':'Group photo') : (locale==='tr'?'Profil fotoğrafı':'Profile photo')" @click.self="closeContactPhoto" @keydown.esc.stop="closeContactPhoto" @keydown.tab.prevent="photoCloseEl?.focus()">
       <div class="relative max-h-full max-w-full">
         <img :src="contactPhoto.url" :alt="contactPhoto.title" class="max-h-[82dvh] max-w-[90vw] rounded-xl object-contain" />
@@ -1752,9 +1764,9 @@
       </div>
     </div>
     <!-- Private group chat creation / legacy group-code joining / management -->
-    <div v-if="newGroupModalOpen || joinGroupModalOpen || groupInfoId" class="fixed inset-0 z-[90] flex" :class="groupInfoId && !newGroupModalOpen && !joinGroupModalOpen ? 'justify-end bg-background/45' : 'items-center justify-center bg-background/60 p-4 backdrop-blur-sm'" @click.self="closeGroupModal" role="dialog" aria-modal="true" :aria-label="newGroupModalOpen ? groupText.newGroup : joinGroupModalOpen ? groupText.join : groupText.info">
-      <div class="w-full overflow-y-auto bg-card shadow-xl" :class="groupInfoId && !newGroupModalOpen && !joinGroupModalOpen ? 'h-dvh max-w-[24rem] border-l border-border/60' : 'max-h-[85vh] max-w-md space-y-4 rounded-2xl border border-border/65 p-5'">
-        <header class="flex items-center justify-between" :class="groupInfoId && !newGroupModalOpen && !joinGroupModalOpen ? 'sticky top-0 z-10 border-b border-border/50 bg-card p-4' : ''"><h2 class="text-sm font-semibold">{{ newGroupModalOpen ? groupText.newGroup : joinGroupModalOpen ? groupText.join : groupText.info }}</h2><button type="button" :aria-label="t('common.close')" @click="closeGroupModal"><X class="h-4 w-4" /></button></header>
+    <div v-if="newGroupModalOpen || joinGroupModalOpen || groupInfoId" class="fixed inset-0 z-[90] flex" :class="groupInfoId && !newGroupModalOpen && !joinGroupModalOpen ? (mobileChat ? 'items-end justify-center bg-background/45' : 'justify-end bg-background/45') : 'items-center justify-center bg-background/60 p-4 backdrop-blur-sm'" @click.self="closeGroupModal" role="dialog" aria-modal="true" :aria-label="newGroupModalOpen ? groupText.newGroup : joinGroupModalOpen ? groupText.join : groupText.info">
+      <div class="w-full overflow-y-auto bg-card shadow-xl" @keydown.tab="trapModalTab" :class="groupInfoId && !newGroupModalOpen && !joinGroupModalOpen ? (mobileChat ? 'max-h-[90dvh] rounded-t-3xl border border-border/60 pb-[env(safe-area-inset-bottom)] overscroll-contain' : 'h-dvh max-w-[24rem] border-l border-border/60') : 'max-h-[85vh] max-w-md space-y-4 rounded-2xl border border-border/65 p-5'">
+        <header class="flex items-center justify-between" :class="groupInfoId && !newGroupModalOpen && !joinGroupModalOpen ? 'sticky top-0 z-10 border-b border-border/50 bg-card p-4' : ''"><h2 class="text-sm font-semibold">{{ newGroupModalOpen ? groupText.newGroup : joinGroupModalOpen ? groupText.join : groupText.info }}</h2><button ref="groupCloseEl" type="button" class="min-h-11 min-w-11 rounded-lg hover:bg-muted" :aria-label="t('common.close')" @click="closeGroupModal"><X class="h-4 w-4" /></button></header>
         <form v-if="newGroupModalOpen" class="space-y-3" @submit.prevent="submitCreateGroup">
           <input v-model="newGroupName" :aria-label="groupText.name" :placeholder="groupText.name" required maxlength="80" class="w-full rounded-xl border border-border/60 bg-background px-3 py-2 text-xs" />
           <textarea v-model="newGroupDescription" :aria-label="groupText.description" :placeholder="groupText.description" maxlength="240" class="w-full rounded-xl border border-border/60 bg-background px-3 py-2 text-xs" />
@@ -2104,9 +2116,11 @@
 </template>
 
 <script setup lang="ts">
+import { compactChatFilterLayout } from '@/features/mobile/chatFilterLayout'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Archive,
+  ArrowLeft,
   ArrowUpRight,
   AtSign,
   Ban,
@@ -2205,6 +2219,7 @@ const defaultPrimaryFilters: ChatBuiltInFilter[] = ['all', 'unread', 'favorites'
 const defaultOverflowFilters: ChatBuiltInFilter[] = ['dm', 'archived']
 
 const filterOverflowOpen = ref(false)
+const compactMobileFilters = ref(false)
 const listSubmenuForConvId = ref<string | null>(null)
 const newCustomListModalOpen = ref(false)
 const newCustomListName = ref('')
@@ -2216,11 +2231,18 @@ const isDropdownConversationFilter = computed(() =>
 )
 
 const visiblePrimaryFilters = computed<ChatConversationFilter[]>(() => {
+  // Very narrow devices keep three readable chips rather than squeezing four.
+  // The currently selected filter always stays in view; overflow retains every
+  // omitted built-in filter and custom list.
+  if (compactMobileFilters.value) {
+    return compactChatFilterLayout(defaultPrimaryFilters,defaultOverflowFilters,chatStore.filter).visible as ChatConversationFilter[]
+  }
   if (!isDropdownConversationFilter.value) return defaultPrimaryFilters
   return [...defaultPrimaryFilters.slice(0, -1), chatStore.filter]
 })
 
 const overflowBuiltInFilters = computed<ChatBuiltInFilter[]>(() => {
+  if (compactMobileFilters.value) return compactChatFilterLayout(defaultPrimaryFilters,defaultOverflowFilters,chatStore.filter).overflow
   if (!isDropdownConversationFilter.value) return defaultOverflowFilters
   return [
     defaultPrimaryFilters[defaultPrimaryFilters.length - 1]!,
@@ -2240,6 +2262,43 @@ function conversationFilterLabel(flt: ChatConversationFilter): string {
   return t(`chat.filters.${flt}`)
 }
 
+const chatRoot = ref<HTMLElement>()
+const mobileChat = ref(false)
+function updateMobileFilterDensity(){compactMobileFilters.value=mobileChat.value && typeof window!=='undefined' && window.innerWidth<360}
+const groupCloseEl = ref<HTMLButtonElement>()
+let groupTrigger: HTMLElement|null = null
+function trapModalTab(event: KeyboardEvent){
+  if(!mobileChat.value)return
+  const dialog=event.currentTarget as HTMLElement
+  const targets=Array.from(dialog.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex="0"]')).filter(el=>el.getClientRects().length>0)
+  const first=targets[0],last=targets[targets.length-1]
+  if(!first || !last){event.preventDefault();return}
+  if(event.shiftKey && dialog.ownerDocument.activeElement===first){event.preventDefault();last.focus()}
+  else if(!event.shiftKey && dialog.ownerDocument.activeElement===last){event.preventDefault();first.focus()}
+}
+function returnToConversationList(){
+  searchReturnContact.value=null
+  closeMessageSearch()
+  closeContactPhoto()
+  closeContactInfo()
+  closeGroupModal()
+  closeAllChatPopovers()
+  replyTarget.value=null
+  editingMessageId.value=null
+  editingBody.value=''
+  chatStore.selectedConversationId=null
+}
+function onMobileBack(event: Event){
+  if(!mobileChat.value || event.defaultPrevented)return
+  if(Array.from(document.querySelectorAll('[aria-modal="true"]')).some(el=>!chatRoot.value?.contains(el)))return
+  if(contactPhoto.value || forwardModalMessage.value || newGroupModalOpen.value || joinGroupModalOpen.value || groupInfoId.value || newDmModalOpen.value || newCustomListModalOpen.value || contactInfoOpen.value || messageSearchOpen.value || openReactionMenuFor.value || expandedReactionsFor.value || openMessageMenuFor.value || openConvMenuId.value || headerConvMenuOpen.value || filterOverflowOpen.value || seenByMessageId.value || composerEmojiOpen.value || mentionPickerOpen.value || editingMessageId.value || replyTarget.value){
+    onDocumentKeyDown({key:'Escape'} as KeyboardEvent)
+    event.preventDefault()
+  }else if(selectedConv.value){
+    returnToConversationList()
+    event.preventDefault()
+  }
+}
 const conversationSearchInput = ref('')
 const messageSearchInput = ref('')
 const messageSearchOpen = ref(false)
@@ -2264,7 +2323,13 @@ function openGroupPhoto(){
 }
 function closeContactPhoto(){contactPhoto.value=null;void nextTick(()=>{if(photoTrigger?.isConnected)photoTrigger.focus();photoTrigger=null})}
 function openContactInfo(){ searchReturnContact.value=null; closeMessageSearch(); contactInfoOpen.value=true }
-function closeContactInfo(){ contactInfoOpen.value=false }
+function closeContactInfo(){
+  const restore=mobileChat.value && contactInfoOpen.value
+  contactInfoOpen.value=false
+  if(restore)void nextTick(()=>{
+    if(!messageSearchOpen.value && !document.querySelector('[aria-modal="true"]'))chatRoot.value?.querySelector<HTMLElement>('[data-chat-header-info]')?.focus()
+  })
+}
 function viewContactProfile(id:string){ if(!id || selectedConv.value?.peer_user_id!==id)return; closeContactInfo(); openPublicProfile(id) }
 const messageSearchEl = ref<HTMLInputElement>()
 const datePickerEl = ref<HTMLInputElement>()
@@ -3405,9 +3470,18 @@ function unseenMembersFor(msg: ChatMessage) {
 }
 
 async function copyMessageText(msg: ChatMessage) {
-  if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return
+  const owner = auth.user?.id
   try {
-    await navigator.clipboard.writeText(msg.body)
+    if (!owner || auth.user?.id !== owner || selectedConv.value?.id !== msg.conversation_id) return
+    const native = (window as Window & {Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.() === true
+    if (native) {
+      const { copyText } = await import('@/lib/mobileTransfer')
+      if (auth.user?.id !== owner || selectedConv.value?.id !== msg.conversation_id) return
+      await copyText(msg.body)
+    } else {
+      // Preserve the immediate browser clipboard call within the click gesture.
+      await navigator.clipboard.writeText(msg.body)
+    }
     ui.addToast(uiCopy.value.copiedToast, 'success')
   } catch {
     /* Ignore clipboard permission denial */
@@ -3594,7 +3668,7 @@ async function startDmWithUser(user: ProfileSearchHit) {
 }
 
 async function refreshActiveTab() { await refreshConversations() }
-function closeGroupModal() { if(contactPhoto.value?.teamId===groupInfoId.value)closeContactPhoto(); newGroupModalOpen.value = false; joinGroupModalOpen.value = false; groupInfoId.value = null; groupInvites.value=[] }
+function closeGroupModal() { const restore=mobileChat.value && !!groupInfoId.value; if(contactPhoto.value?.teamId===groupInfoId.value)closeContactPhoto(); newGroupModalOpen.value = false; joinGroupModalOpen.value = false; groupInfoId.value = null; groupInvites.value=[]; if(restore)void nextTick(()=>{if(!messageSearchOpen.value && !document.querySelector('[aria-modal="true"]')){if(groupTrigger?.isConnected)groupTrigger.focus();else chatRoot.value?.querySelector<HTMLElement>('[data-chat-header-info]')?.focus()} groupTrigger=null}) }
 function openCreateGroupModal() { closeGroupModal(); newGroupName.value = ''; newGroupDescription.value=''; newGroupInvitees.value=[]; newGroupModalOpen.value = true }
 async function submitCreateGroup() {
   if (!newGroupName.value.trim() || teamsStore.busy) return
@@ -3630,7 +3704,9 @@ async function openGroupInfo(teamId: string) {
   closeContactInfo()
   searchReturnContact.value=null
   closeMessageSearch()
+  if(mobileChat.value){ const active=document.activeElement; groupTrigger=active && 'focus' in active ? active as HTMLElement : null }
   groupInfoId.value = teamId
+  if(mobileChat.value)void nextTick(()=>groupCloseEl.value?.focus())
   teamsStore.selectedTeamId = teamId
   await teamsStore.loadTeams()
   if (groupInfoId.value !== teamId || !groupInfo.value) return
@@ -3732,6 +3808,8 @@ watch(() => chatStore.conversations.map(c => c.peer_user_id).filter((id): id is 
   ids => presenceStore.setTargets?.('chat', ids), { immediate: true })
 
 onMounted(async () => {
+  mobileChat.value=!!chatRoot.value?.closest('[data-mobile-app]')
+  updateMobileFilterDensity()
   chatStore.setViewActive?.(true)
   loadStarredMessages()
   if (typeof document !== 'undefined') {
@@ -3740,6 +3818,7 @@ onMounted(async () => {
   }
   if (typeof window !== 'undefined') {
     window.addEventListener('chat-realtime-message', onRealtimeMessage)
+    if(mobileChat.value){window.addEventListener('pomodolist:mobile-back', onMobileBack);window.addEventListener('resize',updateMobileFilterDensity)}
   }
   await Promise.all([
     chatStore.loadConversations(),
@@ -3747,7 +3826,7 @@ onMounted(async () => {
     socialStore.load(),
     teamsStore.loadTeams?.() || Promise.resolve(),
   ])
-  if (!chatStore.selectedConversationId && chatStore.conversations.length > 0) {
+  if (!mobileChat.value && !chatStore.selectedConversationId && chatStore.conversations.length > 0) {
     await handleSelectConversation(chatStore.conversations[0]!)
   }
 })
@@ -3761,6 +3840,8 @@ onBeforeUnmount(() => {
   }
   if (typeof window !== 'undefined') {
     window.removeEventListener('chat-realtime-message', onRealtimeMessage)
+    window.removeEventListener('pomodolist:mobile-back', onMobileBack)
+    window.removeEventListener('resize', updateMobileFilterDensity)
   }
   if (convSearchTimer) clearTimeout(convSearchTimer)
   if (highlightTimer) clearTimeout(highlightTimer)
@@ -3772,5 +3853,36 @@ onBeforeUnmount(() => {
   background-color: hsl(var(--muted) / 0.28);
   background-image: radial-gradient(hsl(var(--foreground) / 0.045) 1px, transparent 1px);
   background-size: 18px 18px;
+}
+</style>
+
+<style>
+/* Larger native list hit areas without modifying the compact web toolbar.
+   Wrapping long localized filter labels keeps the overflow trigger reachable. */
+[data-mobile-app] [data-chat-list-toolbar] button { min-height:44px; min-width:44px; }
+[data-mobile-app] [data-chat-list-toolbar] [data-chat-list-search] { min-height:48px; }
+[data-mobile-app] [data-chat-list-toolbar] [data-chat-list-search] input { font-size:16px; }
+[data-mobile-app] [data-chat-list-filters] { flex-wrap:nowrap; min-width:0; gap:4px; }
+[data-mobile-app] [data-chat-list-filters] > [data-chat-popover] { margin-inline-start:auto; flex:0 0 44px; }
+[data-mobile-app] [data-chat-list-filters] > button { flex:1 1 auto; min-width:44px; max-width:100%; padding-inline:4px; justify-content:center; gap:3px; }
+[data-mobile-app] [data-chat-list-filters] > button > span:first-child {min-width:0; overflow:hidden; text-overflow:ellipsis;white-space:nowrap;}
+[data-mobile-app] [data-chat-filter-overflow-menu] { top:100%; margin-top:4px; max-width:calc(100vw - 48px); }
+[data-mobile-app] [data-chat-list-toolbar] [data-new-chat-btn] { min-height:48px; }
+[data-mobile-app] .chat-detail-header button { min-height:44px; }
+[data-mobile-app] .chat-detail-header button:not([data-chat-header-info]) { min-width:44px; }
+[data-mobile-app] [data-mobile-chat-detail] .chat-detail-header { padding-inline:8px; gap:4px; }
+[data-mobile-app] [data-mobile-chat-detail] .chat-detail-header > div { gap:4px; }
+/* A native-build conversation is its own screen; returning to the list
+   removes this marker and restores the shared four-tab app chrome. */
+[data-mobile-app][data-app-screen="chat"]:has([data-mobile-chat-detail="true"]) .mobile-app-header,
+[data-mobile-app][data-app-screen="chat"]:has([data-mobile-chat-detail="true"]) .mobile-navigation {
+  display: none;
+}
+[data-mobile-app][data-app-screen="chat"]:has([data-mobile-chat-detail="true"]) .app-content {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+html[data-mobile-keyboard] [data-mobile-app][data-app-screen="chat"]:has([data-mobile-chat-detail="true"]) .app-content {
+  padding-bottom: 0;
 }
 </style>

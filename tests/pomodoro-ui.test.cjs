@@ -8,7 +8,7 @@ function fixture(options={}){
  const previous=new Map(['Document','ShadowRoot'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]))
  for(const key of previous.keys())globalThis[key]=dom.window[key]
  const renderer=vue.createRenderer({...runtime.nodeOps,patchProp:runtime.patchProp,createElement:(tag,namespace)=>namespace==='svg'?doc.createElementNS('http://www.w3.org/2000/svg',tag):doc.createElement(tag),createText:value=>doc.createTextNode(value),createComment:value=>doc.createComment(value),querySelector:selector=>doc.querySelector(selector),insertStaticContent(content,parent,anchor){const template=doc.createElement('template');template.innerHTML=content;const first=template.content.firstChild,last=template.content.lastChild;parent.insertBefore(template.content,anchor);return[first,last]}})
- const deps={vue:{...vue,Transition:(props,{slots})=>vue.h(vue.BaseTransition,{...props,onLeave(_element,done){Promise.resolve().then(done)}},slots)},'vue-i18n':{useI18n:()=>({t:key=>key})}}
+ const deps={'@/features/mobile/localNotifications':{nativeNotificationsAvailable:()=>false},vue:{...vue,Transition:(props,{slots})=>vue.h(vue.BaseTransition,{...props,onLeave(_element,done){Promise.resolve().then(done)}},slots)},'vue-i18n':{useI18n:()=>({t:key=>key})}}
  const media=[],images=[]
  class TestAudio{constructor(){media.push(this);this.paused=true;this.plays=0;this.currentTime=0;this.duration=NaN;this.readyState=0}play(){this.plays++;if(options.rejectAudio)return Promise.reject(Error('Playback blocked'));this.paused=false;return Promise.resolve()}pause(){this.paused=true}removeAttribute(name){if(name==='src')this.src=''}load(){}}
  class TestImage{constructor(){images.push(this)}set src(value){this.url=value;if(!options.manualImages)queueMicrotask(()=>this.onload?.())}removeAttribute(){this.url=''}}
@@ -374,5 +374,51 @@ test('compact timer resizes proportionally from corners with min/max clamps and 
   se.dispatchEvent(new f.dom.window.MouseEvent('dblclick',{bubbles:true,cancelable:true}))
   await f.flush()
   assert.equal(compact.style.getPropertyValue('--panel-width'),'')
+ }finally{app?.unmount();f.close()}
+})
+
+test('legacy Android WebView opens touch timer menu without Popover API, clamps it and restores trigger on Back',async()=>{
+ const f=fixture();let app
+ try{
+  f.app.unmount();pinia.setActivePinia(pinia.createPinia())
+  f.doc.getElementById('app').setAttribute('data-mobile-app','')
+  Object.defineProperty(f.dom.window,'innerWidth',{configurable:true,value:320})
+  Object.defineProperty(f.dom.window,'innerHeight',{configurable:true,value:480})
+  const proto=f.dom.window.HTMLElement.prototype
+  proto.showPopover=undefined;proto.hidePopover=undefined
+  proto.getClientRects=function(){return [{}]}
+  const useTimer=pinia.defineStore('legacy-mobile-timer',()=>{
+   const formattedTime=vue.ref('25:00'),isRunning=vue.ref(false),durations=vue.ref({focus:25,shortBreak:5,longBreak:15}),modeKey=vue.ref('focus'),sessionSeconds=vue.ref(1500),canReset=vue.ref(false),remote=vue.ref(false),starting=vue.ref(false),clearing=vue.ref(false),error=vue.ref(''),completionSequence=vue.ref(0),currentTarget=vue.ref(null),progressPercentage=vue.ref(0)
+   const nextMode=vue.computed(()=>'shortBreak')
+   return {openPlanSettings(){},formattedTime,isRunning,durations,modeKey,sessionSeconds,canReset,remote,starting,clearing,error,errorMessageKey:'failure',completionSequence,currentTarget,progressPercentage,nextMode,init(){},shutdown(){},async toggleTimer(){},async resetTimer(){},async advanceMode(){},setMode(){},configure(){}}
+  })
+  f.deps['@/features/pomodoro/stores/pomodoro']={usePomodoroStore:useTimer,normalizeDurations:value=>value}
+  f.deps['@/stores/ui']={useUIStore:()=>({addToast(){}})}
+  f.deps['@/stores/focusRooms']={useFocusRoomsStore:()=>({dialogOpen:false})}
+  f.deps['@/lib/navigationScroll']={workspaceHeaderHeight:56}
+  f.deps['@/lib/utils']={isDialogBackdropDoubleClick:()=>false}
+  f.deps['./PlanFocusSettings.vue']={default:{setup:()=>()=>null}}
+  f.dom.window.HTMLDialogElement.prototype.showModal=function(){this.open=true}
+  f.dom.window.HTMLDialogElement.prototype.close=function(){this.open=false}
+  const Timer=f.compile('PomodoroTimer')
+  app=f.renderer.createApp({setup:()=>()=>vue.h(Timer,{docked:false})});app.config.globalProperties.$t=key=>key
+  app.mount(f.doc.querySelector('main'));await f.flush()
+  const menu=f.doc.querySelector('#pomodoro-options'),trigger=f.doc.querySelector('.timer-options-trigger')
+  assert.equal(menu.hasAttribute('popover'),false);assert.equal(menu.hidden,true)
+  trigger.getBoundingClientRect=()=>({left:270,right:314,top:392,bottom:436})
+  Object.defineProperty(menu,'offsetHeight',{configurable:true,value:230})
+  const open=async()=>{trigger.click();await f.flush();assert.equal(menu.hidden,false);assert.ok(menu.classList.contains('is-fallback-open'));assert.equal(menu.dataset.mobilePopoverOpen,'true')}
+  await open()
+  assert.equal(trigger.getAttribute('aria-expanded'),'true')
+  assert.ok(parseFloat(menu.style.left)>=8)
+  assert.ok(parseFloat(menu.style.left)+parseFloat(menu.style.width)<=312)
+  assert.ok(parseFloat(menu.style.top)>=8)
+  assert.ok(parseFloat(menu.style.top)+230<=472)
+  const back=new f.dom.window.Event('pomodolist:mobile-popover-back',{cancelable:true});menu.dispatchEvent(back);await f.flush()
+  assert.equal(back.defaultPrevented,true);assert.equal(menu.hidden,true);assert.equal(trigger.getAttribute('aria-expanded'),'false')
+  assert.equal(f.doc.activeElement,trigger)
+  await open();f.doc.getElementById('origin').dispatchEvent(new f.dom.window.Event('pointerdown',{bubbles:true}));await f.flush();assert.equal(menu.hidden,true)
+  await open();const button=Array.from(menu.querySelectorAll('button')).find(button=>button.textContent.includes('pomodoro.timerSettings'));assert.ok(button);button.click();await f.flush()
+  assert.equal(menu.hidden,true);assert.equal(f.doc.querySelector('.pomodoro-dialog').open,true)
  }finally{app?.unmount();f.close()}
 })

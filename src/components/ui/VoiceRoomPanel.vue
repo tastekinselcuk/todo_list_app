@@ -7,6 +7,7 @@
     <div
       v-if="voiceRooms.activeRoom && !voiceRooms.isMinimized"
       data-voice-room-modal
+      :class="{ 'voice-mobile-room-modal': mobileVoice }"
       class="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-3 sm:p-6 backdrop-blur-[2px]"
       @click.self="voiceRooms.minimizeRoom()"
       @keydown.esc.stop.prevent="voiceRooms.minimizeRoom()"
@@ -21,13 +22,14 @@
         class="relative flex max-h-[88dvh] w-full max-w-[680px] flex-col overflow-hidden rounded-[24px] border border-border/60 bg-card text-foreground shadow-2xl"
       >
         <!-- TOP HEADER -->
-        <header class="relative flex items-center justify-between gap-4 px-4 py-4 sm:px-5 sm:py-5">
+        <header data-voice-room-header class="relative flex items-center justify-between gap-4 px-4 py-4 sm:px-5 sm:py-5">
+          <button v-if="mobileVoice" type="button" :aria-label="t('voiceRooms.minimize')" data-mobile-voice-collapse class="voice-mobile-icon" @click="minimizeFromMenu"><ChevronDown class="h-5 w-5" /></button>
           <h2 class="min-w-0 flex-1 truncate text-lg font-bold tracking-tight text-foreground sm:text-xl">
             {{ voiceRooms.activeRoom.title }}
           </h2>
 
           <div class="flex shrink-0 items-center gap-1">
-            <button type="button" data-voice-audio-settings :aria-expanded="audioSettingsOpen" :aria-label="`Ses ayarları: ${qualityPresentation.label}`"
+            <button type="button" data-voice-audio-settings :aria-expanded="audioSettingsOpen" :aria-label="t('voiceRooms.audioSettings', { quality: qualityPresentation.label })"
               class="flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] font-medium hover:bg-muted"
               :class="qualityPresentation.className" @click="toggleAudioSettings">
               <span class="h-2 w-2 rounded-full bg-current" aria-hidden="true" />
@@ -42,7 +44,7 @@
               class="inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground"
               :aria-expanded="headerMenuOpen"
               aria-haspopup="menu"
-              aria-label="Oda seçenekleri"
+              :aria-label="t('voiceRooms.roomOptions')"
               @click.stop="headerMenuOpen = !headerMenuOpen"
             >
               <MoreHorizontal class="h-5 w-5" />
@@ -58,27 +60,28 @@
               >
                 <button type="button" role="menuitem" class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium hover:bg-muted" @click="minimizeFromMenu">
                   <Minimize2 class="h-4 w-4 text-muted-foreground" />
-                  <span>Odayı küçült</span>
+                  <span>{{ t('voiceRooms.minimize') }}</span>
                 </button>
                 <button type="button" role="menuitem" class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium hover:bg-muted" @click="toggleOutputFromMenu">
                   <VolumeX v-if="!voiceRooms.isOutputMuted" class="h-4 w-4 text-muted-foreground" />
                   <Volume2 v-else class="h-4 w-4 text-muted-foreground" />
-                  <span>{{ voiceRooms.isOutputMuted ? 'Oda sesini aç' : 'Oda sesini kapat' }}</span>
+                  <span>{{ voiceRooms.isOutputMuted ? t('voiceRooms.unmuteRoom') : t('voiceRooms.muteRoom') }}</span>
                 </button>
                 <div class="my-1 border-t border-border/60" />
                 <button v-if="voiceRooms.myRole === 'host'" type="button" role="menuitem" class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium text-rose-600 hover:bg-rose-500/10 dark:text-rose-400" @click="openEndFromMenu">
                   <Power class="h-4 w-4" />
-                  <span>Odayı kapat</span>
+                  <span>{{ t('voiceRooms.endRoom') }}</span>
                 </button>
                 <button type="button" role="menuitem" class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium text-rose-600 hover:bg-rose-500/10 dark:text-rose-400" @click="leaveFromMenu">
                   <LogOut class="h-4 w-4" />
-                  <span>Odadan ayrıl</span>
+                  <span>{{ t('voiceRooms.leaveRoom') }}</span>
                 </button>
               </div>
             </Transition>
           </div>
         </header>
 
+        <div v-if="mobileVoice" class="voice-mobile-room-status"><span>{{ roleDisplayLabel(voiceRooms.myRole) }} · {{ t('voiceRooms.peopleCount', voiceRooms.totalParticipantCount) }}</span><span :class="qualityPresentation.className" role="status">{{ qualityPresentation.label }}</span></div>
         <!-- INCOMING SPEAKER INVITATION BANNER -->
         <Transition name="fade-slide">
           <div
@@ -91,9 +94,9 @@
                 <Mic class="h-4.5 w-4.5" />
               </div>
               <div>
-                <p class="text-xs font-bold text-foreground">Konuşmacı olmaya davet edildin</p>
+                <p class="text-xs font-bold text-foreground">{{ t('voiceRooms.speakerInvitation') }}</p>
                 <p class="text-[11px] text-muted-foreground">
-                  <strong>{{ voiceRooms.myPendingInvitation.invitedByName }}</strong> seni konuşmacı olarak davet etti. Mikrofonun başlangıçta kapalı olacak.
+                  {{ t('voiceRooms.invitationHint', { name: voiceRooms.myPendingInvitation.invitedByName }) }}
                 </p>
               </div>
             </div>
@@ -105,7 +108,7 @@
                 @click="handleAcceptInvite"
               >
                 <Check class="h-3.5 w-3.5" />
-                <span>Kabul Et</span>
+                <span>{{ t('voiceRooms.accept') }}</span>
               </button>
               <button
                 type="button"
@@ -113,70 +116,70 @@
                 class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/80 bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
                 @click="handleDeclineInvite"
               >
-                <span>Reddet</span>
+                <span>{{ t('voiceRooms.decline') }}</span>
               </button>
             </div>
           </div>
         </Transition>
 
         <!-- MAIN SCROLLABLE BODY -->
-        <div class="flex-1 overflow-y-auto px-4 py-4 sm:px-5 space-y-4">
+        <div data-voice-room-body class="flex-1 overflow-y-auto px-4 py-4 sm:px-5 space-y-4">
           <div v-if="voiceRooms.needsAudioGesture || voiceRooms.error" class="flex flex-wrap items-center justify-between gap-2">
-            <button v-if="voiceRooms.needsAudioGesture && !voiceRooms.isOutputMuted" type="button" class="rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary" @click="voiceRooms.enableAudio()">Sesi Başlat</button>
+            <button v-if="voiceRooms.needsAudioGesture && !voiceRooms.isOutputMuted" type="button" class="rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary" @click="voiceRooms.enableAudio()">{{ t('voiceRooms.enableAudio') }}</button>
             <p v-if="voiceRooms.error" role="alert" class="w-full text-xs text-destructive">{{ voiceRooms.error }}</p>
           </div>
           <div v-if="voiceRooms.connection === 'reconnecting'" role="status" data-voice-reconnecting class="flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
-            <span>Bağlantı kesildi. Yeniden bağlanıyor…</span>
-            <button type="button" class="rounded-lg bg-card px-3 py-1.5 font-medium" @click="voiceRooms.cancelConnection()">Ayrıl</button>
+            <span>{{ t('voiceRooms.reconnectMessage') }}</span>
+            <button type="button" class="rounded-lg bg-card px-3 py-1.5 font-medium" @click="voiceRooms.cancelConnection()">{{ t('voiceRooms.leave') }}</button>
           </div>
           <section v-if="audioSettingsOpen" data-voice-audio-settings-panel class="space-y-3 rounded-2xl border border-border/60 bg-muted/20 p-3">
             <div class="flex flex-wrap items-center justify-between gap-1">
-              <h3 class="text-sm font-semibold">Ses ve bağlantı</h3>
-              <button class="rounded-lg px-2 py-1 text-xs text-muted-foreground hover:bg-muted" type="button" @click="voiceRooms.refreshAudioDevices()">Cihazları yenile</button>
+              <h3 class="text-sm font-semibold">{{ t('voiceRooms.audioConnection') }}</h3>
+              <button class="rounded-lg px-2 py-1 text-xs text-muted-foreground hover:bg-muted" type="button" @click="voiceRooms.refreshAudioDevices()">{{ t('voiceRooms.refreshDevices') }}</button>
             </div>
             <div class="grid gap-3 sm:grid-cols-2">
               <label class="space-y-1 text-xs">
-                <span class="block font-medium">Mikrofon</span>
+                <span class="block font-medium">{{ t('voiceRooms.microphone') }}</span>
                 <select data-voice-microphone-select class="w-full rounded-lg border border-border bg-card px-2 py-2 text-xs"
                   :disabled="audioDeviceControlsDisabled" :value="voiceRooms.microphoneId"
                   @change="changeDevice('audioinput', $event)">
-                  <option value="default">Sistem varsayılanı</option>
+                  <option value="default">{{ t('voiceRooms.systemDefault') }}</option>
                   <option v-for="device in inputDevices" :key="device.deviceId" :value="device.deviceId">{{ device.label }}</option>
                 </select>
               </label>
               <label class="space-y-1 text-xs">
-                <span class="block font-medium">Hoparlör / kulaklık</span>
+                <span class="block font-medium">{{ t('voiceRooms.speakerHeadphones') }}</span>
                 <select v-if="voiceRooms.supportsOutputSelection" data-voice-speaker-select class="w-full rounded-lg border border-border bg-card px-2 py-2 text-xs"
                   :disabled="audioDeviceControlsDisabled" :value="voiceRooms.speakerId"
                   @change="changeDevice('audiooutput', $event)">
-                  <option value="default">Sistem varsayılanı</option>
+                  <option value="default">{{ t('voiceRooms.systemDefault') }}</option>
                   <option v-for="device in outputDevices" :key="device.deviceId" :value="device.deviceId">{{ device.label }}</option>
                 </select>
-                <span v-else class="block text-muted-foreground">Tarayıcı cihaz seçimini desteklemiyor; sistem ayarını kullan.</span>
+                <span v-else class="block text-muted-foreground">{{ t('voiceRooms.outputUnsupported') }}</span>
               </label>
             </div>
             <div class="space-y-1.5">
               <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span class="text-muted-foreground">Mikrofon testi · odada yayınlanmaz, kaydedilmez.</span>
+                <span class="text-muted-foreground">{{ t('voiceRooms.micTestHint') }}</span>
                 <button v-if="voiceRooms.micTestState === 'idle'" data-voice-mic-test-start type="button" class="rounded-lg bg-card px-3 py-1.5 font-medium disabled:opacity-50"
-                  :disabled="audioDeviceControlsDisabled || !voiceRooms.isMicMuted" @click="voiceRooms.startMicrophoneTest()">Mikrofonu test et</button>
-                <button v-else data-voice-mic-test-stop type="button" class="rounded-lg bg-card px-3 py-1.5 font-medium" @click="voiceRooms.stopMicrophoneTest()">Testi durdur</button>
+                  :disabled="audioDeviceControlsDisabled || !voiceRooms.isMicMuted" @click="voiceRooms.startMicrophoneTest()">{{ t('voiceRooms.testMic') }}</button>
+                <button v-else data-voice-mic-test-stop type="button" class="rounded-lg bg-card px-3 py-1.5 font-medium" @click="voiceRooms.stopMicrophoneTest()">{{ t('voiceRooms.stopTest') }}</button>
               </div>
-              <p v-if="!voiceRooms.isMicMuted" class="text-[11px] text-muted-foreground">Test için önce oda mikrofonunu kapat.</p>
-              <p v-if="voiceRooms.micTestState === 'requesting'" class="text-[11px] text-muted-foreground" role="status">Mikrofon izni bekleniyor…</p>
-              <meter v-if="voiceRooms.micTestState === 'testing'" data-voice-mic-level aria-label="Yerel mikrofon seviyesi" min="0" max="100" :value="voiceRooms.micTestLevel" class="h-3 w-full" />
+              <p v-if="!voiceRooms.isMicMuted" class="text-[11px] text-muted-foreground">{{ t('voiceRooms.muteBeforeTest') }}</p>
+              <p v-if="voiceRooms.micTestState === 'requesting'" class="text-[11px] text-muted-foreground" role="status">{{ t('voiceRooms.micPermission') }}</p>
+              <meter v-if="voiceRooms.micTestState === 'testing'" data-voice-mic-level :aria-label="t('voiceRooms.micLevel')" min="0" max="100" :value="voiceRooms.micTestLevel" class="h-3 w-full" />
               <p v-if="voiceRooms.deviceError" role="alert" class="text-xs text-destructive">{{ voiceRooms.deviceError }}</p>
             </div>
             <div class="border-t border-border/60 pt-2.5 text-xs">
               <p class="font-medium" :class="qualityPresentation.className">{{ qualityPresentation.label }}</p>
               <dl class="mt-1 grid grid-cols-3 gap-2 tabular-nums">
-                <div><dt class="text-[10px] text-muted-foreground">Ağ gidiş-dönüşü</dt><dd>{{ metricValue(voiceRooms.metrics.rttMs, ' ms') }}</dd></div>
+                <div><dt class="text-[10px] text-muted-foreground">{{ t('voiceRooms.roundTrip') }}</dt><dd>{{ metricValue(voiceRooms.metrics.rttMs, ' ms') }}</dd></div>
                 <div><dt class="text-[10px] text-muted-foreground">Jitter</dt><dd>{{ metricValue(voiceRooms.metrics.jitterMs, ' ms') }}</dd></div>
-                <div><dt class="text-[10px] text-muted-foreground">Gelen paket kaybı</dt><dd>{{ metricValue(voiceRooms.metrics.lossPercent, '%', 1) }}</dd></div>
+                <div><dt class="text-[10px] text-muted-foreground">{{ t('voiceRooms.packetLoss') }}</dt><dd>{{ metricValue(voiceRooms.metrics.lossPercent, '%', 1) }}</dd></div>
               </dl>
               <p class="mt-1 text-[10px] leading-relaxed text-muted-foreground">
-                {{ voiceRooms.metrics.sampledTracks ? `Son örnek: ${voiceRooms.metrics.sampledTracks}/${voiceRooms.metrics.availableTracks} ses akışı.` : 'Henüz ölçülebilir ses akışı yok.' }}
-                Bunlar ağ ölçümleridir; ağızdan kulağa ses gecikmesi değildir.
+                {{ voiceRooms.metrics.sampledTracks ? t('voiceRooms.lastSample', { sampled: voiceRooms.metrics.sampledTracks, available: voiceRooms.metrics.availableTracks }) : t('voiceRooms.noSamples') }}
+                {{ t('voiceRooms.networkMetricsHint') }}
               </p>
             </div>
           </section>
@@ -186,7 +189,7 @@
           <section class="space-y-4 px-1 py-1">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2">
-                <h3 class="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Konuşmacılar · {{ voiceRooms.speakersAndHost.length }}</h3>
+                <h3 class="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{{ t('voiceRooms.speakers') }} · {{ voiceRooms.speakersAndHost.length }}</h3>
               </div>
             </div>
 
@@ -224,7 +227,7 @@
                   <span
                     v-if="speaker.isSpeaking && !speaker.isMuted"
                     class="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white ring-2 ring-card"
-                    title="Şu an konuşuyor"
+                    :title="t('voiceRooms.speaking')"
                   >
                     <AudioLines class="h-3 w-3 animate-pulse motion-reduce:animate-none" />
                   </span>
@@ -233,7 +236,7 @@
                   <span
                     v-else-if="speaker.role === 'host'"
                     class="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-primary-foreground ring-2 ring-card"
-                    title="Ev Sahibi"
+                    :title="t('voiceRooms.host')"
                   >
                     <Crown class="h-3 w-3" />
                   </span>
@@ -242,7 +245,7 @@
                   <span
                     v-else-if="speaker.role === 'moderator'"
                     class="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-blue-500 text-white ring-2 ring-card"
-                    title="Moderatör"
+                    :title="t('voiceRooms.moderator')"
                   >
                     <ShieldCheck class="h-3 w-3" />
                   </span>
@@ -251,7 +254,7 @@
                   <span
                     v-else-if="speaker.isMuted"
                     class="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-card text-rose-500 ring-2 ring-card border border-border/50"
-                    title="Mikrofon Kapalı"
+                    :title="t('voiceRooms.micMuted')"
                   >
                     <MicOff class="h-3 w-3" />
                   </span>
@@ -261,11 +264,11 @@
                 <!-- Name -->
                 <span class="mt-1.5 max-w-[82px] truncate text-[11px] font-semibold text-foreground group-hover:text-primary">
                   {{ speaker.name }}
-                  <template v-if="speaker.user_id === voiceRooms.currentUserId"> (Sen)</template>
+                  <template v-if="speaker.user_id === voiceRooms.currentUserId"> ({{ t('voiceRooms.you') }})</template>
                 </span>
 
                 <span v-if="speaker.role !== 'speaker'" class="mt-0.5 text-[9px] font-medium text-muted-foreground">
-                  {{ speaker.role === 'host' ? 'Ev sahibi' : 'Moderatör' }}
+                  {{ speaker.role === 'host' ? t('voiceRooms.host') : t('voiceRooms.moderator') }}
                 </span>
               </button>
             </div>
@@ -277,7 +280,7 @@
           <section class="space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2">
-                <h3 class="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Dinleyiciler · {{ voiceRooms.totalListenerCount }}</h3>
+                <h3 class="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{{ t('voiceRooms.listeners') }} · {{ voiceRooms.totalListenerCount }}</h3>
               </div>
             </div>
 
@@ -314,7 +317,7 @@
                     v-if="listener.handRaised"
                     data-hand-raised-badge
                     class="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-violet-600 text-amber-300 ring-2 ring-card"
-                    title="Konuşma isteği gönderdi"
+                    :title="t('voiceRooms.handRaised')"
                   >
                     <Hand class="h-3 w-3 fill-current" />
                   </span>
@@ -322,13 +325,13 @@
 
                 <span class="mt-1 max-w-[68px] truncate text-[10px] font-medium text-foreground group-hover:text-primary">
                   {{ listener.name }}
-                  <template v-if="listener.user_id === voiceRooms.currentUserId"> (Sen)</template>
+                  <template v-if="listener.user_id === voiceRooms.currentUserId"> ({{ t('voiceRooms.you') }})</template>
                 </span>
               </button>
             </div>
 
             <p v-else class="py-2 text-center text-xs text-muted-foreground">
-              Henüz dinleyici yok.
+              {{ t('voiceRooms.noListeners') }}
             </p>
 
             <!-- +282 Overflow Pill -->
@@ -347,7 +350,7 @@
         <!-- ================================================================= -->
         <!-- BOTTOM CONTROL BAR (Tandem 4-Pill Ergonomic Bar)                  -->
         <!-- ================================================================= -->
-        <footer class="relative border-t border-border/40 bg-muted/15 px-4 py-3 sm:px-5">
+        <footer class="relative border-t border-border/40 bg-muted/15 px-4 py-3 sm:px-5" data-voice-room-controls>
           <!-- Pending Speaker Requests Floating Popover (Host on-demand) -->
           <Transition name="fade-slide">
             <div
@@ -357,7 +360,7 @@
               @click.stop
             >
               <div class="flex items-center justify-between border-b border-border/50 pb-2 text-xs">
-                <span class="font-semibold text-foreground">Söz İstekleri</span>
+                <span class="font-semibold text-foreground">{{ t('voiceRooms.requests') }}</span>
                 <span class="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary tabular-nums">
                   {{ voiceRooms.handRaiseRequests.length }}
                 </span>
@@ -385,7 +388,7 @@
                         @click="handleApproveHand(reqUser.user_id)"
                       >
                         <Check class="h-3 w-3" />
-                        <span>Davet Et</span>
+                        <span>{{ t('voiceRooms.invite') }}</span>
                       </button>
                       <button
                         type="button"
@@ -410,21 +413,21 @@
               class="absolute bottom-full left-1/2 z-20 mb-1 w-64 -translate-x-1/2 space-y-2.5 rounded-2xl border border-border/80 bg-card p-3.5 shadow-xl sm:bottom-16 sm:mb-0"
             >
               <div class="flex items-center justify-between text-xs">
-                <span class="font-semibold text-foreground">Oda Ses Seviyesi</span>
-                <span class="font-mono text-muted-foreground">{{ voiceRooms.isOutputMuted ? 'Sessiz' : `${voiceRooms.outputVolume}%` }}</span>
+                <span class="font-semibold text-foreground">{{ t('voiceRooms.roomVolume') }}</span>
+                <span class="font-mono text-muted-foreground">{{ voiceRooms.isOutputMuted ? t('voiceRooms.muted') : `${voiceRooms.outputVolume}%` }}</span>
               </div>
               <div class="flex items-center gap-2.5">
                 <button
                   type="button"
                   class="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                  :aria-label="voiceRooms.isOutputMuted ? 'Oda Sesini Aç' : 'Oda Sesini Kapat'"
+                  :aria-label="voiceRooms.isOutputMuted ? t('voiceRooms.unmuteRoom') : t('voiceRooms.muteRoom')"
                   @click="voiceRooms.toggleOutputMute()"
                 >
                   <component :is="voiceRooms.isOutputMuted || voiceRooms.outputVolume === 0 ? VolumeX : Volume2" class="h-4 w-4" />
                 </button>
                 <input
                   type="range"
-                  aria-label="Oda Ses Seviyesi"
+                  :aria-label="t('voiceRooms.roomVolume')"
                   min="0"
                   max="100"
                   :value="voiceRooms.outputVolume"
@@ -448,12 +451,12 @@
               <span class="flex h-11 w-11 items-center justify-center rounded-full border transition-all group-hover:scale-105 group-active:scale-95 sm:h-12 sm:w-12" :class="voiceRooms.isMyHandRaised ? 'border-primary bg-primary text-primary-foreground shadow-sm' : 'border-primary/25 bg-primary/10 text-primary'">
                 <Hand class="h-5 w-5" />
               </span>
-              <span>{{ voiceRooms.isMyHandRaised ? 'İsteği Çek' : 'El Kaldır' }}</span>
+              <span>{{ voiceRooms.isMyHandRaised ? t('voiceRooms.withdraw') : t('voiceRooms.raiseHand') }}</span>
             </button>
 
             <div v-else-if="voiceRooms.isListener" class="flex w-[58px] flex-col items-center gap-1.5 text-center text-[11px] font-medium text-muted-foreground sm:w-[66px]">
               <span class="flex h-11 w-11 items-center justify-center rounded-full border border-border/60 bg-muted/45 sm:h-12 sm:w-12"><Headphones class="h-5 w-5" /></span>
-              <span>Dinliyorsun</span>
+              <span>{{ t('voiceRooms.listening') }}</span>
             </div>
 
             <button
@@ -464,7 +467,7 @@
               @click="handleStepDownToListener"
             >
               <span class="flex h-11 w-11 items-center justify-center rounded-full border border-border/60 bg-muted/45 text-muted-foreground transition-all group-hover:scale-105 group-hover:bg-muted group-active:scale-95 sm:h-12 sm:w-12"><Headphones class="h-5 w-5" /></span>
-              <span>Dinleyici Ol</span>
+              <span>{{ t('voiceRooms.becomeListener') }}</span>
             </button>
 
             <button
@@ -479,11 +482,11 @@
                 <Hand class="h-5 w-5" />
                 <span v-if="voiceRooms.handRaiseRequests.length" class="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-bold text-primary-foreground ring-2 ring-card">{{ voiceRooms.handRaiseRequests.length }}</span>
               </span>
-              <span>Söz İstekleri</span>
+              <span>{{ t('voiceRooms.requests') }}</span>
             </button>
 
             <!-- Microphone + compact output control -->
-            <div class="relative order-first flex w-[58px] flex-col items-center gap-1.5 text-center text-[11px] font-medium sm:w-[66px]">
+            <div v-if="!mobileVoice || voiceRooms.canUseMic" class="relative order-first flex w-[58px] flex-col items-center gap-1.5 text-center text-[11px] font-medium sm:w-[66px]">
               <button
                 type="button"
                 data-voice-toggle-mic
@@ -495,27 +498,31 @@
                 <span class="flex h-11 w-11 items-center justify-center rounded-full border transition-all group-hover:scale-105 group-active:scale-95 sm:h-12 sm:w-12" :class="voiceRooms.canUseMic && !voiceRooms.isMicMuted ? 'border-primary bg-primary text-primary-foreground shadow-sm' : 'border-border/60 bg-muted/45 text-muted-foreground'">
                   <component :is="voiceRooms.isMicMuted || !voiceRooms.canUseMic ? MicOff : Mic" class="h-5 w-5" />
                 </span>
-                <span>{{ voiceRooms.canUseMic && !voiceRooms.isMicMuted ? 'Mikrofon Açık' : 'Mikrofon' }}</span>
+                <span>{{ voiceRooms.canUseMic && !voiceRooms.isMicMuted ? t('voiceRooms.micOn') : t('voiceRooms.microphone') }}</span>
               </button>
-              <button type="button" data-voice-volume-menu class="absolute -right-0.5 top-7 flex h-5 w-5 items-center justify-center rounded-full border border-border/70 bg-card text-muted-foreground shadow-sm hover:text-foreground" title="Ses kontrolü" aria-label="Ses kontrolü" @click="volumePopoverOpen = !volumePopoverOpen">
+              <button v-if="!mobileVoice" type="button" data-voice-volume-menu class="absolute -right-0.5 top-7 flex h-5 w-5 items-center justify-center rounded-full border border-border/70 bg-card text-muted-foreground shadow-sm hover:text-foreground" :title="t('voiceRooms.soundControl')" :aria-label="t('voiceRooms.soundControl')" @click="volumePopoverOpen = !volumePopoverOpen">
                 <ChevronDown class="h-3 w-3" />
               </button>
             </div>
 
+            <button v-if="mobileVoice" type="button" data-voice-volume-menu class="group flex w-[58px] flex-col items-center gap-1.5 text-center text-[11px] font-medium" :aria-expanded="volumePopoverOpen" :aria-label="t('voiceRooms.soundControl')" @click="volumePopoverOpen = !volumePopoverOpen">
+              <span class="flex h-11 w-11 items-center justify-center rounded-full border border-border/60 bg-muted/45"><component :is="voiceRooms.isOutputMuted || voiceRooms.outputVolume === 0 ? VolumeX : Volume2" class="h-5 w-5" /></span><span>{{ t('voiceRooms.sound') }}</span>
+            </button>
+
             <button
-              v-if="voiceRooms.myRole === 'host'"
+              v-if="voiceRooms.myRole === 'host' && !mobileVoice"
               type="button"
               data-voice-end
               class="group flex w-[58px] flex-col items-center gap-1.5 text-center text-[11px] font-medium text-rose-600 dark:text-rose-400 sm:w-[66px]"
               @click="openEndRoomDialog"
             >
               <span class="flex h-11 w-11 items-center justify-center rounded-full border border-rose-500/25 bg-rose-500/[0.07] transition-all group-hover:scale-105 group-hover:bg-rose-500/12 group-active:scale-95 sm:h-12 sm:w-12"><Power class="h-5 w-5" /></span>
-              <span>Odayı Kapat</span>
+              <span>{{ t('voiceRooms.endRoom') }}</span>
             </button>
 
             <button type="button" data-voice-leave class="group flex w-[58px] flex-col items-center gap-1.5 text-center text-[11px] font-medium text-rose-600 dark:text-rose-400 sm:w-[66px]" @click="handleLeaveRoom">
               <span class="flex h-11 w-11 items-center justify-center rounded-full border border-border/60 bg-card transition-all group-hover:scale-105 group-hover:border-rose-500/30 group-hover:bg-rose-500/[0.07] group-active:scale-95 sm:h-12 sm:w-12"><LogOut class="h-5 w-5" /></span>
-              <span>Ayrıl</span>
+              <span>{{ t('voiceRooms.leave') }}</span>
             </button>
           </div>
         </footer>
@@ -528,6 +535,7 @@
       v-if="voiceRooms.activeRoom && !voiceRooms.isMinimized && voiceRooms.selectedParticipant"
       ref="participantMenuEl"
       data-participant-action-menu
+      :class="{ 'voice-mobile-participant-sheet': mobileVoice }"
       role="menu"
       :style="participantMenuStyle"
       class="fixed z-[70] max-h-[calc(100dvh-24px)] w-[min(268px,calc(100vw-24px))] overflow-y-auto rounded-2xl border border-border/70 bg-popover p-1.5 text-popover-foreground shadow-2xl"
@@ -546,11 +554,12 @@
         </span>
       </div>
 
+      <button v-if="mobileVoice" type="button" :aria-label="t('voiceRooms.closeParticipantMenu')" class="absolute right-2 top-2 rounded-full p-2" @click="voiceRooms.selectParticipant(null)"><X class="h-5 w-5" /></button>
       <div class="my-1 border-t border-border/60" />
 
       <label v-if="voiceRooms.supportsParticipantVolume && voiceRooms.selectedParticipant.user_id !== voiceRooms.currentUserId && voiceRooms.selectedParticipant.role !== 'listener'" class="block space-y-1 rounded-xl px-3 py-2 text-xs">
-        <span class="flex items-center justify-between gap-2"><span class="font-medium">Bana gelen ses seviyesi</span><span class="tabular-nums text-muted-foreground">{{ voiceRooms.participantVolumes[voiceRooms.selectedParticipant.user_id] ?? 100 }}%</span></span>
-        <input type="range" data-voice-participant-volume min="0" max="100" aria-label="Katılımcının bana gelen ses seviyesi"
+        <span class="flex items-center justify-between gap-2"><span class="font-medium">{{ t('voiceRooms.participantVolume') }}</span><span class="tabular-nums text-muted-foreground">{{ voiceRooms.participantVolumes[voiceRooms.selectedParticipant.user_id] ?? 100 }}%</span></span>
+        <input type="range" data-voice-participant-volume min="0" max="100" :aria-label="t('voiceRooms.participantVolumeLabel')"
           class="h-1.5 w-full cursor-pointer accent-primary" :value="voiceRooms.participantVolumes[voiceRooms.selectedParticipant.user_id] ?? 100"
           @input="voiceRooms.setParticipantVolume(voiceRooms.selectedParticipant.user_id, Number(($event.target as HTMLInputElement).value))" />
       </label>
@@ -563,7 +572,7 @@
         @click="visitParticipantProfile(voiceRooms.selectedParticipant.profileId)"
       >
         <UserRound class="h-4 w-4 text-muted-foreground" />
-        <span>Profili ziyaret et</span>
+        <span>{{ t('voiceRooms.visitProfile') }}</span>
       </button>
       <button
         v-if="voiceRooms.selectedParticipant.role === 'listener' && voiceRooms.canManageRoomSpeakers && voiceRooms.activeRoom.mode === 'speaker'"
@@ -574,7 +583,7 @@
         @click="handleInviteToSpeak(voiceRooms.selectedParticipant.user_id)"
       >
         <Mic class="h-4 w-4 text-muted-foreground" />
-        <span>Konuşmaya davet et</span>
+        <span>{{ t('voiceRooms.inviteSpeak') }}</span>
       </button>
       <button
         v-if="voiceRooms.selectedParticipant.handRaised && voiceRooms.canManageRoomSpeakers"
@@ -585,7 +594,7 @@
         @click="handleDismissHand(voiceRooms.selectedParticipant.user_id)"
       >
         <X class="h-4 w-4 text-muted-foreground" />
-        <span>Söz isteğini reddet</span>
+        <span>{{ t('voiceRooms.rejectHand') }}</span>
       </button>
       <button
         v-if="(voiceRooms.selectedParticipant.role === 'speaker' || voiceRooms.selectedParticipant.role === 'moderator') && canDemoteSelected"
@@ -596,7 +605,7 @@
         @click="handleMoveToListener(voiceRooms.selectedParticipant.user_id)"
       >
         <Headphones class="h-4 w-4 text-muted-foreground" />
-        <span>{{ voiceRooms.selectedParticipant.user_id === voiceRooms.currentUserId ? 'Dinleyiciye geç' : 'Dinleyiciye al' }}</span>
+        <span>{{ voiceRooms.selectedParticipant.user_id === voiceRooms.currentUserId ? t('voiceRooms.stepDown') : t('voiceRooms.demote') }}</span>
       </button>
       <button
         v-if="voiceRooms.selectedParticipant.user_id !== voiceRooms.currentUserId && !voiceRooms.selectedParticipant.isMuted && canDemoteSelected"
@@ -607,7 +616,7 @@
         @click="handleMuteParticipant(voiceRooms.selectedParticipant.user_id)"
       >
         <MicOff class="h-4 w-4 text-muted-foreground" />
-        <span>Sessize al</span>
+        <span>{{ t('voiceRooms.mute') }}</span>
       </button>
       <button
         v-if="voiceRooms.canManageRoomModerators && voiceRooms.selectedParticipant.role === 'speaker'"
@@ -618,7 +627,7 @@
         @click="handleAssignModerator(voiceRooms.selectedParticipant.user_id)"
       >
         <ShieldCheck class="h-4 w-4 text-muted-foreground" />
-        <span>Moderatör yap</span>
+        <span>{{ t('voiceRooms.assignModerator') }}</span>
       </button>
       <button
         v-if="voiceRooms.canManageRoomModerators && voiceRooms.selectedParticipant.role === 'moderator'"
@@ -629,7 +638,7 @@
         @click="handleRevokeModerator(voiceRooms.selectedParticipant.user_id)"
       >
         <ShieldOff class="h-4 w-4 text-muted-foreground" />
-        <span>Moderatörlüğü kaldır</span>
+        <span>{{ t('voiceRooms.revokeModerator') }}</span>
       </button>
 
       <template v-if="canRemoveSelected">
@@ -642,7 +651,7 @@
           @click="handleRemoveParticipant(voiceRooms.selectedParticipant.user_id)"
         >
           <UserRoundX class="h-4 w-4" />
-          <span>Odadan çıkar</span>
+          <span>{{ t('voiceRooms.removeParticipant') }}</span>
         </button>
       </template>
     </div>
@@ -655,13 +664,14 @@
     <aside
       v-if="voiceRooms.activeRoom && voiceRooms.isMinimized"
       data-voice-mini-player
+      :class="{ 'voice-mobile-mini': mobileVoice }"
       class="fixed bottom-5 right-5 z-50 flex max-w-[calc(100%-2.5rem)] items-center gap-2 rounded-full border border-border/70 bg-card/95 px-2.5 py-1.5 text-foreground shadow-xl backdrop-blur-md"
     >
       <!-- Active Speaker or Host Avatar with Live Pulse -->
       <button
         type="button"
         class="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[10px] font-bold text-primary ring-1 ring-primary/35 transition-transform hover:scale-105 overflow-hidden"
-        title="Odayı Büyüt"
+        :title="t('voiceRooms.expand')"
         @click="voiceRooms.expandRoom()"
       >
         <img
@@ -685,9 +695,9 @@
           <span class="truncate text-xs font-semibold text-foreground">{{ voiceRooms.activeRoom.title }}</span>
         </div>
         <p class="truncate text-[10px] text-muted-foreground tabular-nums">
-          <span class="font-medium" :class="qualityPresentation.className">{{ voiceRooms.connection === 'connected' ? 'Bağlı' : 'Yeniden bağlanıyor…' }}</span>
+          <span class="font-medium" :class="qualityPresentation.className">{{ voiceRooms.connection === 'connected' ? t('voiceRooms.connected') : t('voiceRooms.reconnecting') }}</span>
           <span class="mx-1 text-muted-foreground/50">·</span>
-          <span>{{ voiceRooms.totalParticipantCount }} kişi</span>
+          <span>{{ t('voiceRooms.peopleCount', voiceRooms.totalParticipantCount) }}</span>
         </p>
       </button>
 
@@ -704,7 +714,8 @@
               : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
           "
           :disabled="voiceRooms.micPending"
-          :title="voiceRooms.isMicMuted ? 'Mikrofonu Aç' : 'Mikrofonu Kapat'"
+          :title="voiceRooms.isMicMuted ? t('voiceRooms.unmuteMic') : t('voiceRooms.muteMic')"
+          :aria-label="voiceRooms.isMicMuted ? t('voiceRooms.unmuteMic') : t('voiceRooms.muteMic')"
           @click="handleToggleMic"
         >
           <component :is="voiceRooms.isMicMuted ? MicOff : Mic" class="h-3.5 w-3.5" />
@@ -720,7 +731,8 @@
               ? 'bg-amber-500/15 text-amber-600'
               : 'bg-violet-500/12 text-violet-600'
           "
-          :title="voiceRooms.isMyHandRaised ? 'İsteği Geri Çek' : 'El Kaldır'"
+          :title="voiceRooms.isMyHandRaised ? t('voiceRooms.withdrawHand') : t('voiceRooms.raiseHand')"
+          :aria-label="voiceRooms.isMyHandRaised ? t('voiceRooms.withdrawHand') : t('voiceRooms.raiseHand')"
           @click="handleToggleHand"
         >
           <Hand class="h-3.5 w-3.5" />
@@ -729,8 +741,8 @@
         <button
           type="button"
           class="inline-flex h-8 w-8 items-center justify-center rounded-full text-rose-600 transition-colors hover:bg-rose-500/12"
-          title="Odadan Ayrıl"
-          aria-label="Odadan Ayrıl"
+          :title="t('voiceRooms.leaveRoom')"
+          :aria-label="t('voiceRooms.leaveRoom')"
           @click="handleLeaveRoom"
         >
           <LogOut class="h-3.5 w-3.5" />
@@ -763,13 +775,13 @@
             </h3>
             <p class="mt-1 text-sm leading-5 text-muted-foreground">{{ lifecycleDescription }}</p>
           </div>
-          <button type="button" class="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Kapat" @click="closeLifecycleDialog">
+          <button type="button" class="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" :aria-label="t('voiceRooms.close')" @click="closeLifecycleDialog">
             <X class="h-4 w-4" />
           </button>
         </div>
 
         <div v-if="lifecycleDialog === 'leave' && voiceRooms.activeModerators.length" class="mt-5 space-y-2">
-          <p class="text-xs font-semibold text-muted-foreground">Yönetimi devralacak moderatör</p>
+          <p class="text-xs font-semibold text-muted-foreground">{{ t('voiceRooms.successor') }}</p>
           <button
             v-for="moderator in voiceRooms.activeModerators"
             :key="moderator.id"
@@ -784,7 +796,7 @@
             </span>
             <span class="min-w-0 flex-1">
               <span class="block truncate text-sm font-semibold">{{ moderator.name }}</span>
-              <span class="block text-xs text-muted-foreground">Moderatör</span>
+              <span class="block text-xs text-muted-foreground">{{ t('voiceRooms.moderator') }}</span>
             </span>
             <span class="flex h-5 w-5 items-center justify-center rounded-full border" :class="successorId === moderator.id ? 'border-primary bg-primary text-primary-foreground' : 'border-border'">
               <Check v-if="successorId === moderator.id" class="h-3 w-3" />
@@ -796,7 +808,7 @@
 
         <div class="mt-6 flex justify-end gap-2">
           <button type="button" :disabled="voiceRooms.actionPending" class="h-10 rounded-xl bg-muted px-4 text-sm font-semibold text-foreground hover:bg-muted/80 disabled:opacity-60" @click="closeLifecycleDialog">
-            Vazgeç
+            {{ t('voiceRooms.dismiss') }}
           </button>
           <button
             type="button"
@@ -816,7 +828,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import {
   AudioLines,
   Check,
@@ -845,20 +858,40 @@ import { useUIStore } from '@/stores/ui'
 import { accountInitials } from '@/lib/accountProfile'
 import { openPublicProfile } from '@/lib/publicProfile'
 
+const { t } = useI18n()
 const voiceRooms = useVoiceRoomsStore()
 const ui = useUIStore()
+const mobileVoice = ref(false)
+onMounted(() => {
+  mobileVoice.value = document.querySelector('[data-mobile-app]') !== null
+  window.addEventListener('pomodolist:mobile-back', handleMobileBack)
+})
+onBeforeUnmount(() => window.removeEventListener('pomodolist:mobile-back', handleMobileBack))
+
+function handleMobileBack(event: Event) {
+  if (!mobileVoice.value || event.defaultPrevented || !voiceRooms.activeRoom) return
+  if (lifecycleDialog.value) { event.preventDefault(); closeLifecycleDialog(); return }
+  if (voiceRooms.isMinimized) return
+  event.preventDefault()
+  if (voiceRooms.selectedParticipant) voiceRooms.selectParticipant(null)
+  else if (headerMenuOpen.value) headerMenuOpen.value = false
+  else if (requestsExpanded.value) requestsExpanded.value = false
+  else if (volumePopoverOpen.value) volumePopoverOpen.value = false
+  else if (audioSettingsOpen.value) toggleAudioSettings()
+  else voiceRooms.minimizeRoom()
+}
 const audioSettingsOpen = ref(false)
 const inputDevices = computed(() => voiceRooms.audioDevices.filter((device) => device.kind === 'audioinput'))
 const outputDevices = computed(() => voiceRooms.audioDevices.filter((device) => device.kind === 'audiooutput'))
 const audioDeviceControlsDisabled = computed(() => voiceRooms.connection !== 'connected' || voiceRooms.devicePending || voiceRooms.micPending || voiceRooms.micTestState !== 'idle')
 const qualityPresentation = computed(() => {
-  if (voiceRooms.connection === 'reconnecting') return { label: 'Yeniden bağlanıyor', className: 'text-amber-600 dark:text-amber-400' }
+  if (voiceRooms.connection === 'reconnecting') return { label: t('voiceRooms.reconnectingQuality'), className: 'text-amber-600 dark:text-amber-400' }
   switch (voiceRooms.quality) {
-    case 'excellent': return { label: 'Çok iyi bağlantı', className: 'text-emerald-600 dark:text-emerald-400' }
-    case 'good': return { label: 'İyi bağlantı', className: 'text-emerald-600 dark:text-emerald-400' }
-    case 'poor': return { label: 'Zayıf bağlantı', className: 'text-amber-600 dark:text-amber-400' }
-    case 'lost': return { label: 'Bağlantı yok', className: 'text-destructive' }
-    default: return { label: 'Bağlantı ölçülüyor', className: 'text-muted-foreground' }
+    case 'excellent': return { label: t('voiceRooms.excellent'), className: 'text-emerald-600 dark:text-emerald-400' }
+    case 'good': return { label: t('voiceRooms.good'), className: 'text-emerald-600 dark:text-emerald-400' }
+    case 'poor': return { label: t('voiceRooms.poor'), className: 'text-amber-600 dark:text-amber-400' }
+    case 'lost': return { label: t('voiceRooms.lost'), className: 'text-destructive' }
+    default: return { label: t('voiceRooms.measuring'), className: 'text-muted-foreground' }
   }
 })
 function metricValue(value: number | null, unit: string, decimals = 0) {
@@ -920,20 +953,20 @@ const lifecycleWillEnd = computed(() => {
 })
 
 const lifecycleTitle = computed(() => {
-  if (lifecycleDialog.value === 'end') return 'Odayı herkes için kapat?'
-  if (voiceRooms.totalParticipantCount <= 1) return 'Odayı sonlandırıp çık?'
-  if (!voiceRooms.activeModerators.length) return 'Aktif bir moderatör gerekiyor'
-  return 'Yönetimi devredip çık?'
+  if (lifecycleDialog.value === 'end') return t('voiceRooms.endEveryone')
+  if (voiceRooms.totalParticipantCount <= 1) return t('voiceRooms.endAndLeave')
+  if (!voiceRooms.activeModerators.length) return t('voiceRooms.activeModeratorRequired')
+  return t('voiceRooms.transferAndLeave')
 })
 
 const lifecycleDescription = computed(() => {
-  if (lifecycleDialog.value === 'end') return 'Oturum sonlandırılacak ve odadaki tüm katılımcılar çıkarılacak.'
-  if (voiceRooms.totalParticipantCount <= 1) return 'Odada başka kimse olmadığı için ayrılman bu sesli oturumu kapatacak.'
-  if (!voiceRooms.activeModerators.length) return 'Odanın devam etmesi için önce bir konuşmacıyı moderatör yapmalısın. Dilersen odayı herkes için kapatabilirsin.'
-  return 'Sen ayrıldıktan sonra seçtiğin moderatör oda sahibi olacak ve oturum kesintisiz devam edecek.'
+  if (lifecycleDialog.value === 'end') return t('voiceRooms.endEveryoneHint')
+  if (voiceRooms.totalParticipantCount <= 1) return t('voiceRooms.aloneHint')
+  if (!voiceRooms.activeModerators.length) return t('voiceRooms.moderatorRequiredHint')
+  return t('voiceRooms.transferHint')
 })
 
-const lifecycleConfirmLabel = computed(() => lifecycleWillEnd.value ? 'Odayı kapat' : 'Devret ve çık')
+const lifecycleConfirmLabel = computed(() => lifecycleWillEnd.value ? t('voiceRooms.endRoom') : t('voiceRooms.transferExit'))
 
 const canDemoteSelected = computed(() => {
   const target = voiceRooms.selectedParticipant
@@ -957,13 +990,13 @@ const participantMenuStyle = computed(() => (
 function roleDisplayLabel(role: typeof voiceRooms.myRole): string {
   switch (role) {
     case 'host':
-      return 'Ev Sahibi'
+      return t('voiceRooms.host')
     case 'moderator':
-      return 'Moderatör'
+      return t('voiceRooms.moderator')
     case 'speaker':
-      return 'Konuşmacı'
+      return t('voiceRooms.speaker')
     default:
-      return 'Dinleyici'
+      return t('voiceRooms.listener')
   }
 }
 
@@ -1089,10 +1122,10 @@ async function handleMuteParticipant(id: string) {
 }
 
 async function handleRemoveParticipant(id: string) {
-  const targetName = voiceRooms.selectedParticipant?.name || 'Katılımcı'
+  const targetName = voiceRooms.selectedParticipant?.name || t('voiceRooms.participant')
   if (!(await moderate('kick', id))) return
   voiceRooms.selectParticipant(null)
-  ui.addToast(`${targetName} odadan çıkarıldı.`, 'info')
+  ui.addToast(t('voiceRooms.removedToast', { name: targetName }), 'info')
 }
 
 function handleMoveToListener(id: string) {
@@ -1112,7 +1145,7 @@ async function handleLeaveRoom() {
     lifecycleDialog.value = 'leave'
     return
   }
-  if (await voiceRooms.leaveRoom()) ui.addToast('Sesli odadan ayrıldınız.', 'info')
+  if (await voiceRooms.leaveRoom()) ui.addToast(t('voiceRooms.leftToast'), 'info')
 }
 
 function openEndRoomDialog() {
@@ -1141,6 +1174,29 @@ async function confirmLifecycleAction() {
   if (!completed) return
   lifecycleDialog.value = null
   successorId.value = ''
-  ui.addToast(shouldEnd ? 'Sesli oda kapatıldı.' : 'Yönetim devredildi ve odadan ayrıldınız.', 'info')
+  ui.addToast(shouldEnd ? t('voiceRooms.endedToast') : t('voiceRooms.transferredToast'), 'info')
 }
 </script>
+
+<style scoped>
+.voice-mobile-room-modal { z-index: 65; padding: 0; align-items: stretch; background:hsl(var(--card)); }
+.voice-mobile-room-modal > section { width:100%; max-width:none; height:100vh; height:100dvh; max-height:100vh; max-height:100dvh; border:0; border-radius:0; box-shadow:none; padding-top:env(safe-area-inset-top,0px); }
+.voice-mobile-room-modal [data-voice-room-header] { gap:6px; padding:8px max(12px,env(safe-area-inset-right,0px)) 6px max(12px,env(safe-area-inset-left,0px)); }
+.voice-mobile-room-modal [data-voice-room-header] h2 { font-size:18px; white-space:normal; overflow-wrap:anywhere; }
+.voice-mobile-icon,.voice-mobile-room-modal [data-voice-room-header] button { min-width:48px; min-height:48px; display:inline-flex; align-items:center; justify-content:center; }
+.voice-mobile-room-status { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; font-size:12px; color:hsl(var(--muted-foreground)); padding:0 16px 12px; border-bottom:1px solid hsl(var(--border)/.6); }
+.voice-mobile-room-modal [data-voice-room-body] { min-height:0; overscroll-behavior:contain; padding:16px; }
+.voice-mobile-room-modal [data-voice-room-body] section { min-width:0; }
+.voice-mobile-room-modal [data-voice-room-body] button,.voice-mobile-room-modal [data-speaker-invite-banner] button { min-height:44px; }
+.voice-mobile-room-modal [data-voice-room-controls] { flex-shrink:0; padding:12px max(8px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px)); }
+.voice-mobile-room-modal [data-voice-room-controls] button { min-width:48px; min-height:48px; }
+.voice-mobile-room-modal [data-voice-room-controls] button > span:first-child { min-width:48px; min-height:48px; }
+.voice-mobile-room-modal [data-voice-room-controls] [data-voice-volume-popover] button { min-width:44px; min-height:44px; }
+.voice-mobile-room-modal button:focus-visible,.voice-mobile-mini button:focus-visible,.voice-mobile-participant-sheet button:focus-visible { outline:2px solid hsl(var(--primary)); outline-offset:2px; }
+.voice-mobile-participant-sheet { top:auto!important; left:0!important; bottom:0!important; width:100%; max-height:75vh; max-height:75dvh; padding:10px 14px calc(12px + env(safe-area-inset-bottom,0px)); border-radius:24px 24px 0 0; }
+.voice-mobile-participant-sheet button { min-height:48px; }
+.voice-mobile-mini { min-height:56px; border-radius:16px; }
+.voice-mobile-mini button { min-height:44px; }
+.voice-mobile-mini button:not(:nth-child(2)) { min-width:44px; }
+.voice-mobile-mini > button:nth-child(2) { flex:1; min-width:0; max-width:unset; }
+</style>

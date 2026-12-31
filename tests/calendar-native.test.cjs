@@ -6,7 +6,7 @@ global.getComputedStyle=dom.window.getComputedStyle.bind(dom.window);global.requ
 dom.window.matchMedia=()=>({matches:false});dom.window.scrollTo=()=>{}
 dom.window.HTMLDialogElement.prototype.showModal=function(){this.open=true};dom.window.HTMLDialogElement.prototype.close=function(){this.open=false}
 const vue=require('vue'),{parse,compileScript,compileTemplate}=require('@vue/compiler-sfc')
-function evaluate(source,deps){const exports={};vm.compileFunction(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,['exports','require'])(exports,name=>deps[name]||require(name));return exports}
+function evaluate(source,deps){const exports={};vm.compileFunction(ts.transpileModule(source.replaceAll('import.meta.env.MODE', JSON.stringify('test')),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,['exports','require'])(exports,name=>deps[name]||require(name));return exports}
 async function fixture({seed=false,checklist=[]}={}){
  document.body.innerHTML='<main></main>'
  const errors=[],warnings=[],rows=[],spaces=vue.reactive({sessionKey:'owner:workspace:1',activeId:'workspace',userId:'owner'}),calls=[],external=[],trash=new Set()

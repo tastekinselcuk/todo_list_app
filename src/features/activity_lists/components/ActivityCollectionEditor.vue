@@ -110,4 +110,15 @@ onBeforeUnmount(()=>{dialog.value?.close();document.body.style.overflow=bodyOver
 .activity-hint{font-size:11px;line-height:1.65;color:hsl(var(--muted-foreground))}.activity-color-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
 .activity-dialog{position:fixed;inset:0;margin:auto;padding:0;width:min(480px,calc(100vw - 28px));max-height:calc(100dvh - 40px);border:1px solid hsl(var(--border));border-radius:20px;background:hsl(var(--card));color:hsl(var(--foreground));box-shadow:0 24px 80px #0002;overflow:hidden}.activity-dialog[open]{display:flex;flex-direction:column;animation:activity-dialog-in 180ms ease-out}.activity-dialog::backdrop{background:#0b12205c;backdrop-filter:blur(5px)}.activity-dialog header{padding:16px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid hsl(var(--border)/.6)}.activity-dialog h3{font-size:14px;font-weight:550}.activity-dialog-body{padding:20px;overflow:auto;overscroll-behavior:contain}.activity-dialog footer{display:flex;gap:8px;padding:14px 20px;border-top:1px solid hsl(var(--border)/.6);flex-shrink:0;justify-content:flex-end;flex-wrap:wrap}.activity-field{display:block;font-size:12px;color:hsl(var(--muted-foreground));margin-bottom:14px}.activity-field>span{display:block;margin-bottom:7px}.activity-membership{display:flex;align-items:center;gap:10px;min-height:42px;padding:9px 7px;border-radius:9px;font-size:13px;cursor:pointer}.activity-membership:hover{background:hsl(var(--muted)/.45)}.activity-membership>span:nth-last-child(2){flex:1}.activity-membership.is-archived{opacity:.6;cursor:default}.activity-membership input{accent-color:hsl(var(--primary));width:15px;height:15px;flex-shrink:0}
 @keyframes activity-dialog-in{from{opacity:0;transform:translateY(6px) scale(.99)}to{opacity:1;transform:none}}@media(prefers-reduced-motion:reduce){.activity-dialog[open]{animation:none}.activity-button,.activity-icon,.activity-input{transition:none}}
+
+body:has([data-mobile-app]) .activity-dialog { inset:auto 0 0;margin:0;width:100%;max-width:none;max-height:calc(100dvh - env(safe-area-inset-top,0px));border-radius:22px 22px 0 0; }
+body:has([data-mobile-app]) .activity-dialog header { padding:12px 16px; }
+body:has([data-mobile-app]) .activity-dialog-body { padding:12px 16px;min-height:0; }
+body:has([data-mobile-app]) .activity-dialog footer { padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));gap:6px; }
+body:has([data-mobile-app]) .activity-dialog footer>div { flex-basis:100%; }
+body:has([data-mobile-app]) .activity-dialog .activity-input { min-height:44px;font-size:16px; }
+body:has([data-mobile-app]) .activity-dialog .activity-button,body:has([data-mobile-app]) .activity-dialog .activity-icon,body:has([data-mobile-app]) .activity-dialog .activity-subtle { min-width:44px;min-height:44px; }
+body:has([data-mobile-app]) .activity-dialog .activity-button { white-space:normal; }
+body:has([data-mobile-app]) .activity-dialog .activity-membership { min-height:48px;overflow-wrap:anywhere; }
+body:has([data-mobile-app]) .activity-dialog .activity-membership input { width:20px;height:20px; }
 </style>

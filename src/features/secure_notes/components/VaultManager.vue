@@ -4,10 +4,10 @@
     <div v-if="recoveryResult" class="manager-recovery space-y-4">
       <p class="hint">{{ $t('vault.recoveryOnce') }}</p>
       <code class="block select-all break-all rounded-xl border border-border/70 bg-muted/20 p-4 text-[13px] leading-6">{{ recoveryResult }}</code>
-      <div class="flex gap-2"><button type="button" class="secondary" @click="copyRecovery"><Copy class="h-3.5 w-3.5"/>{{ $t('vault.copy') }}</button><button type="button" class="secondary" @click="downloadVaultFile(recoveryResult,'pomodolist-recovery-key.txt')"><Download class="h-3.5 w-3.5"/>{{ $t('vault.download') }}</button></div>
+      <div class="flex gap-2"><button type="button" class="secondary" @click="copyRecovery"><Copy class="h-3.5 w-3.5"/>{{ $t('vault.copy') }}</button><button type="button" class="secondary" :disabled="busy" @click="downloadRecovery"><Download class="h-3.5 w-3.5"/>{{ $t('vault.download') }}</button></div>
       <p v-if="error" role="alert" class="text-xs text-destructive">{{ error }}</p>
       <label class="flex items-start gap-2.5 rounded-xl border border-border/60 p-3 text-xs leading-5"><input v-model="savedRecovery" type="checkbox" class="mt-1 accent-primary"/>{{ $t('vault.recoverySaved') }}</label>
-      <div class="flex justify-end border-t border-border/50 pt-4"><button class="workspace-add-button" :disabled="!savedRecovery" @click="finishRecovery">{{ $t('vault.done') }}</button></div>
+      <div class="flex justify-end border-t border-border/50 pt-4"><button class="workspace-add-button" :disabled="!savedRecovery||busy" @click="finishRecovery">{{ $t('vault.done') }}</button></div>
     </div>
     <form v-else @submit.prevent="submit" class="manager-form">
       <div class="manager-scroll space-y-4">
@@ -69,7 +69,15 @@ function open(next:Mode,value:Session|null=null,initialName=''){
 function close(force=false){if(!force&&(busy.value||recoveryResult.value))return;generation++;clearSecrets();recoveryResult.value='';savedRecovery.value=false;session.value=null;dialog.value?.close()}
 function finishRecovery(){recoveryResult.value='';close();emit('changed')}
 function showRecovery(code:string){clearSecrets();savedRecovery.value=false;recoveryResult.value=code}
-async function copyRecovery(){try{await navigator.clipboard.writeText(recoveryResult.value)}catch{error.value=t('secure.copyFailed')}}
+async function copyRecovery(){const epoch=generation;try{if(typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true){const {copyText}=await import('@/lib/mobileTransfer');if(epoch===generation&&recoveryResult.value)await copyText(recoveryResult.value,{sensitive:true})}else if(recoveryResult.value)await navigator.clipboard.writeText(recoveryResult.value)}catch{if(epoch===generation)error.value=t('secure.copyFailed')}}
+async function downloadRecovery(){
+  if(busy.value||!recoveryResult.value)return
+  const epoch=generation
+  busy.value=true;error.value=''
+  try{await downloadVaultFile(recoveryResult.value,'pomodolist-recovery-key.txt',()=>epoch===generation&&!!recoveryResult.value)}
+  catch{if(epoch===generation)error.value=t('common.exportFailed')}
+  finally{busy.value=false}
+}
 function selectFile(e:Event){file.value=(e.target as HTMLInputElement).files?.[0]||null}
 async function loadRows(){
   const sid=session.value!.id,rows:any[]=[]
@@ -122,7 +130,7 @@ async function submit(){
       if(records.length>10000)throw Error('VAULT_BACKUP_TOO_LARGE')
       const content=await encryptVaultBackup(backupPassword.value,{format:'vault-records-v1',records})
       if(epoch!==generation)return
-      downloadVaultFile(content,'pomodolist-backup.pvault');close(true);return
+      await downloadVaultFile(content,'pomodolist-backup.pvault',()=>epoch===generation);if(epoch===generation)close(true);return
     }
     if(mode.value==='upgrade'){
       const rows=await decodeRows(),sealed=await createRecoverableVault(newPassword.value),s=session.value!
@@ -152,7 +160,7 @@ async function submit(){
   }catch(err){
     if(epoch!==generation)return
     const message=(err as Error)?.message||'',key=(err as Error)?.name==='OperationError'||message==='OperationError'||message==='VAULT_RECOVERY_INVALID'?'wrongSecret':message==='PASSWORD_MISMATCH'?'passwordMismatch':null
-    error.value=key?t('vault.'+key):t('vault.errors.'+(['EMAIL_CONFIGURATION_REQUIRED','EMAIL_UNAVAILABLE','TEST_RECIPIENT_ONLY','RATE_LIMITED','INVALID_CODE','MFA_REQUIRED','AUTH_REQUIRED','SHARING_CONFLICT','ACCESS_DENIED','VAULT_PASSWORD_LENGTH','VAULT_BACKUP_TOO_LARGE','VAULT_INVALID_DATA','VAULT_ACK_REQUIRED'].find(code=>message.includes(code))||'UNAVAILABLE'))
+    error.value=message.includes('TRANSFER_TOO_LARGE')||message.includes('TRANSFER_UNAVAILABLE')?t('common.exportFailed'):key?t('vault.'+key):t('vault.errors.'+(['EMAIL_CONFIGURATION_REQUIRED','EMAIL_UNAVAILABLE','TEST_RECIPIENT_ONLY','RATE_LIMITED','INVALID_CODE','MFA_REQUIRED','AUTH_REQUIRED','SHARING_CONFLICT','ACCESS_DENIED','VAULT_PASSWORD_LENGTH','VAULT_BACKUP_TOO_LARGE','VAULT_INVALID_DATA','VAULT_ACK_REQUIRED'].find(code=>message.includes(code))||'UNAVAILABLE'))
   }finally{busy.value=false}
 }
 onBeforeUnmount(()=>close(true))
@@ -173,4 +181,10 @@ defineExpose({open,close})
 .icon{@apply flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted/50 disabled:opacity-40;}
 .vault-manager .workspace-add-button{height:36px;padding:0 14px;font-weight:500}
 @media(max-width:639px){.vault-manager{width:calc(100vw - 24px);max-height:calc(100dvh - 32px)}.manager-header,.manager-footer{padding:14px 16px}.manager-scroll,.manager-recovery{padding:16px}.manager-form{max-height:calc(100dvh - 104px)}}
+
+:global([data-mobile-app] .vault-manager button) { min-height:44px; }
+:global([data-mobile-app] .vault-manager .icon) { min-width:44px; }
+:global([data-mobile-app] .vault-manager input) { min-height:44px; font-size:16px; }
+:global([data-mobile-app] .vault-manager input[type="checkbox"]) { min-height:24px; min-width:24px; }
+:global([data-mobile-app] .vault-manager) { width:calc(100vw - 16px); max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - max(16px,env(safe-area-inset-bottom))); }
 </style>

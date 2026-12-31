@@ -71,7 +71,7 @@
 import { isDialogBackdropDoubleClick } from '@/lib/utils'
 import { useModuleLoad } from '@/lib/workspaceScope'
 import { useSearchReveal } from '@/lib/searchNavigation'
-import { computed, nextTick, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, CheckCircle2, Copy, Dumbbell, Loader2, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { useModuleAccess } from '@/lib/workspaceScope'
@@ -99,6 +99,13 @@ const showLibrary = ref(false), editedExercise = ref<Exercise | null>(null), loa
 watch(showLibrary, show => { if (show) void store.fetchCustomExercises() })
 const previewExercise = ref<Exercise | null>(null)
 const programDialog = ref<HTMLDialogElement>(), editingProgram = ref<Routine | null>(null), editingTitle = ref(''), editingDay = ref('Any')
+function handleMobileBack(event:Event){
+  if(event.defaultPrevented||!document.querySelector('[data-mobile-app]')||!activeId.value)return
+  event.preventDefault()
+  if(!store.isSaving)activeId.value=''
+}
+onMounted(()=>{if(typeof window!=='undefined')window.addEventListener('pomodolist:mobile-back',handleMobileBack)})
+onBeforeUnmount(()=>{if(typeof window!=='undefined')window.removeEventListener('pomodolist:mobile-back',handleMobileBack)})
 const failed = () => ui.addToast(t('sharing.errors.SAVE_FAILED'), 'error')
 let entryGeneration = 0
 onDeactivated(() => {
@@ -210,3 +217,5 @@ useSearchReveal('workout', async (hit, isCurrent) => { await store.fetchRoutines
 .program-dialog::backdrop { background: rgb(2 6 23 / .4); backdrop-filter: blur(5px); }
 @media (prefers-reduced-motion: reduce) { .workout-view *, .workout-view *::before, .workout-view *::after { transition: none !important; } }
 </style>
+
+<style src="./workout-mobile.css"></style>

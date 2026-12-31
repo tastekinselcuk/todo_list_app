@@ -11,7 +11,7 @@ function load(source,dependencies={},globals={}) {
   const exports={}
   // Tiptap's configuration merge requires plain objects from the same JS realm.
   const environment={exports,require:name=>dependencies[name]|| (name === '@/lib/utils' ? load(fs.readFileSync('src/lib/utils.ts','utf8'), {}, globals) : null) ||require(name),console,URL,...globals}
-  vm.compileFunction(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,Object.keys(environment))(...Object.values(environment))
+  vm.compileFunction(ts.transpileModule(source.replaceAll('import.meta.env.MODE', JSON.stringify('test')),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,Object.keys(environment))(...Object.values(environment))
   return exports
 }
 const notes=load(fs.readFileSync('src/lib/noteContent.ts','utf8'),{'dompurify':{default:purifier}})

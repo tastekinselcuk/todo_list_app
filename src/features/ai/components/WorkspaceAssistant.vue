@@ -1,8 +1,13 @@
 <template>
   <Teleport to="body">
     <aside
+      ref="assistantPanel"
       data-workspace-assistant
+      @keydown="handleMobileTabFocus"
       aria-label="Yapay Zeka Çalışma Alanı Asistanı"
+      :role="mobileAssistant ? 'dialog' : undefined"
+      :aria-modal="mobileAssistant ? true : undefined"
+      :class="{ 'mobile-ai-full': mobileAssistant }"
       class="workspace-ai-sidebar flex flex-col border border-border/65 bg-card/98 text-foreground shadow-2xl"
     >
       <!-- Left-edge Resize Handle -->
@@ -361,7 +366,7 @@
                   : 'Dizin (/)'
               }}
             </span>
-            <span class="text-[10px] opacity-75">↑↓ · Enter · Esc</span>
+            <button v-if="mobileAssistant" type="button" aria-label="Dizin seçimini kapat" @click="dismissScopeMenu">Kapat</button><span v-else class="text-[10px] opacity-75">↑↓ · Enter · Esc</span>
           </div>
 
           <div
@@ -387,7 +392,8 @@
                   ? 'bg-primary text-primary-foreground shadow-sm'
                   : 'text-foreground hover:bg-muted/70',
             ]"
-            @mousedown.prevent="selectScopeOption(node)"
+            @mousedown.prevent="!mobileAssistant && selectScopeOption(node)"
+            @click="mobileAssistant && selectScopeOption(node)"
             @mouseenter="!node.disabled && (slashHighlightedIdx = idx)"
           >
             <div class="min-w-0 flex-1">
@@ -458,10 +464,12 @@
         </div>
 
         <div class="flex items-center gap-2">
+          <button v-if="mobileAssistant" type="button" data-mobile-scope-toggle :disabled="store.busy || !availableScopeChildren.length" :aria-expanded="isSlashMenuOpen" aria-label="Hedef dizin seç" class="mobile-ai-scope-toggle rounded-xl border border-border/60 px-2 text-xs font-medium text-muted-foreground" @click="toggleMobileScope">/ Dizin</button>
           <input
             ref="promptInputRef"
             v-model="promptInput"
             type="text"
+            aria-label="Asistana mesaj yaz"
             data-assistant-prompt-input
             :disabled="store.busy"
             :placeholder="
@@ -503,7 +511,7 @@ import AiActionPreviewCard from '@/features/ai/components/AiActionPreviewCard.vu
 import AiProviderSettings from '@/features/ai/components/AiProviderSettings.vue'
 import AiWorkspacePreferences from '@/features/ai/components/AiWorkspacePreferences.vue'
 
-defineEmits<{
+const emit = defineEmits<{
   close: []
 }>()
 
@@ -514,6 +522,33 @@ const chatScrollRef = ref<HTMLElement | null>(null)
 const selectedScopePath = ref<AiScopeNode[]>([])
 const slashMenuDismissed = ref(false)
 const slashHighlightedIdx = ref(0)
+const mobileAssistant = ref(false), mobileScopeOpen = ref(false)
+const assistantPanel=ref<HTMLElement|null>(null)
+let previousMobileFocus:HTMLElement|null=null
+function handleMobileTabFocus(event:KeyboardEvent){
+  if(!mobileAssistant.value||event.key!=='Tab'||event.defaultPrevented||!assistantPanel.value)return
+  const choices=Array.from(assistantPanel.value.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],[tabindex="0"]')).filter(element=>element.getClientRects().length>0)
+  const first=choices[0],last=choices[choices.length-1]
+  if(!first||!last)return
+  if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}
+  else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus()}
+}
+function dismissScopeMenu(){mobileScopeOpen.value=false;slashMenuDismissed.value=true}
+function toggleMobileScope(){
+  if(isSlashMenuOpen.value){dismissScopeMenu();return}
+  if(!availableScopeChildren.value.length)return
+  mobileScopeOpen.value=true
+  slashMenuDismissed.value=true
+  slashHighlightedIdx.value=0
+  promptInputRef.value?.blur()
+}
+function handleMobileBack(event:Event){
+  if(!mobileAssistant.value||event.defaultPrevented)return
+  event.preventDefault()
+  if(isSlashMenuOpen.value){dismissScopeMenu();return}
+  if(store.activeTab!=='chat'){store.activeTab='chat';return}
+  emit('close')
+}
 
 const WIDTH_STORAGE_KEY = 'workspace_ai_sidebar_width'
 const MIN_WIDTH = 300
@@ -607,7 +642,7 @@ const filteredScopeOptions = computed(() =>
   filterScopeOptions(availableScopeChildren.value, slashMatch.value?.query || ''),
 )
 const isSlashMenuOpen = computed(
-  () => Boolean(slashMatch.value) && availableScopeChildren.value.length > 0,
+  () => (Boolean(slashMatch.value) || mobileScopeOpen.value) && availableScopeChildren.value.length > 0,
 )
 
 function selectScopeOption(node: AiScopeNode) {
@@ -619,6 +654,8 @@ function selectScopeOption(node: AiScopeNode) {
   }
   slashMenuDismissed.value = false
   slashHighlightedIdx.value = 0
+  if(mobileScopeOpen.value&&availableScopeChildren.value.length)return
+  mobileScopeOpen.value=false
   void nextTick(() => {
     promptInputRef.value?.focus()
   })
@@ -675,7 +712,7 @@ function handlePromptKeydown(e: KeyboardEvent) {
     }
     if (e.key === 'Escape') {
       e.preventDefault()
-      slashMenuDismissed.value = true
+      dismissScopeMenu()
       return
     }
   } else if (
@@ -689,6 +726,12 @@ function handlePromptKeydown(e: KeyboardEvent) {
 }
 
 onMounted(() => {
+  if(typeof document!=='undefined') mobileAssistant.value=Boolean(document.querySelector('[data-mobile-app]'))
+  if(mobileAssistant.value){
+    previousMobileFocus=document.activeElement as HTMLElement|null
+    void nextTick(()=>assistantPanel.value?.querySelector<HTMLElement>('[data-assistant-close]')?.focus({preventScroll:true}))
+  }
+  if(typeof window!=='undefined')window.addEventListener('pomodolist:mobile-back',handleMobileBack)
   try {
     const saved = typeof window !== 'undefined' ? Number(window.localStorage?.getItem(WIDTH_STORAGE_KEY)) : NaN
     if (Number.isFinite(saved) && saved >= MIN_WIDTH && saved <= MAX_WIDTH) {
@@ -702,6 +745,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if(typeof window!=='undefined')window.removeEventListener('pomodolist:mobile-back',handleMobileBack)
+  if(previousMobileFocus?.isConnected)previousMobileFocus.focus({preventScroll:true})
   stopResize()
 })
 
@@ -716,6 +761,7 @@ async function handleSendPrompt() {
   const activeScope = buildPromptScope(selectedScopePath.value)
   promptInput.value = ''
   selectedScopePath.value = []
+  mobileScopeOpen.value = false
   slashMenuDismissed.value = false
   await store.sendPrompt(text, 'chat', activeScope)
 }
@@ -783,4 +829,25 @@ function updatePendingAction(index: number, updated: ProposedAiAction) {
     width: min(calc(100vw - 24px), 400px);
   }
 }
+</style>
+
+<style>
+.mobile-ai-full.workspace-ai-sidebar{inset:0;width:100%;height:100dvh;max-width:none;max-height:100dvh;border:0;border-radius:0;z-index:66;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);backdrop-filter:none}
+.mobile-ai-full [data-assistant-resize-handle]{display:none}
+.mobile-ai-full :is(button,input:not([type=checkbox]),select,textarea){min-height:44px}
+.mobile-ai-full :is(button,input,select,textarea):focus-visible{outline:2px solid hsl(var(--primary));outline-offset:2px}
+.mobile-ai-full :is([data-assistant-close],[data-assistant-settings-btn],[data-clear-scope]){min-width:44px;min-height:44px}
+.mobile-ai-full [data-assistant-prompt-input],.mobile-ai-full :is(select,textarea,input:not([type=checkbox])){font-size:16px}
+.mobile-ai-full [data-assistant-prompt-input]{width:0}
+.mobile-ai-full .ai-scroll{min-height:0;overscroll-behavior:contain;overflow-wrap:anywhere}
+.mobile-ai-full [data-slash-scope-menu]{max-height:min(45dvh,360px)}
+.mobile-ai-full [data-slash-scope-menu] button{min-height:48px}
+.mobile-ai-full [data-selected-scope-chips]{max-height:25dvh;overflow-y:auto}
+.mobile-ai-full [data-ai-action-card]{overflow-wrap:anywhere}
+.mobile-ai-full [data-ai-action-card] > div{flex-wrap:wrap}
+.mobile-ai-full [data-ai-structured-fields]>div{grid-template-columns:minmax(0,1fr)}
+.mobile-ai-full [data-ai-action-approve]{min-height:48px}
+.mobile-ai-full [data-ai-provider-settings]{min-width:0}
+.mobile-ai-full .ai-markdown pre{overflow-x:auto;max-width:100%}
+@media(max-width:360px){.mobile-ai-full header{padding-inline:8px}.mobile-ai-full header h2{font-size:12px}.mobile-ai-full form{padding-inline:8px}}
 </style>

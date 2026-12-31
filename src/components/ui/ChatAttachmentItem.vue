@@ -20,8 +20,8 @@ const busy=ref(false),failed=ref(false),preview=ref('')
 const image=computed(()=>['image/jpeg','image/png','image/webp','image/gif'].includes(props.attachment.mime_type))
 let generation=0
 function close(){ if(preview.value) URL.revokeObjectURL(preview.value);preview.value='' }
-watch(()=>auth.user?.id,()=>{generation++;close()})
-watch(()=>props.attachment.id,()=>{generation++;close()})
+watch(()=>auth.user?.id,()=>{generation++;busy.value=false;failed.value=false;close()})
+watch(()=>props.attachment.id,()=>{generation++;busy.value=false;failed.value=false;close()})
 onBeforeUnmount(()=>{generation++;close()})
 async function open(view:boolean){
  const g=++generation;busy.value=true;failed.value=false
@@ -29,8 +29,15 @@ async function open(view:boolean){
  const data=await downloadChatAttachment(props.attachment)
  if(g!==generation)return
  if(view && image.value){close();preview.value=URL.createObjectURL(new Blob([data],{type:props.attachment.mime_type}));return}
- const url=URL.createObjectURL(new Blob([data],{type:'application/octet-stream'}))
- const a=document.createElement('a');a.href=url;a.download=props.attachment.file_name;a.rel='noopener';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+ const blob=new Blob([data],{type:'application/octet-stream'})
+ if(typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true){
+ const {downloadBlob}=await import('@/lib/mobileTransfer')
+ if(g!==generation)return
+ await downloadBlob(blob,props.attachment.file_name,{nativeMime:props.attachment.mime_type,rel:'noopener',isCurrent:()=>g===generation})
+ }else{
+ const url=URL.createObjectURL(blob),a=document.createElement('a')
+ a.href=url;a.download=props.attachment.file_name;a.rel='noopener';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+ }
  }catch {if(g===generation)failed.value=true}
  finally{if(g===generation)busy.value=false}
 }

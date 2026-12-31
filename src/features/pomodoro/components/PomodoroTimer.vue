@@ -3,7 +3,7 @@
     <div v-if="visible && !isExpanded" key="compact" ref="panel" id="pomodoro-panel" data-teleport="compact"
       class="pomodoro-card text-card-foreground" :class="{ 'is-resizing': resizing }" role="region" aria-label="Pomodoro" :style="panelStyle"
       @keydown.esc.stop.prevent="emit('close')">
-      <div v-for="corner in resizeCorners" :key="corner" :data-pomodoro-resize="corner" :class="['panel-resize-handle', `is-${corner}`]" aria-hidden="true"
+      <div v-for="corner in mobileSurface ? [] : resizeCorners" :key="corner" :data-pomodoro-resize="corner" :class="['panel-resize-handle', `is-${corner}`]" aria-hidden="true"
         @pointerdown="beginResize(corner, $event)" @pointermove="resizePanel" @pointerup="endResize" @pointercancel="endResize" @lostpointercapture="endResize" @dblclick.stop="resetPanelSize" />
       <div class="timer-bar">
         <button type="button" class="timer-handle" :title="t('pomodoro.moveHint')" :aria-label="t('pomodoro.movePanel')"
@@ -49,9 +49,9 @@
     </div>
   </transition>
 
-  <div ref="optionsMenu" id="pomodoro-options" popover="auto" role="menu" :aria-label="$t('pomodoro.controls')" class="timer-options-menu" tabindex="-1" :style="menuPosition" @toggle="handleMenuToggle" @keydown="menuKeydown">
+  <div ref="optionsMenu" id="pomodoro-options" :popover="nativeOptionsPopover ? 'auto' : undefined" :hidden="!nativeOptionsPopover && !menuOpen" :data-mobile-popover-open="!nativeOptionsPopover && menuOpen ? 'true' : undefined" :class="{ 'is-fallback-open': !nativeOptionsPopover && menuOpen }" role="menu" :aria-label="$t('pomodoro.controls')" class="timer-options-menu" tabindex="-1" :style="menuPosition" @toggle="handleMenuToggle" @keydown="menuKeydown">
     <div v-if="isExpanded" v-show="compactDock" class="timer-menu-modes" role="group" :aria-label="$t('pomodoro.modeSelect')"><button v-for="mode in modes" :key="mode.key" type="button" role="menuitemradio" :aria-checked="currentMode.key===mode.key" @click="setMode(mode);closeOptions()"><Timer :size="15" /><span>{{ mode.name }}</span><Check v-if="currentMode.key===mode.key" :size="13" /></button><div class="timer-menu-divider" role="separator"></div></div>
-    <button type="button" role="menuitem" :aria-label="$t(isExpanded?'pomodoro.collapse':'pomodoro.expandToNavbar')" @click="setExpanded(!isExpanded)"><ArrowDown v-if="isExpanded" :size="15" /><ArrowUp v-else :size="15" /><span>{{ $t(isExpanded?'pomodoro.collapse':'pomodoro.expandToNavbar') }}</span></button>
+    <button type="button" v-if="!mobileSurface" role="menuitem" :aria-label="$t(isExpanded?'pomodoro.collapse':'pomodoro.expandToNavbar')" @click="setExpanded(!isExpanded)"><ArrowDown v-if="isExpanded" :size="15" /><ArrowUp v-else :size="15" /><span>{{ $t(isExpanded?'pomodoro.collapse':'pomodoro.expandToNavbar') }}</span></button>
     <button type="button" role="menuitem" @click="openFocus"><PomodoroViewIcon class="h-3.5 w-3.5" /><span>{{ $t('pomodoro.fullscreen') }}</span></button>
     <button type="button" role="menuitem" @click="openFocusRooms"><Users :size="15" /><span>{{ $t('focusRooms.menuEntry') }}</span></button>
     <div class="timer-menu-divider" role="separator"></div>
@@ -134,6 +134,7 @@ function savePanelWidth(width: number | null) {
     else localStorage.setItem(PANEL_WIDTH_STORAGE_KEY, String(width))
   } catch {}
 }
+const mobileSurface=ref(false)
 const isExpanded = ref(props.docked)
 const panel = ref<HTMLElement>()
 const panelPosition = ref<{ '--panel-x': string; top: string }>()
@@ -141,6 +142,7 @@ const panelWidth = ref<number | null>(readSavedPanelWidth())
 const resizing = ref(false)
 const panelStyle = computed<Record<string, string>>(() => {
   const style: Record<string, string> = {}
+  if(mobileSurface.value)return style
   if (panelPosition.value) {
     style['--panel-x'] = panelPosition.value['--panel-x']
     style.top = panelPosition.value.top
@@ -169,7 +171,7 @@ function centerPanel() {
   if (panel.value) placePanel((document.documentElement.clientWidth - panel.value.offsetWidth) / 2, (window.innerHeight - panel.value.offsetHeight) / 2)
 }
 function beginDrag(event: PointerEvent) {
-  if (!panel.value || event.button !== 0 || !event.isPrimary) return
+  if (mobileSurface.value || !panel.value || event.button !== 0 || !event.isPrimary) return
   closeOptions()
   const grip = event.currentTarget as HTMLElement
   grip.setPointerCapture?.(event.pointerId)
@@ -267,16 +269,61 @@ function focusControls() {
 }
 defineExpose({ focusControls })
 const compactDock = ref(false)
-const optionsMenu=ref<HTMLElement>(),menuOpen=ref(false),menuPosition=ref({left:'0px',top:'0px'})
+const optionsMenu=ref<HTMLElement>(),menuOpen=ref(false),nativeOptionsPopover=ref(false),menuPosition=ref<Record<string,string>>({left:'0px',top:'0px'})
 let optionsTrigger:HTMLButtonElement|undefined,trackingOptions=false
-function stopOptionsTracking(){if(!trackingOptions)return;trackingOptions=false;window.removeEventListener('resize',closeOptions);window.removeEventListener('scroll',handleOptionsScroll,true)}
-function closeOptions(){optionsMenu.value?.hidePopover?.();menuOpen.value=false;stopOptionsTracking()}
+function stopOptionsTracking(){
+  if(!trackingOptions)return
+  trackingOptions=false
+  window.removeEventListener('resize',closeOptions)
+  window.removeEventListener('scroll',handleOptionsScroll,true)
+  document.removeEventListener('pointerdown',handleOptionsOutside,true)
+  document.removeEventListener('focusin',handleOptionsOutside,true)
+  optionsMenu.value?.removeEventListener('pomodolist:mobile-popover-back',handleOptionsBack)
+}
+function closeOptions(){
+  if(nativeOptionsPopover.value){try{optionsMenu.value?.hidePopover?.()}catch{/* Already closed. */}}
+  menuOpen.value=false;stopOptionsTracking()
+}
+function handleOptionsBack(event:Event){
+  if(nativeOptionsPopover.value||!menuOpen.value)return
+  event.preventDefault();closeOptions();optionsTrigger?.focus({preventScroll:true})
+}
+function handleOptionsOutside(event:Event){
+  if(!menuOpen.value||nativeOptionsPopover.value)return
+  const target=event.target
+  if(target instanceof Node && (optionsMenu.value?.contains(target)||optionsTrigger?.contains(target)))return
+  closeOptions()
+}
+function trackOptions(){
+  if(trackingOptions)return
+  trackingOptions=true
+  window.addEventListener('resize',closeOptions)
+  window.addEventListener('scroll',handleOptionsScroll,true)
+  if(!nativeOptionsPopover.value){
+    document.addEventListener('pointerdown',handleOptionsOutside,true)
+    document.addEventListener('focusin',handleOptionsOutside,true)
+    optionsMenu.value?.addEventListener('pomodolist:mobile-popover-back',handleOptionsBack)
+  }
+}
 function positionOptions(){
   if(!optionsTrigger||!optionsMenu.value)return
-  const rect=optionsTrigger.getBoundingClientRect(),width=240,height=optionsMenu.value.offsetHeight||300
-  const side = panel.value?.getBoundingClientRect().right
-  const x = side && side + width + 16 <= window.innerWidth ? side + 8 : rect.right-width
-  menuPosition.value={left:Math.max(8,Math.min(window.innerWidth-width-8,x))+'px',top:Math.max(8,Math.min(window.innerHeight-height-8,rect.bottom+8))+'px'}
+  const rect=optionsTrigger.getBoundingClientRect()
+  if(nativeOptionsPopover.value){
+    // Retain desktop top-layer placement on browsers with native Popover.
+    const width=240,height=optionsMenu.value.offsetHeight||300
+    const side = panel.value?.getBoundingClientRect().right
+    const x = side && side + width + 16 <= window.innerWidth ? side + 8 : rect.right-width
+    menuPosition.value={left:Math.max(8,Math.min(window.innerWidth-width-8,x))+'px',top:Math.max(8,Math.min(window.innerHeight-height-8,rect.bottom+8))+'px'}
+  }else{
+    const viewport=window.visualViewport,vw=viewport?.width||window.innerWidth,vh=viewport?.height||window.innerHeight
+    const leftEdge=viewport?.offsetLeft||0,topEdge=viewport?.offsetTop||0
+    const width=Math.min(240,Math.max(0,vw-16)),maxHeight=Math.max(0,vh-16)
+    const height=Math.min(maxHeight,optionsMenu.value.offsetHeight||300)
+    const below=rect.bottom+8,above=(rect.top||rect.bottom)-height-8
+    const targetY=below+height<=topEdge+vh-8?below:above
+    menuPosition.value={left:Math.max(leftEdge+8,Math.min(leftEdge+vw-width-8,rect.right-width))+'px',
+      top:Math.max(topEdge+8,Math.min(topEdge+vh-height-8,targetY))+'px',width:width+'px',maxHeight:maxHeight+'px'}
+  }
   Object.assign(optionsMenu.value.style,menuPosition.value)
 }
 function visibleMenuItems(){return Array.from(optionsMenu.value?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)')||[]).filter(item=>item.getClientRects().length)}
@@ -284,10 +331,17 @@ async function toggleOptions(event:MouseEvent|KeyboardEvent){
   if(menuOpen.value){closeOptions();return}
   optionsTrigger=event.currentTarget as HTMLButtonElement
   compactDock.value = isExpanded.value && !optionsTrigger.closest('.dock-session-controls')?.querySelector('.dock-modes')?.getClientRects().length
-  positionOptions();optionsMenu.value?.showPopover?.();positionOptions();menuOpen.value=true;trackingOptions=true;window.addEventListener('resize',closeOptions);window.addEventListener('scroll',handleOptionsScroll,true)
-  await nextTick();positionOptions();(visibleMenuItems()[0]||optionsMenu.value)?.focus({preventScroll:true})
+  positionOptions()
+  if(nativeOptionsPopover.value){
+    try{optionsMenu.value?.showPopover?.()}catch{nativeOptionsPopover.value=false}
+  }
+  menuOpen.value=true
+  // In a legacy WebView the fallback must first be rendered before measurement.
+  await nextTick()
+  if(!menuOpen.value)return
+  positionOptions();trackOptions();(visibleMenuItems()[0]||optionsMenu.value)?.focus({preventScroll:true})
 }
-function handleMenuToggle(event:Event){menuOpen.value=(event as ToggleEvent).newState==='open';if(!menuOpen.value)stopOptionsTracking()}
+function handleMenuToggle(event:Event){if(!nativeOptionsPopover.value)return;menuOpen.value=(event as ToggleEvent).newState==='open';if(!menuOpen.value)stopOptionsTracking()}
 function menuKeydown(event:KeyboardEvent){
   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeOptions();optionsTrigger?.focus();return}
   if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return
@@ -314,8 +368,8 @@ function closeSettingsDialog(){settingsDialog.value?.close()}
 function openTargetSettingsFromDialog(){closeSettingsDialog();openTargetSettings()}
 function openTargetSettings(){closeOptions();timer.openPlanSettings()}
 watch(()=>props.navbarVisible,visible=>{if(!visible)closeOptions()})
-watch(()=>props.docked,value=>{closeOptions();isExpanded.value=value})
-function setExpanded(value:boolean) { closeOptions();isExpanded.value=value;if(value)emit('expand');else emit('collapse');void nextTick(focusControls) }
+watch(()=>props.docked,value=>{closeOptions();isExpanded.value=mobileSurface.value?false:value})
+function setExpanded(value:boolean) { closeOptions();if(mobileSurface.value){isExpanded.value=false;return}isExpanded.value=value;if(value)emit('expand');else emit('collapse');void nextTick(focusControls) }
 const configureFocusDurations=(value:TimerDurations)=>{if(!starting.value&&!timer.clearing)timer.configure(value)}
 const setMode=async(mode:TimerMode)=>{await timer.setMode(mode.key);notifyFailure()}
 const notifyFailure=()=>{if(timer.error&&timer.error!=='REMOTE_ACTIVE')ui.addToast(t(timer.errorMessageKey),'error')}
@@ -328,7 +382,7 @@ watch(()=>timer.completionSequence,()=>{
     try{new Notification(t('pomodoro.timerComplete'),{body:t('pomodoro.sessionCompleted',{mode:t(`pomodoro.${timer.lastCompletedMode}`)})})}catch{}
   }
 })
-onMounted(()=>{timer.init();window.addEventListener('resize',fitPanel)})
+onMounted(()=>{nativeOptionsPopover.value=typeof optionsMenu.value?.showPopover==='function'&&typeof optionsMenu.value?.hidePopover==='function';mobileSurface.value=Boolean(document.querySelector?.('[data-mobile-app]'));if(mobileSurface.value)isExpanded.value=false;timer.init();window.addEventListener('resize',fitPanel)})
 onUnmounted(()=>{window.removeEventListener('resize',fitPanel);resizeObserver?.disconnect();closeOptions();timer.shutdown()})
 </script>
 
@@ -385,6 +439,12 @@ onUnmounted(()=>{window.removeEventListener('resize',fitPanel);resizeObserver?.d
 .timer-handle:active { cursor:grabbing }
 .pomodoro-card button:focus-visible,.dock-session-controls button:focus-visible { outline:2px solid hsl(var(--primary));outline-offset:-2px }
 @media(max-width:639px){.pomodoro-card{left:var(--panel-x, max(8px,calc(50% - var(--card-w) / 2)));top:max(8px,calc(100dvh - 360px))}}
+:global([data-mobile-app] .pomodoro-card){left:8px;right:8px;top:auto!important;bottom:calc(var(--mobile-bottom-space,64px) + 8px);width:auto;max-height:calc(100dvh - var(--mobile-bottom-space,64px) - 72px)}
+:global([data-mobile-app] .timer-handle){touch-action:manipulation;cursor:default;min-height:44px}
+:global([data-mobile-app] .timer-bar :is(.timer-options-trigger,.timer-close)),
+:global([data-mobile-app] .compact-mode-tabs button),
+:global([data-mobile-app] .pomodoro-card-actions button){min-height:44px}
+:global([data-mobile-app] .timer-bar :is(.timer-options-trigger,.timer-close)){min-width:44px}
 @media(max-height:420px){.timer-bar{margin-bottom:8px}.pomodoro-card-body{margin-bottom:6px}.pomodoro-card{padding-bottom:10px}}
 .compact-mode-tabs{max-width:100%}
 .compact-mode-tabs button{padding:clamp(3px, calc(4px * var(--panel-scale, 1)), 6px) clamp(7px, calc(10px * var(--panel-scale, 1)), 16px);font-size:clamp(10px, calc(11px * var(--panel-scale, 1)), 14px)}
@@ -424,6 +484,11 @@ onUnmounted(()=>{window.removeEventListener('resize',fitPanel);resizeObserver?.d
 @media(max-width:639px){.dock-layout{grid-template-columns:minmax(0,1fr) auto;gap:6px;padding-inline:8px}.dock-balance{display:none}.dock-session-controls{gap:6px;padding-inline:8px}.dock-action-group{gap:0;padding-left:4px}.dock-toggle{width:30px;padding:6px}.dock-toggle>span{display:none}.dock-clock{min-width:48px;max-width:100px}.dock-time{font-size:20px}}
 .timer-options-menu{position:fixed;inset:auto;margin:0;width:240px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;padding:5px;border:1px solid hsl(var(--border)/.65);border-radius:14px;background:hsl(var(--card));color:hsl(var(--foreground));box-shadow:0 12px 36px rgb(0 0 0/.1);opacity:0;transform:translateY(-4px);transition:opacity 140ms,transform 180ms cubic-bezier(.22,1,.36,1),display 180ms allow-discrete,overlay 180ms allow-discrete}
 .timer-options-menu:popover-open{opacity:1;transform:none}
+/* Separate rule: a Chromium version without :popover-open drops a selector
+   list containing it. The fallback must never remain invisibly clickable. */
+.timer-options-menu[hidden]{display:none!important}
+.timer-options-menu.is-fallback-open{display:block;opacity:1;transform:none;z-index:90}
+.timer-options-menu.is-fallback-open button{min-height:44px}
 .timer-options-menu button{display:flex;width:100%;align-items:center;gap:10px;padding:10px;border-radius:9px;text-align:left;font-size:12px;color:hsl(var(--muted-foreground));transition:background 150ms,color 150ms}
 .timer-options-menu button>svg{flex-shrink:0}.timer-options-menu button>span{flex:1}
 .timer-options-menu button:hover:not(:disabled),.timer-options-menu button:focus-visible{background:hsl(var(--primary)/.06);color:hsl(var(--foreground));outline:none}

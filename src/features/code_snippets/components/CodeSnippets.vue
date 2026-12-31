@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-5 relative z-10 w-full flex flex-col items-center">
     
-    <div v-if="canWrite" class="workspace-toolbar workspace-entry-grid workspace-content relative z-30">
+    <div v-if="canWrite" class="snippet-mobile-toolbar workspace-toolbar workspace-entry-grid workspace-content relative z-30">
       <div class="relative flex-1 min-w-0 group">
         <Code2 class="absolute z-10 left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground/50 pointer-events-none" />
         <input
@@ -165,7 +165,7 @@ const handleDeleteSnippet = async (snippetId: string) => {
 // Item'dan gelen Copy Event'ini karşıla
 const handleCopySnippet = async (code: string) => {
   try {
-    await navigator.clipboard.writeText(code)
+    await (typeof window!=='undefined'&&(window as Window&{Capacitor?:{isNativePlatform?:()=>boolean}}).Capacitor?.isNativePlatform?.()===true?(await import('@/lib/mobileTransfer')).copyText(code):navigator.clipboard.writeText(code))
     uiStore.addToast(t('code.copySuccess') || 'Kopyalandı!', 'success')
   } catch (err) {
     uiStore.addToast('Kopyalama başarısız', 'error')
@@ -188,4 +188,10 @@ useSearchReveal('code', async hit => { await todoStore.fetchCodeSnippets(hit.rec
   border-color: hsl(var(--border) / 0.5);
 }
 
+
+:global([data-mobile-app] .snippet-mobile-toolbar) { display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px; }
+:global([data-mobile-app] .snippet-mobile-toolbar>div:first-child) { grid-column:1/-1; }
+:global([data-mobile-app] .snippet-mobile-toolbar input) { min-height:44px;font-size:16px; }
+:global([data-mobile-app] .snippet-mobile-toolbar .workspace-add-button) { min-height:44px; }
+:global([data-mobile-app] .snippet-toolbar-select button) { min-height:44px; }
 </style>

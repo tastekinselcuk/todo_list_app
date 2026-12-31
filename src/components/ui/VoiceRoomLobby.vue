@@ -15,6 +15,12 @@ const roomDialog = ref<HTMLDialogElement | null>(null)
 const titleInput = ref<HTMLInputElement | null>(null)
 const searchInput = defineModel<string>('search', { default: '' })
 const createRoomDialogOpen = ref(false)
+const mobileVoice = ref(false)
+function handleMobileBack(event: Event) {
+  if (!mobileVoice.value || !createRoomDialogOpen.value || event.defaultPrevented) return
+  event.preventDefault()
+  closeRoomDialog()
+}
 const newRoomForm = reactive({ title: '', description: '' })
 
 let refreshTimer: ReturnType<typeof setInterval> | undefined
@@ -36,6 +42,8 @@ watch(roomDialog, (dialog) => {
   }
 }, { flush: 'post' })
 onMounted(() => {
+  mobileVoice.value = document.querySelector('[data-mobile-app]') !== null
+  window.addEventListener('pomodolist:mobile-back', handleMobileBack)
   void profileStore.load()
   void voiceRooms.loadRooms()
   refreshTimer = setInterval(() => {
@@ -55,6 +63,7 @@ onBeforeUnmount(() => {
   if (refreshTimer) clearInterval(refreshTimer)
   if (typeof window !== 'undefined') {
     window.removeEventListener('focus', handleWindowFocus)
+    window.removeEventListener('pomodolist:mobile-back', handleMobileBack)
   }
   if (typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', handleVisibilityChange)
@@ -145,7 +154,7 @@ const voiceRoomsList = computed(() => {
       ]
       const rawPreview = room.previewParticipants?.length ? room.previewParticipants : fallbackPreview
       const visiblePreviewAvatars = rawPreview.slice(0, 5).map((person) => ({
-        name: person.name || 'Katılımcı',
+        name: person.name || t('voiceRooms.participant'),
         avatarUrl: resolveRealAvatarUrl(person.avatarUrl, person.name || '', person.profileId),
         role: person.role || 'listener',
         profileId: person.profileId || '',
@@ -192,28 +201,29 @@ async function joinVoiceRoom(code: string) {
 </script>
 
 <template>
-<div class="space-y-5">
+<div class="space-y-5" :class="{ 'voice-mobile-lobby': mobileVoice }">
   <!-- Header -->
-  <header class="flex flex-wrap items-center justify-between gap-3 border-b border-border/45 pb-4">
-    <div class="flex items-center gap-3">
+  <header data-voice-lobby-header class="flex flex-wrap items-center justify-between gap-3 border-b border-border/45 pb-4">
+    <div v-if="!mobileVoice" class="flex items-center gap-3">
       <div>
         <h1 class="text-lg font-bold tracking-tight text-foreground sm:text-xl">{{ t('voiceRooms.title') }}</h1>
       </div>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2.5">
+    <div data-voice-lobby-actions class="flex flex-wrap items-center gap-2.5">
       <div class="flex h-10 w-56 sm:w-72 items-center gap-2 rounded-xl border border-border/60 bg-card/85 px-3 transition-all focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15">
         <Search class="h-4 w-4 shrink-0 text-muted-foreground" />
         <input
           v-model="searchInput"
           type="search"
           class="min-w-0 flex-1 bg-transparent text-xs sm:text-sm text-foreground outline-none placeholder:text-muted-foreground/60"
-          placeholder="Oda, konu veya ev sahibi ara..."
+          :placeholder="t('voiceRooms.searchPlaceholder')"
           :aria-label="t('voiceRooms.searchPlaceholder')"
         />
         <button
           v-if="searchInput"
           type="button"
+          :aria-label="t('voiceRooms.clearSearch')"
           class="rounded-lg p-1 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
           @click="searchInput = ''"
         >
@@ -228,14 +238,14 @@ async function joinVoiceRoom(code: string) {
         class="inline-flex h-10 items-center justify-center rounded-xl bg-primary px-4 text-xs sm:text-sm font-semibold text-primary-foreground shadow-2xs transition-all hover:opacity-90 active:scale-98"
         @click="openCreateModal"
       >
-        <span>{{ t('voiceRooms.startRoom') || 'Oda Başlat' }}</span>
+        <span>{{ t('voiceRooms.startRoom') }}</span>
       </button>
     </div>
   </header>
 
   <div v-if="voiceRooms.busy && !createRoomDialogOpen" class="flex items-center justify-between rounded-xl border border-border/70 bg-card px-4 py-3 text-xs" role="status">
-    <span>Sesli odaya bağlanılıyor…</span>
-    <button type="button" class="rounded-lg bg-muted px-3 py-1.5 font-medium" data-cancel-voice-join @click="voiceRooms.cancelConnection()">İptal</button>
+    <span>{{ t('voiceRooms.connecting') }}</span>
+    <button type="button" class="rounded-lg bg-muted px-3 py-1.5 font-medium" data-cancel-voice-join @click="voiceRooms.cancelConnection()">{{ t('voiceRooms.cancel') }}</button>
   </div>
 
   <!-- Responsive Rooms Grid -->
@@ -245,15 +255,16 @@ async function joinVoiceRoom(code: string) {
         v-for="room in voiceRoomsList"
         :key="room.id"
         :data-discover-group-id="room.id"
-        class="group relative flex min-h-[148px] cursor-pointer flex-col rounded-[18px] border bg-card p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-sm"
-        :class="voiceRooms.activeRoom?.code === room.id ? 'border-primary/50 ring-1 ring-primary/20' : 'border-border/65'"
+        class="group relative flex min-h-[148px] flex-col rounded-[18px] border bg-card p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-sm"
+        :class="[voiceRooms.activeRoom?.code === room.id ? 'border-primary/50 ring-1 ring-primary/20' : 'border-border/65', { 'cursor-pointer': !mobileVoice }]"
         :aria-disabled="voiceRooms.busy"
-        tabindex="0"
-        role="button"
-        @click="!voiceRooms.busy && joinVoiceRoom(room.id)"
-        @keydown.enter.prevent="!voiceRooms.busy && joinVoiceRoom(room.id)"
-        @keydown.space.prevent="!voiceRooms.busy && joinVoiceRoom(room.id)"
+        :tabindex="mobileVoice ? undefined : 0"
+        :role="mobileVoice ? undefined : 'button'"
+        @click="!mobileVoice && !voiceRooms.busy && joinVoiceRoom(room.id)"
+        @keydown.enter="!mobileVoice && !voiceRooms.busy && ($event.preventDefault(), joinVoiceRoom(room.id))"
+        @keydown.space="!mobileVoice && !voiceRooms.busy && ($event.preventDefault(), joinVoiceRoom(room.id))"
       >
+        <div v-if="mobileVoice" class="voice-mobile-room-meta"><span>{{ room.mode === 'listen' ? t('voiceRooms.listenRoom') : t('voiceRooms.conversationRoom') }}</span><span>{{ t('voiceRooms.peopleCount', room.participantCount) }}</span></div>
         <div class="min-w-0">
           <h3 class="truncate text-[15px] font-semibold tracking-tight text-foreground transition-colors group-hover:text-primary">
             {{ room.title }}
@@ -282,9 +293,12 @@ async function joinVoiceRoom(code: string) {
           </div>
 
           <span class="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground tabular-nums">
-            {{ room.speakerCount }} konuşmacı · {{ room.listenerCount }} dinleyici
+            {{ t('voiceRooms.roomCounts', { speakers: room.speakerCount, listeners: room.listenerCount }) }}
           </span>
         </div>
+        <button v-if="mobileVoice" type="button" data-mobile-voice-join :disabled="voiceRooms.busy" class="voice-mobile-room-join" @click.stop="joinVoiceRoom(room.id)">
+          {{ voiceRooms.activeRoom?.code === room.id ? t('voiceRooms.returnRoom') : t('voiceRooms.joinListener') }}
+        </button>
       </article>
     </div>
 
@@ -294,10 +308,10 @@ async function joinVoiceRoom(code: string) {
     >
       <div class="space-y-1">
         <p class="text-sm font-medium text-foreground">
-          {{ searchInput ? 'Aramana uygun oda bulunamadı' : 'Henüz aktif sesli oda yok' }}
+          {{ searchInput ? t('voiceRooms.noMatches') : t('voiceRooms.empty') }}
         </p>
         <p class="text-xs text-muted-foreground">
-          {{ searchInput ? 'Aramanı temizleyerek diğer odaları görebilirsin.' : 'İlk odayı başlatarak toplulukla canlı sohbete veya ortak yayına başlayabilirsin.' }}
+          {{ searchInput ? t('voiceRooms.clearHint') : t('voiceRooms.emptyHint') }}
         </p>
       </div>
       <button
@@ -306,7 +320,7 @@ async function joinVoiceRoom(code: string) {
         class="inline-flex h-9 items-center rounded-xl border border-border/60 bg-card px-4 text-xs font-medium text-foreground hover:border-primary/40 hover:text-primary"
         @click="resetFilters"
       >
-        Aramayı Temizle
+        {{ t('voiceRooms.clearSearch') }}
       </button>
     </div>
   </section>
@@ -323,11 +337,11 @@ async function joinVoiceRoom(code: string) {
   >
     <header class="flex items-center justify-between border-b border-border/40 px-5 py-4">
       <div class="flex items-center gap-2">
-        <h2 id="voice-lobby-dialog-title" class="text-sm font-semibold">{{ t('voiceRooms.startRoom') || 'Yeni Sesli Oda Başlat' }}</h2>
+        <h2 id="voice-lobby-dialog-title" class="text-sm font-semibold">{{ t('voiceRooms.startRoom') }}</h2>
       </div>
       <button
         type="button"
-        aria-label="Pencereyi kapat"
+        :aria-label="t('voiceRooms.closeWindow')"
         class="rounded-lg p-1 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
         @click="closeRoomDialog"
       >
@@ -337,25 +351,25 @@ async function joinVoiceRoom(code: string) {
 
     <form class="space-y-4 p-5" @submit.prevent="submitCreateVoiceRoom">
       <label class="block space-y-1.5 text-xs">
-        <span class="font-medium text-foreground">Oda Başlığı</span>
+        <span class="font-medium text-foreground">{{ t('voiceRooms.roomTitle') }}</span>
         <input
           ref="titleInput"
           v-model="newRoomForm.title"
           type="text"
           required
           maxlength="80"
-          placeholder="Örn. IELTS Speaking Practice, Full-Stack TypeScript..."
+          :placeholder="t('voiceRooms.titlePlaceholder')"
           class="h-10 w-full rounded-xl border border-border/60 bg-background/70 px-3.5 text-sm outline-none transition-colors focus:border-primary/50 focus:ring-2 focus:ring-primary/15"
         />
       </label>
 
       <label class="block space-y-1.5 text-xs">
-        <span class="font-medium text-muted-foreground">Kısa Konu / Açıklama <span class="font-normal opacity-75">(isteğe bağlı)</span></span>
+        <span class="font-medium text-muted-foreground">{{ t('voiceRooms.description') }} <span class="font-normal opacity-75">{{ t('voiceRooms.optional') }}</span></span>
         <input
           v-model="newRoomForm.description"
           type="text"
           maxlength="200"
-          placeholder="İsteğe bağlı — odanın konusunu kısaca yaz..."
+          :placeholder="t('voiceRooms.descriptionPlaceholder')"
           class="h-9 w-full rounded-xl border border-border/60 bg-background/60 px-3 text-xs outline-none focus:border-primary/50"
         />
       </label>
@@ -367,17 +381,34 @@ async function joinVoiceRoom(code: string) {
           class="rounded-xl px-4 py-2 text-xs font-medium text-muted-foreground hover:bg-muted/60"
           @click="closeRoomDialog"
         >
-          {{ voiceRooms.busy ? 'Bağlantıyı iptal et' : 'Vazgeç' }}
+          {{ voiceRooms.busy ? t('voiceRooms.cancelConnection') : t('voiceRooms.dismiss') }}
         </button>
         <button
           type="submit"
           class="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
           :disabled="voiceRooms.busy || !newRoomForm.title.trim()"
         >
-          {{ voiceRooms.busy ? 'Bağlanıyor…' : 'Odayı Başlat' }}
+          {{ voiceRooms.busy ? t('voiceRooms.joining') : t('voiceRooms.startRoom') }}
         </button>
       </div>
     </form>
   </dialog>
 </div>
 </template>
+
+<style scoped>
+.voice-mobile-lobby { padding: 0 4px 12px; }
+.voice-mobile-lobby [data-voice-lobby-header] { display: block; border-bottom: 0; padding-bottom: 0; }
+.voice-mobile-lobby [data-voice-lobby-actions] { margin-top: 0; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
+.voice-mobile-lobby [data-voice-lobby-actions] > div { width: auto; min-width: 0; min-height: 48px; }
+.voice-mobile-lobby [data-voice-lobby-actions] > button { min-height: 48px; }
+.voice-mobile-lobby [data-discover-group-id] { border-radius: 20px; padding: 16px; transform: none; }
+.voice-mobile-lobby [data-discover-group-id] h3 { white-space: normal; overflow-wrap: anywhere; margin-top: 6px; font-size: 17px; }
+.voice-mobile-lobby [data-discover-group-id] p { font-size: 13px; line-height: 1.5; }
+.voice-mobile-room-meta { display:flex; justify-content:space-between; gap:8px; color:hsl(var(--muted-foreground)); font-size:12px; font-weight:600; }
+.voice-mobile-room-join { margin-top:14px; min-height:48px; width:100%; border-radius:12px; background:hsl(var(--primary)/.10); color:hsl(var(--primary)); font-size:14px; font-weight:650; }
+.voice-mobile-room-join:disabled { opacity:.5; }
+.voice-mobile-lobby button:focus-visible { outline:2px solid hsl(var(--primary)); outline-offset:2px; }
+.voice-mobile-lobby dialog { inset:auto 0 0; width:100%; max-width:640px; max-height:90dvh; margin:0 auto; border-radius:24px 24px 0 0; padding-bottom:env(safe-area-inset-bottom,0px); overflow-y:auto; }
+.voice-mobile-lobby dialog :is(button,input) { min-height:48px; }
+</style>

@@ -4,6 +4,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { recordChatQuality, resetChatQuality } from '@/lib/chatQuality'
 import { useAuthStore } from './auth'
+import { nativeChatOutboxPersistence, isDurableChatInput, CHAT_OUTBOX_TTL_MS, type DurableChatEntry } from '@/features/mobile/chatOutboxPersistence'
 import { validAvatarTone, type AvatarTone } from '@/lib/accountProfile'
 
 export type ChatConversationKind = 'dm' | 'team'
@@ -141,6 +142,8 @@ export interface ChatOutboxEntry {
   input: SendChatMessageInput
   state: 'queued' | 'sending' | 'failed'
   error: string
+  createdAt?: number
+  offlineQueued?: boolean
 }
 
 const PAGE_SIZE = 80
@@ -325,6 +328,96 @@ export const useChatStore = defineStore('chat', () => {
   let historySearchTerm = ''
 
   const outbox = ref<ChatOutboxEntry[]>([])
+  const outboxStorageError=ref('')
+  const nativePersistence=nativeChatOutboxPersistence
+  let nativeAccount=''
+  const cancelingNativeEntries=new Set<string>()
+  const nativeRevokedConversations=new Set<string>()
+  let nativeSigningOut=false
+  let nativeHydrated=false
+  let nativeHydration:Promise<boolean>|undefined
+  let nativeListAuthorized=new Set<string>()
+  let nativeHistoryAuthorized=''
+  let nativeListAt=0,nativeHistoryAt=0
+  const nativeSession=()=>Boolean(auth.user?.id&&!nativeSigningOut&&!auth.nativeRecoveryPending&&auth.isAuthenticated!==false)
+  const offline=()=>typeof navigator!=='undefined'&&navigator.onLine===false ||
+    Boolean(nativePersistence&&typeof document!=='undefined'&&document.documentElement?.dataset.mobileNetwork==='offline')
+  function durableRows(entries=outbox.value):DurableChatEntry[]{
+    return entries.filter(e=>!cancelingNativeEntries.has(e.key)&&e.createdAt!==undefined&&isDurableChatInput(e.input)&&Date.now()-e.createdAt<CHAT_OUTBOX_TTL_MS).map(e=>({
+      key:e.key,input:{conversationId:e.input.conversationId,body:e.input.body,replyToId:e.input.replyToId??null},
+      state:e.state,error:e.error,createdAt:e.createdAt!,offlineQueued:e.offlineQueued===true
+    }))
+  }
+  function nativeAuthorizationFresh(conversationId:string){
+    return nativeSession()&&selectedConversationId.value===conversationId&&hasAuthorizedSnapshot.value&&
+      nativeHistoryAuthorized===conversationId&&nativeListAuthorized.has(conversationId)&&
+      Date.now()-nativeListAt<30000&&Date.now()-nativeHistoryAt<30000
+  }
+  async function hydrateNativeOutbox():Promise<boolean>{
+    if(!nativePersistence)return true
+    const uid=auth.user?.id,generation=sessionGeneration
+    if(!uid||!nativeSession())return false
+    if(nativeHydrated&&nativeAccount===uid)return !outboxStorageError.value
+    if(nativeHydration&&nativeAccount===uid)return nativeHydration
+    nativeAccount=uid
+    nativeHydration=(async()=>{
+      try{
+        const entries=(await nativePersistence.read(uid)).filter(e=>!nativeRevokedConversations.has(e.input.conversationId))
+        if(generation!==sessionGeneration||auth.user?.id!==uid||!nativeSession())return false
+        // Persist quarantine/expiry before exposing any restored entry.
+        await nativePersistence.write(uid,entries)
+        if(generation!==sessionGeneration||auth.user?.id!==uid||!nativeSession())return false
+        outbox.value=entries
+        nativeHydrated=true;outboxStorageError.value=''
+        return true
+      }catch{
+        if(generation===sessionGeneration&&auth.user?.id===uid){nativeHydrated=true;outboxStorageError.value='OUTBOX_STORAGE_UNAVAILABLE'}
+        return false
+      }finally{if(generation===sessionGeneration&&nativeAccount===uid)nativeHydration=undefined}
+    })()
+    return nativeHydration
+  }
+  async function persistNativeOutbox(entries=outbox.value):Promise<boolean>{
+    if(!nativePersistence)return true
+    const uid=auth.user?.id,generation=sessionGeneration
+    if(!uid||!nativeSession()||!nativeHydrated||nativeAccount!==uid||outboxStorageError.value)return false
+    try{await nativePersistence.write(uid,durableRows(entries));return generation===sessionGeneration&&auth.user?.id===uid&&nativeSession()}
+    catch(err){
+      if(generation===sessionGeneration&&auth.user?.id===uid&&String((err as Error)?.message)!=='OUTBOX_LIMIT')outboxStorageError.value='OUTBOX_STORAGE_UNAVAILABLE'
+      return false
+    }
+  }
+  function clearNativeAuthorization(){nativeListAuthorized.clear();nativeHistoryAuthorized='';nativeListAt=0;nativeHistoryAt=0}
+  async function clearNativeOutboxForLogout(){
+    if(!nativePersistence)return true
+    const uid=auth.user?.id
+    if(!uid)return true
+    nativeSigningOut=true
+    // Fence every in-flight read/send before the erase is queued. Even if
+    // logout subsequently fails, no old continuation may restore this draft.
+    sessionGeneration++;listGeneration++;msgGeneration++;sending.value=false
+    hasAuthorizedSnapshot.value=false;stopRealtime();clearNativeAuthorization()
+    outbox.value=[];cancelingNativeEntries.clear()
+    nativeHydrated=false;nativeHydration=undefined
+    let timeout:ReturnType<typeof setTimeout>|undefined
+    try{
+      await Promise.race([nativePersistence.clear(uid),new Promise<never>((_resolve,reject)=>{timeout=setTimeout(()=>reject(Error('OUTBOX_STORAGE_UNAVAILABLE')),4000)})])
+      return true
+    }catch{outboxStorageError.value='OUTBOX_STORAGE_UNAVAILABLE';return false}
+    finally{clearTimeout(timeout)}
+  }
+  function resumeNativeOutboxAfterLogoutFailure(){
+    nativeSigningOut=false
+    nativeHydrated=false
+    nativeHydration=undefined
+    void hydrateNativeOutbox()
+    ensureRealtime();requestVisibleSync()
+  }
+  function handleNativeSync(){
+    if(!nativePersistence)return
+    clearNativeAuthorization()
+    if(!offline())handleWindowFocusSync()
+  }
   const hasAuthorizedSnapshot = ref(false)
   const selectedOutbox = computed(() => hasAuthorizedSnapshot.value
     ? outbox.value.filter(e => e.input.conversationId === selectedConversationId.value) : [])
@@ -414,6 +507,8 @@ export const useChatStore = defineStore('chat', () => {
     if (windowListenersAttached && typeof window !== 'undefined') {
       window.removeEventListener('focus', handleWindowFocusSync)
       window.removeEventListener('online', handleOnline)
+      window.removeEventListener('pomodolist:mobile-network', handleNativeSync)
+      window.removeEventListener('pomodolist:mobile-resume', handleNativeSync)
       document?.removeEventListener?.('visibilitychange', handleVisibilitySync)
       windowListenersAttached = false
     }
@@ -445,6 +540,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   function handleOnline() {
+    if(nativePersistence){handleNativeSync();return}
     handleWindowFocusSync()
     void flushQueued()
   }
@@ -464,6 +560,7 @@ export const useChatStore = defineStore('chat', () => {
     viewActive = active
     if (active) handleWindowFocusSync()
     else {
+      if(nativePersistence){nativeHistoryAuthorized='';nativeHistoryAt=0}
       // Never show cached private content on re-entry without authorization.
       msgGeneration++
       clearHistorySearch()
@@ -478,6 +575,7 @@ export const useChatStore = defineStore('chat', () => {
 
   function purgeConversation(conversationId: string) {
     outbox.value = outbox.value.filter(e => e.input.conversationId !== conversationId)
+    if(nativePersistence){nativeRevokedConversations.add(conversationId);nativeListAuthorized.delete(conversationId);void persistNativeOutbox()}
     messagesCache.delete(conversationId)
     lastSeen.delete(conversationId)
     conversations.value = conversations.value.filter(c => c.id !== conversationId)
@@ -520,6 +618,7 @@ export const useChatStore = defineStore('chat', () => {
     if (!windowListenersAttached && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('focus', handleWindowFocusSync)
       window.addEventListener('online', handleOnline)
+      if(nativePersistence){window.addEventListener('pomodolist:mobile-network', handleNativeSync);window.addEventListener('pomodolist:mobile-resume', handleNativeSync)}
       document?.addEventListener?.('visibilitychange', handleVisibilitySync)
       windowListenersAttached = true
     }
@@ -537,8 +636,10 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  function reset() {
+  function reset(previousAccount?:string) {
+    const erase=previousAccount||nativeAccount
     sessionGeneration++
+    if(nativePersistence){nativeAccount='';nativeSigningOut=false;nativeHydrated=false;nativeHydration=undefined;cancelingNativeEntries.clear();nativeRevokedConversations.clear();clearNativeAuthorization();outboxStorageError.value='';if(erase){const generation=sessionGeneration;void nativePersistence.clear(erase).catch(()=>{if(generation===sessionGeneration)outboxStorageError.value='OUTBOX_STORAGE_UNAVAILABLE'})}}
     resetChatQuality()
     lastSeen.clear()
     lastFallbackSync = 0
@@ -588,7 +689,10 @@ export const useChatStore = defineStore('chat', () => {
       reset()
       return
     }
+    const generation=sessionGeneration
     ensureRealtime()
+    if(nativePersistence&&!await hydrateNativeOutbox()) {if(!nativeSession())return}
+    if(auth.user?.id!==uid||generation!==sessionGeneration)return
     searchQuery.value = search
     filter.value = filterVal
     const reqGen = ++listGeneration
@@ -601,6 +705,14 @@ export const useChatStore = defineStore('chat', () => {
       })
       if (reqGen !== listGeneration || auth.user?.id !== uid) return
       conversations.value = (Array.isArray(data) ? data : []).map(normalizeConversation)
+      if(nativePersistence){
+        nativeListAt=Date.now()
+        nativeListAuthorized=new Set(conversations.value.filter(c=>!c.is_peer_blocked&&c.can_send_message!==false).map(c=>c.id))
+        const blocked=new Set(conversations.value.filter(c=>c.is_peer_blocked||c.can_send_message===false).map(c=>c.id))
+        const next=outbox.value.filter(e=>!blocked.has(e.input.conversationId))
+        if(next.length!==outbox.value.length){outbox.value=next;void persistNativeOutbox()}
+        void flushQueued()
+      }
       unavailable.value = false
     } catch (err) {
       if (reqGen !== listGeneration || auth.user?.id !== uid) return
@@ -660,6 +772,7 @@ export const useChatStore = defineStore('chat', () => {
       messages.value = Array.from(unique.values()).sort(compareMessages)
       hasOlderMessages.value = page.length === PAGE_SIZE
       hasAuthorizedSnapshot.value = true
+      if(nativePersistence&&!search){nativeHistoryAuthorized=conversationId;nativeHistoryAt=Date.now();await hydrateNativeOutbox();if(!current())return}
       recordChatQuality('syncSucceeded',Date.now()-startedAt)
       if (!search) messagesCache.set(conversationId,messages.value)
       unavailable.value = false
@@ -672,6 +785,7 @@ export const useChatStore = defineStore('chat', () => {
       if (!current()) return
       recordChatQuality('syncFailed')
       const code=extractCode(err)
+      if(nativePersistence){nativeHistoryAuthorized='';nativeHistoryAt=0}
       if (code==='NOT_AUTHORIZED'||code==='AUTH_REQUIRED'||(err as {code?:string})?.code==='42501') {
         purgeConversation(conversationId);error.value=code
       } else if (!options.silent) error.value=code
@@ -812,46 +926,107 @@ export const useChatStore = defineStore('chat', () => {
 
   function cancelQueued(key:string) {
     const entry=outbox.value.find(e=>e.key===key)
-    if (entry && entry.state!=='sending') outbox.value=outbox.value.filter(e=>e.key!==key)
+    if(!entry||entry.state==='sending'||cancelingNativeEntries.has(key))return
+    if(!nativePersistence||entry.createdAt===undefined){outbox.value=outbox.value.filter(e=>e.key!==key);return}
+    // A canceled queued message must not disappear from the UI before the
+    // durable removal is acknowledged. It cannot auto-send while erasing.
+    const generation=sessionGeneration
+    entry.state='failed';entry.offlineQueued=false;cancelingNativeEntries.add(key)
+    return persistNativeOutbox(outbox.value.filter(e=>e.key!==key)).then(saved=>{
+      if(generation!==sessionGeneration)return
+      cancelingNativeEntries.delete(key)
+      if(saved)outbox.value=outbox.value.filter(e=>e.key!==key)
+      else{entry.error='SAVE_FAILED';error.value='SAVE_FAILED'}
+    })
+  }
+  function pruneNativeExpired(){
+    if(!nativePersistence)return
+    const next=outbox.value.filter(e=>e.createdAt===undefined||Date.now()-e.createdAt<CHAT_OUTBOX_TTL_MS)
+    if(next.length!==outbox.value.length){outbox.value=next;void persistNativeOutbox()}
   }
 
   async function flushQueued() {
-    if (sending.value || !auth.user?.id || (typeof navigator!=='undefined' && navigator.onLine===false)) return
+    if (sending.value || !auth.user?.id || offline()) return
+    if(nativePersistence&&(!nativeSession()||!nativeHydrated||outboxStorageError.value))return
     // Automatically send only entries queued while explicitly offline; uncertain
     // failures require a deliberate retry with the same idempotency key.
-    const entry=outbox.value.find(e=>e.state==='queued')
+    pruneNativeExpired()
+    const entry=outbox.value.find(e=>e.state==='queued'&&(!nativePersistence||e.offlineQueued===true&&nativeAuthorizationFresh(e.input.conversationId)))
     if(entry) await attemptSend(entry)
   }
 
   async function retryQueued(key:string) {
+    pruneNativeExpired()
     const entry=outbox.value.find(e=>e.key===key)
-    if(entry && entry.state!=='sending' && !sending.value) {recordChatQuality('retry');await attemptSend(entry)}
+    if(entry && entry.state!=='sending' && !sending.value && !cancelingNativeEntries.has(key)) {
+      if(nativePersistence){
+        if(!nativeSession()||!nativeHydrated||outboxStorageError.value||!hasAuthorizedSnapshot.value||selectedConversationId.value!==entry.input.conversationId){error.value='NOT_AUTHORIZED';return}
+        if(!offline()&&!nativeAuthorizationFresh(entry.input.conversationId)){
+          // An explicit retry may request fresh scope, but cannot trigger a
+          // stale queued automatic send while awaiting the permission read.
+          entry.state='failed';entry.offlineQueued=false
+          const generation=sessionGeneration
+          try{
+            const data=await callRpc<Array<Record<string,unknown>>>('list_chat_conversations',{p_search:'',p_filter:'all'})
+            if(generation!==sessionGeneration)return
+            const summaries=(Array.isArray(data)?data:[]).map(normalizeConversation)
+            nativeListAuthorized=new Set(summaries.filter(c=>!c.is_peer_blocked&&c.can_send_message!==false).map(c=>c.id))
+            nativeListAt=Date.now()
+            if(!nativeListAuthorized.has(entry.input.conversationId)){await cancelQueued(key);error.value='NOT_AUTHORIZED';return}
+          }catch{if(generation===sessionGeneration)error.value='NOT_AUTHORIZED';return}
+          await loadMessages(entry.input.conversationId,'',{silent:true})
+          if(generation!==sessionGeneration||!outbox.value.some(e=>e.key===key)||!nativeAuthorizationFresh(entry.input.conversationId)){error.value='NOT_AUTHORIZED';return}
+        }
+      }
+      recordChatQuality('retry');await attemptSend(entry)
+    }
   }
 
   async function sendMessage(input: SendChatMessageInput) {
+    pruneNativeExpired()
     const conversation=conversations.value.find(c=>c.id===input.conversationId)
-    if (!auth.user?.id) return {success:false,code:'AUTH_REQUIRED',message:null}
+    if (!auth.user?.id||nativePersistence&&!nativeSession()) return {success:false,code:'AUTH_REQUIRED',message:null}
+    if(nativePersistence){const uid=auth.user.id,generation=sessionGeneration;if(!await hydrateNativeOutbox()||uid!==auth.user?.id||generation!==sessionGeneration){return {success:false,code:'SAVE_FAILED',message:null}}}
     if (conversation?.kind==='dm' && (conversation.is_peer_blocked || conversation.can_send_message===false)) {
       return {success:false,code:'USER_BLOCKED',message:null}
     }
     if (outbox.value.length>=50 || sending.value) return {success:false,code:'RATE_LIMITED',message:null}
-    const entry:ChatOutboxEntry={key:crypto.randomUUID(),input:{...input},state:'queued',error:''}
+    if(nativePersistence&&offline()&&(!isDurableChatInput(input)||!hasAuthorizedSnapshot.value||selectedConversationId.value!==input.conversationId))return {success:false,code:'OFFLINE',message:null}
+    const entry:ChatOutboxEntry={key:crypto.randomUUID(),input:{...input},state:'queued',error:'',...(nativePersistence&&isDurableChatInput(input)?{createdAt:Date.now(),offlineQueued:false}:{})}
     outbox.value=[...outbox.value,entry]
-    return attemptSend(outbox.value.find(e=>e.key===entry.key)!)
+    return attemptSend(outbox.value.find(e=>e.key===entry.key)!,true)
   }
 
-  async function attemptSend(entry:ChatOutboxEntry):Promise<{success:boolean;code:string;message:ChatMessage|null;queued?:boolean}> {
+  async function attemptSend(entry:ChatOutboxEntry,newEntry=false):Promise<{success:boolean;code:string;message:ChatMessage|null;queued?:boolean}> {
     const input=entry.input
     const generation=sessionGeneration
     const current=()=>generation===sessionGeneration && outbox.value.some(e=>e.key===entry.key)
     const conversation=conversations.value.find(c=>c.id===input.conversationId)
     if (conversation?.kind==='dm' && (conversation.is_peer_blocked || conversation.can_send_message===false)) {
-      cancelQueued(entry.key);return {success:false,code:'USER_BLOCKED',message:null}
+      if(nativePersistence){outbox.value=outbox.value.filter(e=>e.key!==entry.key);await persistNativeOutbox()}else cancelQueued(entry.key);return {success:false,code:'USER_BLOCKED',message:null}
     }
-    if(typeof navigator!=='undefined' && navigator.onLine===false) {
-      entry.state='queued';return {success:false,code:'OFFLINE',message:null,queued:true}
+    if(nativePersistence&&!nativeSession())return {success:false,code:'AUTH_REQUIRED',message:null}
+    if(offline()) {
+      entry.state='queued'
+      if(nativePersistence){
+        if(entry.createdAt===undefined||!hasAuthorizedSnapshot.value||selectedConversationId.value!==input.conversationId){cancelQueued(entry.key);return {success:false,code:'OFFLINE',message:null}}
+        entry.offlineQueued=true;sending.value=true
+        const saved=await persistNativeOutbox()
+        if(generation===sessionGeneration)sending.value=false
+        if(!current())return {success:false,code:'SESSION_CHANGED',message:null}
+        if(!saved){if(newEntry)outbox.value=outbox.value.filter(e=>e.key!==entry.key);else{entry.state='failed';entry.offlineQueued=false;entry.error='SAVE_FAILED'};return {success:false,code:'SAVE_FAILED',message:null,queued:!newEntry}}
+      }
+      return {success:false,code:'OFFLINE',message:null,queued:true}
     }
     sending.value=true;entry.state='sending';entry.error='';error.value=''
+    if(nativePersistence&&entry.createdAt!==undefined){
+      entry.offlineQueued=false
+      if(!await persistNativeOutbox()){
+        if(current()){if(newEntry)outbox.value=outbox.value.filter(e=>e.key!==entry.key);else{entry.state='failed';entry.error='SAVE_FAILED'};sending.value=false}
+        return {success:false,code:'SAVE_FAILED',message:null,queued:!newEntry}
+      }
+      if(!current()||!nativeSession())return {success:false,code:'SESSION_CHANGED',message:null}
+    }
     const startedAt=Date.now()
     try {
       const raw=await callRpc<Record<string,unknown>>('send_chat_message_reliable',{
@@ -864,6 +1039,8 @@ export const useChatStore = defineStore('chat', () => {
       if(!msg.id || msg.conversation_id!==input.conversationId) throw Error('SAVE_FAILED')
       recordChatQuality('sendAccepted',Date.now()-startedAt)
       outbox.value=outbox.value.filter(e=>e.key!==entry.key)
+      if(nativePersistence)await persistNativeOutbox()
+      if(generation!==sessionGeneration)return {success:false,code:'SESSION_CHANGED',message:null}
       if(selectedConversationId.value===input.conversationId && hasAuthorizedSnapshot.value && !messageSearchQuery.value && !messages.value.some(m=>m.id===msg.id)) {
         messages.value=[...messages.value,msg].sort(compareMessages)
       }
@@ -882,7 +1059,8 @@ export const useChatStore = defineStore('chat', () => {
         if(conversation?.kind==='dm') conversation.can_send_message=false
         void loadConversations(searchQuery.value,filter.value,{silent:true})
       } else if(code==='SAVE_FAILED'||code==='RATE_LIMITED') {
-        entry.state='failed';entry.error=code
+        entry.state='failed';entry.error=code;if(nativePersistence)entry.offlineQueued=false
+        if(nativePersistence)await persistNativeOutbox()
         return {success:false,code,message:null,queued:true}
       } else {
         outbox.value=outbox.value.filter(e=>e.key!==entry.key)
@@ -890,7 +1068,7 @@ export const useChatStore = defineStore('chat', () => {
       }
       return {success:false,code,message:null}
     } finally {
-      if(generation===sessionGeneration){sending.value=false;void flushQueued()}
+      if(generation===sessionGeneration){if(nativePersistence)await persistNativeOutbox();if(generation===sessionGeneration){sending.value=false;void flushQueued()}}
     }
   }
 
@@ -1065,6 +1243,8 @@ export const useChatStore = defineStore('chat', () => {
       })
       const updated = normalizeConversation(raw)
       outbox.value=outbox.value.filter(e=>e.input.conversationId!==conversationId)
+      if(nativePersistence)await persistNativeOutbox()
+      if(generation!==sessionGeneration)return {success:false,code:'SESSION_CHANGED'}
       hasOlderMessages.value=false
       olderBusy.value=false
       messagesCache.set(conversationId, [])
@@ -1098,6 +1278,8 @@ export const useChatStore = defineStore('chat', () => {
         p_conversation_id: conversationId,
       })
       outbox.value=outbox.value.filter(e=>e.input.conversationId!==conversationId)
+      if(nativePersistence)await persistNativeOutbox()
+      if(generation!==sessionGeneration)return {success:false,code:'SESSION_CHANGED'}
       messagesCache.delete(conversationId)
       conversations.value = conversations.value.filter((c) => c.id !== conversationId)
       if (selectedConversationId.value === conversationId) {
@@ -1280,7 +1462,7 @@ export const useChatStore = defineStore('chat', () => {
   watch(
     () => auth.user?.id,
     (nextId, prevId) => {
-      if (!nextId || nextId !== prevId) reset()
+      if (!nextId || nextId !== prevId) reset(prevId||undefined)
       if (nextId) ensureRealtime()
     },
     { flush: 'sync' },
@@ -1304,6 +1486,9 @@ export const useChatStore = defineStore('chat', () => {
     hasOlderMessages,
     olderBusy,
     selectedOutbox,
+    outboxStorageError,
+    clearNativeOutboxForLogout,
+    resumeNativeOutboxAfterLogoutFailure,
     historySearchResults,
     historySearchMore,
     historySearchBusy,

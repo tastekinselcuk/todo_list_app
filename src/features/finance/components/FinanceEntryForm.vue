@@ -1,5 +1,6 @@
 <template>
   <form
+    class="finance-entry-form"
     :class="isEditing ? 'space-y-3.5' : 'space-y-2'"
     @submit.prevent="save"
   >
@@ -465,6 +466,7 @@
       </div>
     </template>
 
+    <p v-if="offline" role="status" class="text-xs text-muted-foreground">{{ locale==='tr'?'Kayıt için internet bağlantısı gerekli.':'Connect to the internet to save.' }}</p>
     <p v-if="validation || store.error" class="rounded-xl border border-destructive/25 bg-destructive/10 px-3 py-2 text-xs text-destructive" role="alert">{{ t(`finance.${validation || store.error}`) }}</p>
   </form>
 </template>
@@ -475,7 +477,7 @@ import { ArrowDownLeft, ArrowUpRight, Clock, Loader2, Plus } from 'lucide-vue-ne
 import CustomSelect from '@/components/ui/CustomSelect.vue'
 import { useFinanceStore } from '../stores/finance'
 import { investmentCategories, investmentInstruments, investmentInstrument, localFinanceDay, parseFinanceNumber, validFinanceDate, type FinanceEntity, type FinanceTransaction, type FinancePosition, type FinanceSchedule } from '../lib/finance'
-const props=defineProps<{entity:FinanceEntity;record:FinanceTransaction|FinancePosition|null;schedule?:FinanceSchedule|null;currency:string;draftId:string}>()
+const props=defineProps<{entity:FinanceEntity;record:FinanceTransaction|FinancePosition|null;schedule?:FinanceSchedule|null;currency:string;draftId:string;offline?:boolean}>()
 const emit=defineEmits<{saved:[];cancel:[];'manage-categories':[];'remove-category':[id:string]}>()
 const store=useFinanceStore(),{t,locale}=useI18n(),today=localFinanceDay(),firstInput=ref<HTMLInputElement>()
 const isEditing=computed(()=>Boolean(props.record || props.schedule))
@@ -501,7 +503,7 @@ const unitSuffix=computed(()=>selected.value?.unit==='g'?'g':selected.value?.uni
 const currencySymbols:Record<string,string>={TRY:'₺',USD:'$',EUR:'€',GBP:'£'}
 const currencySymbol=computed(()=>currencySymbols[props.currency] || props.currency)
 const validation=ref('')
-const disabled=computed(()=>store.saving || store.status!=='ready')
+const disabled=computed(()=>store.saving || store.status!=='ready' || !!props.offline)
 const canSubmit=computed(()=>props.entity==='transaction'?Boolean(amount.value.trim()):Boolean(quantity.value.trim() && buyPrice.value.trim()))
 const kindOptions=computed(()=>(['expense','income'] as const).map(value=>({value,label:t(`finance.${value}`)})))
 const cadenceOptions=computed(()=>(props.schedule?['weekly','monthly','yearly']:['once','weekly','monthly','yearly']).map(value=>({value,label:t(`finance.${value}`)})))
@@ -538,6 +540,7 @@ onBeforeUnmount(()=>{
  }
 })
 async function save() {
+ if(disabled.value)return
  validation.value='';store.error=''
  if(!validFinanceDate(date.value) || (props.entity==='position' && date.value>today)){validation.value='invalidInput';return}
  if(props.entity==='transaction') {
@@ -583,4 +586,16 @@ async function save() {
   .entry-fields > .workspace-add-button { grid-column: 3; }
   .entry-fields:not(.cash-fields) > .finance-icon { grid-column: 2; }
 }
+
+/* Native forms use readable labels, numeric/date input and touch-sized
+   controls, while the web composer keeps its compact design. */
+:global(body:has([data-mobile-app]) .finance-entry-form input),
+:global(body:has([data-mobile-app]) .finance-entry-form .select-trigger) { min-height:44px; font-size:16px !important; }
+:global(body:has([data-mobile-app]) .finance-entry-form button) { min-height:44px; }
+:global(body:has([data-mobile-app]) .finance-entry-form .finance-icon) { min-width:44px; }
+:global(body:has([data-mobile-app]) .finance-entry-form .entry-fields) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; align-items:end; }
+:global(body:has([data-mobile-app]) .finance-entry-form .entry-fields > label) { width:100%; min-width:0; grid-column:auto; }
+:global(body:has([data-mobile-app]) .finance-entry-form .cash-description) { grid-column:1 / -1 !important; }
+:global(body:has([data-mobile-app]) .finance-entry-form .entry-fields > div) { grid-row:auto; grid-column:1 / -1; padding:0; border:0; }
+:global(body:has([data-mobile-app]) .finance-entry-form .entry-fields > .workspace-add-button) { grid-column:auto; }
 </style>

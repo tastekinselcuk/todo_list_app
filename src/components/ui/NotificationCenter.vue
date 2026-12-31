@@ -1,5 +1,5 @@
 <template>
-  <div ref="root" class="notification-center relative" @keydown.esc.stop.prevent="dismiss">
+  <div ref="root" class="notification-center relative" :data-mobile-bell="mobile ? '' : undefined" @keydown.esc.stop.prevent="dismiss">
     <button
       type="button"
       class="inline-flex h-10 w-10 items-center justify-center rounded-full border border-border/60 bg-card/80 text-muted-foreground shadow-sm backdrop-blur-xl transition-colors hover:bg-muted/80 hover:text-foreground"
@@ -54,6 +54,7 @@
         </header>
 
         <div class="max-h-96 overflow-y-auto p-2.5">
+          <NativePushPreferences v-if="mobile && tab === 'inbox'" />
           <p v-if="social.unavailable" class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
             {{ t('social.errors.SOCIAL_SETUP_REQUIRED') }}
           </p>
@@ -199,7 +200,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+const props=defineProps<{ mobile?: boolean }>()
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { Bell, MessageSquare, UserMinus } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { useSocialStore, type AppNotification, type IncomingInvitation } from '@/stores/social'
@@ -210,6 +212,7 @@ import { accountInitials, avatarClasses } from '@/lib/accountProfile'
 import UserSearchPicker from '@/components/ui/UserSearchPicker.vue'
 import type { ProfileSearchHit } from '@/stores/profile'
 
+const NativePushPreferences=defineAsyncComponent(()=>import('@/features/mobile/components/NativePushPreferences.vue'))
 const { t, locale } = useI18n()
 const social = useSocialStore()
 const focusRooms = useFocusRoomsStore()
@@ -438,11 +441,14 @@ function onOutsideClick(event: MouseEvent) {
   }
 }
 
+function onNativePushOpen(){open.value=true;tab.value='inbox';void social.load(true)}
+function onNativePushRefresh(){void social.load(true)}
 onMounted(() => {
+  if(props.mobile){window.addEventListener('pomodolist:native-push-open',onNativePushOpen);window.addEventListener('pomodolist:native-push-refresh',onNativePushRefresh)}
   document.addEventListener('mousedown', onOutsideClick)
   void social.load()
 })
-onBeforeUnmount(() => document.removeEventListener('mousedown', onOutsideClick))
+onBeforeUnmount(() => {document.removeEventListener('mousedown', onOutsideClick);if(props.mobile){window.removeEventListener('pomodolist:native-push-open',onNativePushOpen);window.removeEventListener('pomodolist:native-push-refresh',onNativePushRefresh)}})
 </script>
 
 <style scoped>

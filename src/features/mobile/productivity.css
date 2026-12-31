@@ -1,0 +1,50 @@
+/* Mobile-specific density and interaction adaptations; existing web layouts,
+   note dimensions, stores, permission guards and mutations remain authoritative. */
+[data-mobile-app] :is(.plans-shell,.detailed-notes-content,.work-tasks-content) input:not([type=checkbox]):not([type=radio]),
+body:has([data-mobile-app]) :is(.note-edit-dialog,.work-dialog) :is(input:not([type=checkbox]):not([type=radio]),textarea) {font-size:16px !important;min-height:44px}
+[data-mobile-app] :is(.plans-shell,.detailed-notes-content,.work-tasks-content) :is(.workspace-add-button,.add-button) {min-height:48px;height:auto!important}
+[data-mobile-app] :is(.plans-shell,.detailed-notes-content) .card-layout-selector button {min-width:44px;min-height:44px}
+[data-mobile-app] .plans-shell :is(.period-tabs button,.history-switch,.plan-note-cancel,.plan-note-save) {min-height:44px}
+[data-mobile-app] .plans-shell .period-view-controls {justify-content:flex-end;flex-wrap:wrap}
+[data-mobile-app] .plans-shell .task-row {gap:8px;align-items:start}
+[data-mobile-app] .plans-shell .task-check {width:28px;height:28px;margin:8px}
+[data-mobile-app] .plans-shell .task-check::before {content:"";position:absolute;inset:-9px}
+[data-mobile-app] .plans-shell .task-check {position:relative}
+[data-mobile-app] .plans-shell .task-content {min-height:44px}
+[data-mobile-app] .plans-shell :is(.task-action,.focus-goal) {min-height:44px;min-width:44px}
+[data-mobile-app] .plans-shell .task-actions {grid-column:1/-1;flex-wrap:wrap;gap:2px}
+[data-mobile-app] .plans-shell .plan-note-panel {min-width:0}
+[data-mobile-app] .plans-shell .plan-title-input {min-height:44px}
+[data-mobile-app] .detailed-notes-content .note-summary {display:grid;grid-template-columns:44px minmax(0,1fr);gap:6px 8px;align-items:start}
+[data-mobile-app] .detailed-notes-content .note-summary:not(:has(.note-drag-handle)) {grid-template-columns:minmax(0,1fr)}
+[data-mobile-app] .detailed-notes-content .note-drag-handle {width:44px;height:44px}
+[data-mobile-app] .detailed-notes-content .note-heading {min-height:44px;white-space:normal;overflow-wrap:anywhere;text-align:left}
+[data-mobile-app] .detailed-notes-content .note-actions {grid-column:1/-1;justify-content:flex-end;flex-wrap:wrap}
+[data-mobile-app] .detailed-notes-content :is(.note-icon,.filter-button,.category-option,.category-delete) {min-width:44px;min-height:44px}
+[data-mobile-app] .mobile-note-order {display:flex;justify-content:flex-end;flex-wrap:wrap;gap:5px;margin-top:7px;padding-top:7px;border-top:1px solid hsl(var(--border)/.5)}
+[data-mobile-app] .mobile-note-order button {display:flex;gap:5px;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 9px;border-radius:10px;background:hsl(var(--muted)/.4);font-size:12px}
+[data-mobile-app] .mobile-note-order button:disabled {opacity:.4}
+body:has([data-mobile-app]) .note-edit-dialog,
+body:has([data-mobile-app]) .work-dialog {width:100%;height:100dvh;max-width:none;max-height:100dvh;margin:0;border-radius:0;border:0}
+body:has([data-mobile-app]) :is(.note-edit-form,.work-editor) {height:100%;max-height:none;min-height:0;gap:12px;padding:calc(10px + env(safe-area-inset-top,0px)) 14px calc(10px + env(safe-area-inset-bottom,0px));overflow:hidden}
+body:has([data-mobile-app]) :is(.note-edit-form,.work-editor) :is(header,footer) button {min-height:44px;min-width:44px}
+body:has([data-mobile-app]) :is(.note-edit-form,.work-editor) footer {flex-wrap:wrap;background:hsl(var(--card))}
+body:has([data-mobile-app]) .note-focused-reader {font-size:15px;line-height:1.65;padding:10px;min-height:0}
+body:has([data-mobile-app]) .note-focused-reader :is(input[type=checkbox]) {width:22px;height:22px;margin:8px}
+[data-mobile-app] .work-tasks-content :is(.task-view-navigation button,[data-assignment-filter],[data-member-filter],[data-mention-option]) {min-height:44px}
+[data-mobile-app] .work-tasks-content :is(.project-tools,.calendar-project-tools) {min-width:0;flex:1}
+[data-mobile-app] .work-task :is(.finance-icon,.task-status-control button,.task-step-input) {min-height:44px;min-width:44px}
+[data-mobile-app] .work-calendar .calendar-date-nav {width:100%;gap:4px}
+[data-mobile-app] .work-calendar .calendar-heading {flex:1;min-height:44px;min-width:0}
+[data-mobile-app] .work-calendar .calendar-actions {width:100%;flex-wrap:wrap;justify-content:flex-start;gap:5px}
+[data-mobile-app] .work-calendar .calendar-project-tools {flex-basis:100%}
+[data-mobile-app] .work-calendar :is(.calendar-icon,.calendar-control,.inspector-add,.inspector-event-body,.inspector-deadline) {min-height:44px}
+[data-mobile-app] .work-calendar .calendar-icon {min-width:44px}
+[data-mobile-app] .work-calendar .mobile-calendar-add {display:flex;align-items:center;justify-content:center;gap:5px;background:hsl(var(--primary));color:hsl(var(--primary-foreground));padding-inline:10px}
+[data-mobile-app] .work-calendar .calendar-day-number {width:100%;min-height:32px}
+body:has([data-mobile-app]) .work-editor :is(.editor-text-action,.time-target,.finance-icon) {min-height:44px;min-width:44px}
+body:has([data-mobile-app]) .work-editor-scroll {min-height:0;overflow:auto;overscroll-behavior:contain}
+body:has([data-mobile-app]) .work-editor .time-card input[type=datetime-local] {width:100%;min-width:0}
+@media (min-width:600px) {
+ body:has([data-mobile-app]) :is(.note-edit-dialog,.work-dialog) {width:min(640px,100%);height:min(90dvh,900px);max-height:90dvh;margin:auto;border-radius:20px}
+}

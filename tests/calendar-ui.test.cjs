@@ -8,7 +8,7 @@ const vue = require('vue')
 
 function load(source, dependencies = {}, globals = {}) {
   const exports = {}
-  const code = ts.transpileModule(source, {
+  const code = ts.transpileModule(source.replaceAll('import.meta.env.MODE', JSON.stringify('test')), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText
   vm.runInNewContext(code, {

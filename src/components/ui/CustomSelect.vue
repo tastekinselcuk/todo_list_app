@@ -23,6 +23,7 @@
       />
     </button>
 
+    <Teleport :to="fallbackTarget || 'body'" :disabled="!mobileSurface || !floating || supportsPopover || !isOpen">
     <Transition
       enter-active-class="transition duration-150 ease-out"
       enter-from-class="opacity-0 scale-95 translate-y-1"
@@ -34,16 +35,18 @@
       <div
         v-if="isOpen"
         ref="dropdownRef"
-        :popover="popover ? 'manual' : undefined"
+        :popover="floating && supportsPopover ? 'manual' : undefined"
+        :data-mobile-popover-open="floating && !supportsPopover && isOpen ? 'true' : undefined" @pomodolist:mobile-popover-back="mobileBack"
+        @toggle="syncPopover"
         class="select-menu absolute left-0 z-[9999] border border-border/60 bg-card overflow-hidden"
-        :class="popover ? '' : openAbove ? 'bottom-full mb-1' : 'top-full mt-1'"
+        :class="floating ? '' : openAbove ? 'bottom-full mb-1' : 'top-full mt-1'"
         :style="{ minWidth: dropdownMinWidth, ...floatingStyle }"
       >
         <div v-if="searchable" class="relative mx-1 mb-1 border-b border-border/40">
           <Search aria-hidden="true" class="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/70" />
           <input ref="searchRef" v-model="query" type="search" autocomplete="off" spellcheck="false" :aria-label="searchPlaceholder" :placeholder="searchPlaceholder" class="h-9 w-full min-w-0 bg-transparent pl-7 pr-2 text-xs font-normal text-foreground outline-none placeholder:text-muted-foreground/60" @keydown.enter.stop.prevent="selectFirstMatch" />
         </div>
-        <div class="select-options max-h-[200px] overflow-y-auto custom-scrollbar" :style="popover ? {maxHeight:'min(200px, var(--select-menu-height))'} : undefined">
+        <div class="select-options max-h-[200px] overflow-y-auto custom-scrollbar" :style="floating ? {maxHeight:'min(200px, var(--select-menu-height))'} : undefined">
           <div
             v-for="option in filteredOptions"
             :key="option.value"
@@ -91,6 +94,7 @@
         </div>
       </div>
     </Transition>
+    </Teleport>
   </div>
 </template>
 
@@ -142,6 +146,9 @@ const emit = defineEmits<{
 
 const isOpen = ref(false)
 const openAbove = ref(false)
+const mobileSurface=ref(false)
+const supportsPopover=ref(true),fallbackTarget=ref<HTMLElement>()
+const floating=computed(()=>props.popover||mobileSurface.value)
 const containerRef = ref<HTMLElement | null>(null)
 const triggerRef = ref<HTMLButtonElement | null>(null)
 const dropdownRef = ref<HTMLElement | null>(null)
@@ -181,6 +188,21 @@ function updatePosition() {
   const height=(props.searchable?260:220)+(props.actionLabel?41:0)
   openAbove.value = spaceBelow < height && rect.top > height
   dropdownMinWidth.value = `${Math.max(rect.width, 160)}px`
+  if(mobileSurface.value){
+    const viewport=window.visualViewport
+    const x=viewport?.offsetLeft||0,y=viewport?.offsetTop||0,w=viewport?.width||window.innerWidth,h=viewport?.height||window.innerHeight
+    const width=Math.max(1,Math.min(Math.max(rect.width,160),w-16))
+    const availableBelow=Math.max(0,y+h-rect.bottom-12),availableAbove=Math.max(0,rect.top-y-12)
+    const desired=Math.min(200,Math.max(44,filteredOptions.value.length*46))+(props.searchable?48:0)+(props.actionLabel?48:0)+12
+    const above=availableBelow<desired&&availableAbove>availableBelow
+    const available=above?availableAbove:availableBelow
+    const enough=available>=96
+    const height=Math.min(desired,enough?available:Math.max(1,h-16))
+    const top=enough?(above?rect.top-height-4:rect.bottom+4):y+8
+    openAbove.value=above;dropdownMinWidth.value=`${width}px`
+    floatingStyle.value={position:'fixed',inset:'auto',left:`${Math.max(x+8,Math.min(rect.left,x+w-width-8))}px`,top:`${top}px`,margin:'0',width:`${width}px`,maxWidth:`${Math.max(1,w-16)}px`,maxHeight:`${height}px`,'--select-menu-height':`${Math.max(1,height-10-(props.searchable?48:0)-(props.actionLabel?48:0))}px`}
+    return
+  }
   if(props.popover){
     const width=Math.max(rect.width,160),height=dropdownRef.value?.offsetHeight||Math.min(props.options.length*34+8+(props.actionLabel?41:0),260)
     const top=Math.max(8,openAbove.value?rect.top-height-4:rect.bottom+4)
@@ -195,7 +217,20 @@ function toggle() {
   emit('open-change', isOpen.value)
   if (isOpen.value) {
     query.value=''
-    nextTick(()=>{if(!isOpen.value)return;updatePosition();if(props.popover){dropdownRef.value?.showPopover?.();updatePosition()}searchRef.value?.focus({preventScroll:true})})
+    fallbackTarget.value=mobileSurface.value ? containerRef.value?.closest?.('dialog')||undefined : undefined
+    void nextTick(async()=>{
+      if(!isOpen.value)return
+      updatePosition()
+      if(floating.value){
+        if(supportsPopover.value&&typeof dropdownRef.value?.showPopover==='function'){
+          try{dropdownRef.value.showPopover()}catch{if(mobileSurface.value)supportsPopover.value=false}
+        }else if(mobileSurface.value) supportsPopover.value=false
+        await nextTick()
+        if(!isOpen.value)return
+        updatePosition()
+      }
+      searchRef.value?.focus({preventScroll:true})
+    })
   }
 }
 
@@ -240,33 +275,45 @@ function removeOption(option: SelectOption) {
 
 function close(restoreFocus = true) {
   if (!isOpen.value) return
-  if(props.popover)dropdownRef.value?.hidePopover?.()
+  if(floating.value&&supportsPopover.value){try{dropdownRef.value?.hidePopover?.()}catch{}}
   isOpen.value = false
   emit('open-change', false)
   if (restoreFocus && !props.preserveFocus) triggerRef.value?.focus()
 }
 
-function popoverScroll(event:Event){if(props.popover&&isOpen.value&&!dropdownRef.value?.contains(event.target as Node))close(false)}
+function syncPopover(event:Event){
+  if(floating.value&&isOpen.value&&(event as Event&{newState?:string}).newState==='closed')close(false)
+}
+function popoverScroll(event:Event){
+  if(!floating.value||!isOpen.value||dropdownRef.value?.contains(event.target as Node))return
+  if(mobileSurface.value)updatePosition()
+  else close(false)
+}
+function mobileBack(event:Event){if(mobileSurface.value&&isOpen.value&&!event.defaultPrevented){event.preventDefault();close()}}
+
 defineExpose({ close, focus: () => triggerRef.value?.focus({ preventScroll: true }) })
 
 function handleClickOutside(e: Event) {
   if (
-    containerRef.value && !containerRef.value.contains(e.target as Node)
+    containerRef.value && !containerRef.value.contains(e.target as Node) && !dropdownRef.value?.contains(e.target as Node)
   ) {
     close(false)
   }
 }
 
 onMounted(() => {
+  mobileSurface.value=Boolean(document.querySelector?.('[data-mobile-app]'))
   document.addEventListener('pointerdown', handleClickOutside, true)
   document.addEventListener('focusin', handleClickOutside, true)
-  if(props.popover){document.addEventListener('scroll',popoverScroll,true);window.addEventListener('resize',updatePosition)}
+  if(floating.value){document.addEventListener('scroll',popoverScroll,true);window.addEventListener('resize',updatePosition)}
+  if(mobileSurface.value){window.visualViewport?.addEventListener('resize',updatePosition);window.visualViewport?.addEventListener('scroll',updatePosition);window.addEventListener('pomodolist:mobile-back',mobileBack)}
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', handleClickOutside, true)
   document.removeEventListener('focusin', handleClickOutside, true)
-  if(props.popover){document.removeEventListener('scroll',popoverScroll,true);window.removeEventListener('resize',updatePosition)}
+  if(floating.value){document.removeEventListener('scroll',popoverScroll,true);window.removeEventListener('resize',updatePosition)}
+  if(mobileSurface.value){window.visualViewport?.removeEventListener('resize',updatePosition);window.visualViewport?.removeEventListener('scroll',updatePosition);window.removeEventListener('pomodolist:mobile-back',mobileBack)}
 })
 </script>
 
@@ -282,6 +329,13 @@ onBeforeUnmount(() => {
 .select-action { display:flex; align-items:center; gap:8px; width:100%; min-height:32px; padding:7px 10px; border-radius:8px; color:hsl(var(--muted-foreground)); text-align:left; font-size:12px; font-weight:500; outline:none; transition:background 150ms,color 150ms; }
 .select-action:hover,.select-action:focus-visible { background:hsl(var(--primary)/.07); color:hsl(var(--primary)); }
 .select-action:focus-visible { box-shadow:inset 0 0 0 1px hsl(var(--primary)/.22); }
+:global(body:has([data-mobile-app]) .select-trigger),
+:global(body:has([data-mobile-app]) .select-option),
+:global(body:has([data-mobile-app]) .select-action),
+:global(body:has([data-mobile-app]) [data-select-remove]) {min-height:44px}
+:global(body:has([data-mobile-app]) [data-select-remove]) {min-width:44px}
+:global(body:has([data-mobile-app]) .select-menu input[type=search]) {min-height:44px;font-size:16px}
+:global(body:has([data-mobile-app]) .select-menu) {overscroll-behavior:contain}
 .custom-scrollbar::-webkit-scrollbar {
   width: 4px;
 }

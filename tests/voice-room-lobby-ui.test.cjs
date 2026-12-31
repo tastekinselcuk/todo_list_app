@@ -11,6 +11,16 @@ const dom = new JSDOM('<main></main>', { pretendToBeVisual: true, url: 'http://l
 for (const key of ['window', 'document', 'Document', 'ShadowRoot', 'Element', 'HTMLElement', 'SVGElement', 'Node', 'Event', 'MouseEvent']) global[key] = dom.window[key]
 dom.window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
 const vue = require('vue')
+const { createI18n } = require('vue-i18n')
+function voiceMessages(locale){
+  const source=readFileSync('src/locales/'+locale+'.ts','utf8')
+  const block='{'+source.split('  voiceRooms: {')[1].split('  },')[0]+'}'
+  return Function('return ('+block+')')()
+}
+function translateVoice(locale){
+  return createI18n({legacy:false,locale,messages:{[locale]:{voiceRooms:voiceMessages(locale)}}}).global.t
+}
+
 const compiled = compileScript(parse(readFileSync('src/components/ui/VoiceRoomLobby.vue', 'utf8')).descriptor, { id: 'voice-lobby-ui', inlineTemplate: true }).content
 const js = ts.transpileModule(compiled, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText
 
@@ -26,7 +36,7 @@ test('actual lobby create dialog offers a working cancellation during pending co
   })
   const deps = {
     vue,
-    'vue-i18n': { useI18n: () => ({ t: (key) => key }) },
+    'vue-i18n': { useI18n: () => ({ t: translateVoice('tr') }) },
     'lucide-vue-next': { Search: { render: () => null }, X: { render: () => null } },
     '@/stores/voiceRooms': { useVoiceRoomsStore: () => store },
     '@/stores/auth': { useAuthStore: () => ({ user: { id: 'test' } }) },
