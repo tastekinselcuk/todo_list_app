@@ -186,6 +186,10 @@ jobs:
           done
           adb shell pidof app.pomodolist.mobile
           grep -Eqi 'Sign in|Log in|Giriş yap|Oturum aç|Login|Email|E-posta' /tmp/pomodolist-window.xml
+          # Real installed debug APK: synthetic signup, keyboard, Back, expandable
+          # profile and authenticated navigation. The harness refuses real devices
+          # and any non-fixture URL; no production user/session is used.
+          node tests/mobile-android-acceptance.mjs
           adb logcat -d -s AndroidRuntime:E > /tmp/pomodolist-android-runtime.log
           if grep -q 'Process: app.pomodolist.mobile' /tmp/pomodolist-android-runtime.log; then
             echo 'Native app runtime reported a fatal exception'

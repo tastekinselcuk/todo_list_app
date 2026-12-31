@@ -43,10 +43,10 @@ const recurrenceLabel=computed(()=>{
 </script>
 
 <style scoped>
-:global([data-mobile-app]) .routine-mobile-card { gap:8px;padding:10px;align-items:flex-start; }
-:global([data-mobile-app]) .routine-mobile-check { position:relative;margin:10px;isolation:isolate; }
-:global([data-mobile-app]) .routine-mobile-check::before { content:'';position:absolute;inset:-12px; }
-:global([data-mobile-app]) .routine-mobile-actions { opacity:1;gap:0; }
-:global([data-mobile-app]) .routine-mobile-actions button { min-width:44px;min-height:44px; }
-:global([data-mobile-app]) .routine-mobile-card>div:nth-child(2)>button { min-height:44px; }
+:global([data-mobile-app] .routine-mobile-card) { gap:8px;padding:10px;align-items:flex-start; }
+:global([data-mobile-app] .routine-mobile-check) { position:relative;margin:10px;isolation:isolate; }
+:global([data-mobile-app] .routine-mobile-check::before) { content:'';position:absolute;inset:-12px; }
+:global([data-mobile-app] .routine-mobile-actions) { opacity:1;gap:0; }
+:global([data-mobile-app] .routine-mobile-actions button) { min-width:44px;min-height:44px; }
+:global([data-mobile-app] .routine-mobile-card>div:nth-child(2)>button) { min-height:44px; }
 </style>

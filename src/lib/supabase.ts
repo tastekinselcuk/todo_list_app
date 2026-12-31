@@ -14,11 +14,12 @@ if (!supabaseUrl || !supabaseAnonKey) {
 
 export const authStorageKey = `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`
 const nativePlatform = Capacitor.isNativePlatform()
+const browserRecoveryPage = !nativePlatform && typeof window!=='undefined' && window.location.pathname==='/reset-password'
 export const authSessionStorage = nativePlatform
   ? createNativeAuthStorage(registerPlugin<NativeAuthPlugin>('SecureAuthStorage'), authStorageKey)
   : createSharedAuthStorage(undefined, undefined, undefined, authStorageKey)
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
-  auth: { storage: authSessionStorage, storageKey: authStorageKey, persistSession: true, autoRefreshToken: true, detectSessionInUrl: !nativePlatform, flowType: 'pkce', ...(nativePlatform ? { experimental: { appendPkceFlowIdToRedirects: true } } : {}) },
+  auth: { storage: authSessionStorage, storageKey: authStorageKey, persistSession: true, autoRefreshToken: true, detectSessionInUrl: !nativePlatform && !browserRecoveryPage, flowType: 'pkce', ...(nativePlatform ? { experimental: { appendPkceFlowIdToRedirects: true } } : {}) },
 })
 
 export const nativeAuthFlow = nativePlatform ? createNativeAuthLinks({
@@ -46,5 +47,25 @@ export async function getLoginProviders():Promise<LoginProvider[]> {
 export function createReauthenticationClient() {
   return createClient(supabaseUrl, supabaseAnonKey, {
     auth: { storageKey: `${authStorageKey}-reauth-${crypto.randomUUID()}`, persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  })
+}
+
+// Browser password recovery uses a short-lived, in-memory Auth client. Its
+// session and events are never persisted or broadcast under the main auth key.
+// The existing same-browser PKCE verifier is required and consumed once.
+export async function createWebPasswordRecoveryClient() {
+  if (nativePlatform || !browserRecoveryPage) throw Error('RECOVERY_UNAVAILABLE')
+  const key=authStorageKey+'-code-verifier'
+  const raw=await authSessionStorage.getItem(key)
+  if(!raw)throw Error('RECOVERY_UNAVAILABLE')
+  let verifier:unknown
+  try { verifier=JSON.parse(raw) } catch { throw Error('RECOVERY_UNAVAILABLE') }
+  if(typeof verifier!=='string'||!/^[A-Za-z0-9._~-]{43,128}\/recovery$/.test(verifier))throw Error('RECOVERY_UNAVAILABLE')
+  await authSessionStorage.removeItem(key)
+  const isolatedKey=authStorageKey+'-web-recovery-'+crypto.randomUUID()
+  const memory=new Map<string,string>([[isolatedKey+'-code-verifier',raw]])
+  return createClient(supabaseUrl,supabaseAnonKey,{
+    auth:{storageKey:isolatedKey,storage:{getItem:name=>memory.get(name)??null,setItem:(name,value)=>{memory.set(name,value)},removeItem:name=>{memory.delete(name)}},
+      persistSession:true,autoRefreshToken:false,detectSessionInUrl:false,flowType:'pkce'},
   })
 }

@@ -3,7 +3,7 @@
     <div v-if="visible && !isExpanded" key="compact" ref="panel" id="pomodoro-panel" data-teleport="compact"
       class="pomodoro-card text-card-foreground" :class="{ 'is-resizing': resizing }" role="region" aria-label="Pomodoro" :style="panelStyle"
       @keydown.esc.stop.prevent="emit('close')">
-      <div v-for="corner in resizeCorners" :key="corner" :data-pomodoro-resize="corner" :class="['panel-resize-handle', `is-${corner}`]" aria-hidden="true"
+      <div v-for="corner in mobileSurface ? [] : resizeCorners" :key="corner" :data-pomodoro-resize="corner" :class="['panel-resize-handle', `is-${corner}`]" aria-hidden="true"
         @pointerdown="beginResize(corner, $event)" @pointermove="resizePanel" @pointerup="endResize" @pointercancel="endResize" @lostpointercapture="endResize" @dblclick.stop="resetPanelSize" />
       <div class="timer-bar">
         <button type="button" class="timer-handle" :title="t('pomodoro.moveHint')" :aria-label="t('pomodoro.movePanel')"
@@ -51,7 +51,7 @@
 
   <div ref="optionsMenu" id="pomodoro-options" popover="auto" role="menu" :aria-label="$t('pomodoro.controls')" class="timer-options-menu" tabindex="-1" :style="menuPosition" @toggle="handleMenuToggle" @keydown="menuKeydown">
     <div v-if="isExpanded" v-show="compactDock" class="timer-menu-modes" role="group" :aria-label="$t('pomodoro.modeSelect')"><button v-for="mode in modes" :key="mode.key" type="button" role="menuitemradio" :aria-checked="currentMode.key===mode.key" @click="setMode(mode);closeOptions()"><Timer :size="15" /><span>{{ mode.name }}</span><Check v-if="currentMode.key===mode.key" :size="13" /></button><div class="timer-menu-divider" role="separator"></div></div>
-    <button type="button" role="menuitem" :aria-label="$t(isExpanded?'pomodoro.collapse':'pomodoro.expandToNavbar')" @click="setExpanded(!isExpanded)"><ArrowDown v-if="isExpanded" :size="15" /><ArrowUp v-else :size="15" /><span>{{ $t(isExpanded?'pomodoro.collapse':'pomodoro.expandToNavbar') }}</span></button>
+    <button type="button" v-if="!mobileSurface" role="menuitem" :aria-label="$t(isExpanded?'pomodoro.collapse':'pomodoro.expandToNavbar')" @click="setExpanded(!isExpanded)"><ArrowDown v-if="isExpanded" :size="15" /><ArrowUp v-else :size="15" /><span>{{ $t(isExpanded?'pomodoro.collapse':'pomodoro.expandToNavbar') }}</span></button>
     <button type="button" role="menuitem" @click="openFocus"><PomodoroViewIcon class="h-3.5 w-3.5" /><span>{{ $t('pomodoro.fullscreen') }}</span></button>
     <button type="button" role="menuitem" @click="openFocusRooms"><Users :size="15" /><span>{{ $t('focusRooms.menuEntry') }}</span></button>
     <div class="timer-menu-divider" role="separator"></div>
@@ -134,6 +134,7 @@ function savePanelWidth(width: number | null) {
     else localStorage.setItem(PANEL_WIDTH_STORAGE_KEY, String(width))
   } catch {}
 }
+const mobileSurface=ref(false)
 const isExpanded = ref(props.docked)
 const panel = ref<HTMLElement>()
 const panelPosition = ref<{ '--panel-x': string; top: string }>()
@@ -141,6 +142,7 @@ const panelWidth = ref<number | null>(readSavedPanelWidth())
 const resizing = ref(false)
 const panelStyle = computed<Record<string, string>>(() => {
   const style: Record<string, string> = {}
+  if(mobileSurface.value)return style
   if (panelPosition.value) {
     style['--panel-x'] = panelPosition.value['--panel-x']
     style.top = panelPosition.value.top
@@ -169,7 +171,7 @@ function centerPanel() {
   if (panel.value) placePanel((document.documentElement.clientWidth - panel.value.offsetWidth) / 2, (window.innerHeight - panel.value.offsetHeight) / 2)
 }
 function beginDrag(event: PointerEvent) {
-  if (!panel.value || event.button !== 0 || !event.isPrimary) return
+  if (mobileSurface.value || !panel.value || event.button !== 0 || !event.isPrimary) return
   closeOptions()
   const grip = event.currentTarget as HTMLElement
   grip.setPointerCapture?.(event.pointerId)
@@ -314,8 +316,8 @@ function closeSettingsDialog(){settingsDialog.value?.close()}
 function openTargetSettingsFromDialog(){closeSettingsDialog();openTargetSettings()}
 function openTargetSettings(){closeOptions();timer.openPlanSettings()}
 watch(()=>props.navbarVisible,visible=>{if(!visible)closeOptions()})
-watch(()=>props.docked,value=>{closeOptions();isExpanded.value=value})
-function setExpanded(value:boolean) { closeOptions();isExpanded.value=value;if(value)emit('expand');else emit('collapse');void nextTick(focusControls) }
+watch(()=>props.docked,value=>{closeOptions();isExpanded.value=mobileSurface.value?false:value})
+function setExpanded(value:boolean) { closeOptions();if(mobileSurface.value){isExpanded.value=false;return}isExpanded.value=value;if(value)emit('expand');else emit('collapse');void nextTick(focusControls) }
 const configureFocusDurations=(value:TimerDurations)=>{if(!starting.value&&!timer.clearing)timer.configure(value)}
 const setMode=async(mode:TimerMode)=>{await timer.setMode(mode.key);notifyFailure()}
 const notifyFailure=()=>{if(timer.error&&timer.error!=='REMOTE_ACTIVE')ui.addToast(t(timer.errorMessageKey),'error')}
@@ -328,7 +330,7 @@ watch(()=>timer.completionSequence,()=>{
     try{new Notification(t('pomodoro.timerComplete'),{body:t('pomodoro.sessionCompleted',{mode:t(`pomodoro.${timer.lastCompletedMode}`)})})}catch{}
   }
 })
-onMounted(()=>{timer.init();window.addEventListener('resize',fitPanel)})
+onMounted(()=>{mobileSurface.value=Boolean(document.querySelector?.('[data-mobile-app]'));if(mobileSurface.value)isExpanded.value=false;timer.init();window.addEventListener('resize',fitPanel)})
 onUnmounted(()=>{window.removeEventListener('resize',fitPanel);resizeObserver?.disconnect();closeOptions();timer.shutdown()})
 </script>
 
@@ -385,6 +387,12 @@ onUnmounted(()=>{window.removeEventListener('resize',fitPanel);resizeObserver?.d
 .timer-handle:active { cursor:grabbing }
 .pomodoro-card button:focus-visible,.dock-session-controls button:focus-visible { outline:2px solid hsl(var(--primary));outline-offset:-2px }
 @media(max-width:639px){.pomodoro-card{left:var(--panel-x, max(8px,calc(50% - var(--card-w) / 2)));top:max(8px,calc(100dvh - 360px))}}
+:global([data-mobile-app] .pomodoro-card){left:8px;right:8px;top:auto!important;bottom:calc(var(--mobile-bottom-space,64px) + 8px);width:auto;max-height:calc(100dvh - var(--mobile-bottom-space,64px) - 72px)}
+:global([data-mobile-app] .timer-handle){touch-action:manipulation;cursor:default;min-height:44px}
+:global([data-mobile-app] .timer-bar :is(.timer-options-trigger,.timer-close)),
+:global([data-mobile-app] .compact-mode-tabs button),
+:global([data-mobile-app] .pomodoro-card-actions button){min-height:44px}
+:global([data-mobile-app] .timer-bar :is(.timer-options-trigger,.timer-close)){min-width:44px}
 @media(max-height:420px){.timer-bar{margin-bottom:8px}.pomodoro-card-body{margin-bottom:6px}.pomodoro-card{padding-bottom:10px}}
 .compact-mode-tabs{max-width:100%}
 .compact-mode-tabs button{padding:clamp(3px, calc(4px * var(--panel-scale, 1)), 6px) clamp(7px, calc(10px * var(--panel-scale, 1)), 16px);font-size:clamp(10px, calc(11px * var(--panel-scale, 1)), 14px)}

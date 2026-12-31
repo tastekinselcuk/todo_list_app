@@ -49,7 +49,9 @@ test('mounted navigation dispatches real tab events, hides disabled module and c
  insertStaticContent(content,parent,anchor){const template=doc.createElement('template');template.innerHTML=content;const first=template.content.firstChild,last=template.content.lastChild;parent.insertBefore(template.content,anchor);return[first,last]}})
  const events=[],enabled=vue.ref(['plans','detailed'])
  const mockTabs={sections:ids=>[{id:'notes',tabs:['plans','detailed','secure'].filter(id=>ids.includes(id)).map(module=>({module,value:module,label:'workspace.modules.'+module+'Name'}))}]}
- const deps={'vue-i18n':{useI18n:()=>({t:key=>key})},'@/stores/workspaceTabs':{useWorkspaceTabsStore:()=>mockTabs}}
+ const sheetExports={}
+ vm.compileFunction(ts.transpileModule(source('src/features/mobile/useMobileSheet.ts'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,['exports','require'])(sheetExports,require)
+ const deps={'../useMobileSheet':sheetExports,'vue-i18n':{useI18n:()=>({t:key=>key})},'@/stores/workspaceTabs':{useWorkspaceTabsStore:()=>mockTabs}}
  const sourceCode=compileScript(parse(source('src/features/mobile/components/MobileNavigation.vue')).descriptor,{id:'mobile-nav',inlineTemplate:true}).content
  const exports={}
  vm.compileFunction(ts.transpileModule(sourceCode,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,

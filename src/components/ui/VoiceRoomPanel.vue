@@ -1180,7 +1180,7 @@ async function confirmLifecycleAction() {
 
 <style scoped>
 .voice-mobile-room-modal { z-index: 65; padding: 0; align-items: stretch; background:hsl(var(--card)); }
-.voice-mobile-room-modal > section { width:100%; max-width:none; height:100dvh; max-height:100dvh; border:0; border-radius:0; box-shadow:none; padding-top:env(safe-area-inset-top,0px); }
+.voice-mobile-room-modal > section { width:100%; max-width:none; height:100vh; height:100dvh; max-height:100vh; max-height:100dvh; border:0; border-radius:0; box-shadow:none; padding-top:env(safe-area-inset-top,0px); }
 .voice-mobile-room-modal [data-voice-room-header] { gap:6px; padding:8px max(12px,env(safe-area-inset-right,0px)) 6px max(12px,env(safe-area-inset-left,0px)); }
 .voice-mobile-room-modal [data-voice-room-header] h2 { font-size:18px; white-space:normal; overflow-wrap:anywhere; }
 .voice-mobile-icon,.voice-mobile-room-modal [data-voice-room-header] button { min-width:48px; min-height:48px; display:inline-flex; align-items:center; justify-content:center; }
@@ -1193,7 +1193,7 @@ async function confirmLifecycleAction() {
 .voice-mobile-room-modal [data-voice-room-controls] button > span:first-child { min-width:48px; min-height:48px; }
 .voice-mobile-room-modal [data-voice-room-controls] [data-voice-volume-popover] button { min-width:44px; min-height:44px; }
 .voice-mobile-room-modal button:focus-visible,.voice-mobile-mini button:focus-visible,.voice-mobile-participant-sheet button:focus-visible { outline:2px solid hsl(var(--primary)); outline-offset:2px; }
-.voice-mobile-participant-sheet { top:auto!important; left:0!important; bottom:0!important; width:100%; max-height:75dvh; padding:10px 14px calc(12px + env(safe-area-inset-bottom,0px)); border-radius:24px 24px 0 0; }
+.voice-mobile-participant-sheet { top:auto!important; left:0!important; bottom:0!important; width:100%; max-height:75vh; max-height:75dvh; padding:10px 14px calc(12px + env(safe-area-inset-bottom,0px)); border-radius:24px 24px 0 0; }
 .voice-mobile-participant-sheet button { min-height:48px; }
 .voice-mobile-mini { min-height:56px; border-radius:16px; }
 .voice-mobile-mini button { min-height:44px; }

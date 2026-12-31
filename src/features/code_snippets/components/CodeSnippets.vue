@@ -189,9 +189,9 @@ useSearchReveal('code', async hit => { await todoStore.fetchCodeSnippets(hit.rec
 }
 
 
-:global([data-mobile-app]) .snippet-mobile-toolbar { display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px; }
-:global([data-mobile-app]) .snippet-mobile-toolbar>div:first-child { grid-column:1/-1; }
-:global([data-mobile-app]) .snippet-mobile-toolbar input { min-height:44px;font-size:16px; }
-:global([data-mobile-app]) .snippet-mobile-toolbar .workspace-add-button { min-height:44px; }
-:global([data-mobile-app]) .snippet-toolbar-select :deep(button) { min-height:44px; }
+:global([data-mobile-app] .snippet-mobile-toolbar) { display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px; }
+:global([data-mobile-app] .snippet-mobile-toolbar>div:first-child) { grid-column:1/-1; }
+:global([data-mobile-app] .snippet-mobile-toolbar input) { min-height:44px;font-size:16px; }
+:global([data-mobile-app] .snippet-mobile-toolbar .workspace-add-button) { min-height:44px; }
+:global([data-mobile-app] .snippet-toolbar-select button) { min-height:44px; }
 </style>

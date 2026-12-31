@@ -481,12 +481,12 @@ onBeforeUnmount(()=>{active=false;nativeObserver?.disconnect();window.removeEven
 .vault-submit { @apply inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-40; }
 @media(max-width:639px){.vault-record-dialog{width:calc(100vw - 24px)}.vault-dialog-layout{max-height:calc(100dvh - 32px)}.vault-dialog-header,.vault-dialog-footer{padding:14px 16px}.vault-dialog-body{padding:16px}}
 
-:global(html[data-mobile-active="false"] [data-mobile-app]) .vault-mobile-root { visibility:hidden; }
-:global([data-mobile-app]) .vault-mobile-root :deep(button) { min-height:44px; }
-:global([data-mobile-app]) .vault-mobile-root :deep(.vault-icon) { min-width:44px; }
-:global([data-mobile-app]) .vault-mobile-root :deep(input),
-:global([data-mobile-app]) .vault-mobile-root :deep(textarea),
-:global([data-mobile-app]) .vault-mobile-root :deep(.select-trigger) { min-height:44px; font-size:16px; }
-:global([data-mobile-app]) .vault-mobile-root :deep(input[type="checkbox"]) { min-width:24px; min-height:24px; }
-:global([data-mobile-app]) .vault-mobile-root .vault-dialog { max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - max(16px,env(safe-area-inset-bottom))); width:calc(100vw - 16px); }
+:global(html[data-mobile-active="false"] [data-mobile-app] .vault-mobile-root) { visibility:hidden; }
+:global([data-mobile-app] .vault-mobile-root button) { min-height:44px; }
+:global([data-mobile-app] .vault-mobile-root .vault-icon) { min-width:44px; }
+:global([data-mobile-app] .vault-mobile-root input),
+:global([data-mobile-app] .vault-mobile-root textarea),
+:global([data-mobile-app] .vault-mobile-root .select-trigger) { min-height:44px; font-size:16px; }
+:global([data-mobile-app] .vault-mobile-root input[type="checkbox"]) { min-width:24px; min-height:24px; }
+:global([data-mobile-app] .vault-mobile-root .vault-dialog) { max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - max(16px,env(safe-area-inset-bottom))); width:calc(100vw - 16px); }
 </style>

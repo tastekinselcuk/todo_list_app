@@ -98,13 +98,13 @@ defineExpose({resetForm})
  @apply h-10 w-full min-w-0 rounded-xl border border-border/50 bg-background/50 pl-4 pr-3 text-sm text-foreground shadow-sm outline-none transition-all placeholder:text-muted-foreground/60 focus:border-primary/40 focus:bg-background focus:ring-1 focus:ring-primary/30 disabled:opacity-50;
 }
 
-:global([data-mobile-app]) .routine-mobile-fields { gap:8px; }
-:global([data-mobile-app]) .routine-mobile-fields>.routine-input { flex-basis:100%;min-height:44px;font-size:16px; }
-:global([data-mobile-app]) .routine-mobile-fields :deep(button) { min-height:44px; }
-:global([data-mobile-app]) .routine-mobile-reminder { width:100%;margin-left:0;flex-wrap:wrap;gap:6px; }
-:global([data-mobile-app]) .routine-mobile-reminder .workspace-add-button { margin-left:auto; }
-:global([data-mobile-app]) .routine-mobile-reminder input { min-height:44px;font-size:16px!important; }
-:global([data-mobile-app]) .routine-mobile-week button { min-width:44px;min-height:44px; }
-:global([data-mobile-app]) .routine-mobile-form summary { display:flex;align-items:center;min-height:44px; }
-:global([data-mobile-app]) .routine-mobile-form textarea { font-size:16px;min-height:80px; }
+:global([data-mobile-app] .routine-mobile-fields) { gap:8px; }
+:global([data-mobile-app] .routine-mobile-fields>.routine-input) { flex-basis:100%;min-height:44px;font-size:16px; }
+:global([data-mobile-app] .routine-mobile-fields button) { min-height:44px; }
+:global([data-mobile-app] .routine-mobile-reminder) { width:100%;margin-left:0;flex-wrap:wrap;gap:6px; }
+:global([data-mobile-app] .routine-mobile-reminder .workspace-add-button) { margin-left:auto; }
+:global([data-mobile-app] .routine-mobile-reminder input) { min-height:44px;font-size:16px!important; }
+:global([data-mobile-app] .routine-mobile-week button) { min-width:44px;min-height:44px; }
+:global([data-mobile-app] .routine-mobile-form summary) { display:flex;align-items:center;min-height:44px; }
+:global([data-mobile-app] .routine-mobile-form textarea) { font-size:16px;min-height:80px; }
 </style>

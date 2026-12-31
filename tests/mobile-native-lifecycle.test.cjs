@@ -7,10 +7,10 @@ const ts = require('typescript')
 const source = fs.readFileSync('src/features/mobile/nativeLifecycle.ts', 'utf8')
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText
 
-function makeHarness({ native = true, platform = 'android' } = {}) {
+function makeHarness({ native = true, platform = 'android', failRegistration = '', delayedState, delayedNetwork } = {}) {
   const handlers = new Map()
   const calls = []
-  let dialogs = []
+  let dialogs = [], popovers=[]
   class FakeCustomEvent extends Event {
     constructor(type, options) { super(type, options); this.detail = options?.detail }
   }
@@ -18,18 +18,19 @@ function makeHarness({ native = true, platform = 'android' } = {}) {
   window.history = { back: () => calls.push('history-back') }
   const root = { dataset: {}, style: { setProperty: (name, value) => calls.push([name,value]), removeProperty: () => {} } }
   const addListener = (type, cb) => {
+    if(type===failRegistration)throw Error('Plugin unavailable')
     handlers.set(type, cb)
     return Promise.resolve({ remove: async () => { handlers.delete(type); calls.push(['remove',type]) } })
   }
   const dependencies = {
     '@capacitor/core': { Capacitor: { isNativePlatform: () => native, getPlatform: () => platform } },
-    '@capacitor/app': { App: { addListener, getState: async () => ({ isActive: true }), minimizeApp: async () => calls.push('minimize') } },
+    '@capacitor/app': { App: { addListener, getState: async () => delayedState?await delayedState:({ isActive: true }), minimizeApp: async () => calls.push('minimize') } },
     '@capacitor/keyboard': { Keyboard: { addListener, hide: async () => calls.push('hide-keyboard') } },
-    '@capacitor/network': { Network: { addListener, getStatus: async () => ({ connected: true }) } },
+    '@capacitor/network': { Network: { addListener, getStatus: async () => delayedNetwork?await delayedNetwork:({ connected: true }) } },
   }
   const exports = {}
-  vm.runInNewContext(compiled, { exports, require: path => dependencies[path], window, document: { documentElement: root, querySelectorAll: () => dialogs }, Event, CustomEvent: FakeCustomEvent })
-  return { lib: exports, handlers, calls, root, window, setDialogs: entries => { dialogs = entries }, tick: () => new Promise(resolve => setImmediate(resolve)) }
+  vm.runInNewContext(compiled, { exports, require: path => dependencies[path], window, document: { documentElement: root, querySelectorAll: selector => selector===':popover-open'?popovers:dialogs }, URL, Event, CustomEvent: FakeCustomEvent })
+  return { lib: exports, handlers, calls, root, window, setDialogs: entries => { dialogs = entries }, setPopovers: entries => { popovers=entries }, tick: () => new Promise(resolve => setImmediate(resolve)) }
 }
 
 test('mobile lifecycle skips web and registers only once on native', async () => {
@@ -89,4 +90,45 @@ test('iOS does not install Android hardware-back handler; network/resume are obs
   assert.equal(events, 1)
   h.handlers.get('networkStatusChange')({ connected: false })
   assert.equal(h.root.dataset.mobileNetwork, 'offline')
+})
+
+test('popover Back closes the selector before dismissing the underlying editor', async()=>{
+ const h=makeHarness();await h.lib.installNativeLifecycle()
+ const dialog=Object.assign(new EventTarget(),{open:true,close(){this.open=false}})
+ let closed=0;const popover={hidePopover(){closed++;h.setPopovers([])}}
+ h.setDialogs([dialog]);h.setPopovers([popover])
+ h.handlers.get('backButton')({canGoBack:true});await h.tick()
+ assert.equal(closed,1);assert.equal(dialog.open,true)
+ h.handlers.get('backButton')({canGoBack:true});await h.tick()
+ assert.equal(dialog.open,false)
+})
+test('plugin registration failure does not prevent installing back and network handlers',async()=>{
+ const h=makeHarness({failRegistration:'keyboardWillShow'})
+ await h.lib.installNativeLifecycle()
+ assert.equal(h.root.dataset.mobileNativeIncomplete,'true')
+ assert.ok(h.handlers.has('backButton'));assert.ok(h.handlers.has('networkStatusChange'))
+})
+test('late initial native state cannot replace the newest lifecycle or connectivity event',async()=>{
+ let setState,setNetwork
+ const delayedState=new Promise(resolve=>setState=resolve)
+ const delayedNetwork=new Promise(resolve=>setNetwork=resolve)
+ const h=makeHarness({delayedState,delayedNetwork})
+ const ready=h.lib.installNativeLifecycle()
+ await h.tick()
+ let background=0,resume=0
+ h.window.addEventListener(h.lib.MOBILE_BACKGROUND_EVENT,()=>background++)
+ h.window.addEventListener(h.lib.MOBILE_RESUME_EVENT,()=>resume++)
+ h.handlers.get('appStateChange')({isActive:false})
+ h.handlers.get('appStateChange')({isActive:false})
+ h.handlers.get('networkStatusChange')({connected:false})
+ setState({isActive:true});setNetwork({connected:true});await ready
+ assert.equal(h.root.dataset.mobileActive,'false');assert.equal(h.root.dataset.mobileNetwork,'offline')
+ assert.equal(background,1)
+ h.handlers.get('appStateChange')({isActive:true});h.handlers.get('appStateChange')({isActive:true})
+ assert.equal(resume,1)
+})
+test('external links admit only explicit non-credential HTTPS URLs, not local or privileged schemes',()=>{
+ const {lib}=makeHarness()
+ assert.equal(lib.externalBrowserUrl('https://example.com/path','https://localhost'),'https://example.com/path')
+ for(const link of ['http://example.com','javascript:alert(1)','file:///etc/passwd','intent://host','https://user:password@example.com','https://localhost/','https://test.localhost/','https://local-app.example/'])assert.equal(lib.externalBrowserUrl(link,'https://local-app.example'),null,link)
 })

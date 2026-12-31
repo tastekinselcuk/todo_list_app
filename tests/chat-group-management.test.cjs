@@ -123,9 +123,11 @@ test('contact drawer renders verified profile, dismisses on backdrop and rejects
  const panelSource=compileScript(parse(fs.readFileSync('src/components/ui/ChatContactInfoPanel.vue','utf8')).descriptor,{id:'contact-info',inlineTemplate:true}).content
  const conv=vue.ref({id:'conversation',peer_user_id:BOB,peer_username:'bob.eng',title:'Bob',avatar_url:'',muted:false})
  const events=[], ex={}, mobile=vue.ref(false)
+ const sheetModule={}
+ vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/features/mobile/useMobileSheet.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{exports:sheetModule,require})
  let profileReads=0
  vm.runInNewContext(ts.transpileModule(panelSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{exports:ex,require:n=>({
-   vue,'lucide-vue-next':new Proxy({},{get:(_,name)=>({setup:()=>()=>vue.h('span',{'data-icon':String(name)})})}),'vue-i18n':{useI18n:()=>({locale:vue.ref('en')})},
+   vue,'lucide-vue-next':new Proxy({},{get:(_,name)=>({setup:()=>()=>vue.h('span',{'data-icon':String(name)})})}),'vue-i18n':{useI18n:()=>({locale:vue.ref('en'),t:k=>k})},'@/features/mobile/useMobileSheet':sheetModule,
    '@/stores/profile':{useProfileStore:()=>({getPublicProfile:async()=>{profileReads++;return {profile:{id:BOB,bio:'Approved public bio'}}},getPublicProfileByUsername:async()=>({profile:null})})}
  }[n]||require(n)),console})
  const app=renderer.createApp({setup:()=>()=>vue.h(ex.default,{conversation:conv.value,messages:[],mobile:mobile.value,onProfile:id=>events.push(id),onClose:()=>events.push('closed')})})

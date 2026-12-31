@@ -172,8 +172,8 @@ defineExpose({open})
 .finance-budget-dialog{width:calc(100vw - 32px);max-width:480px;max-height:calc(100dvh - 32px);overflow-y:auto;margin:auto;padding:0;border:1px solid hsl(var(--border));border-radius:18px;background:hsl(var(--card));color:hsl(var(--foreground));box-shadow:0 24px 80px rgb(0 0 0 / .2)}
 .finance-budget-dialog::backdrop{background:rgb(0 0 0 / .4);backdrop-filter:blur(2px)}
 
-:global(body:has([data-mobile-app])) .finance-budget-dialog { width:calc(100vw - 16px); max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - max(16px,env(safe-area-inset-bottom))); overscroll-behavior:contain; }
-:global(body:has([data-mobile-app])) .finance-budget-dialog :deep(button) { min-height:44px; }
-:global(body:has([data-mobile-app])) .finance-budget-dialog :deep(input) { min-height:44px; font-size:16px; }
-:global(body:has([data-mobile-app])) .finance-budget-dialog :deep(.finance-icon) { min-width:44px; }
+:global(body:has([data-mobile-app]) .finance-budget-dialog) { width:calc(100vw - 16px); max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - max(16px,env(safe-area-inset-bottom))); overscroll-behavior:contain; }
+:global(body:has([data-mobile-app]) .finance-budget-dialog button) { min-height:44px; }
+:global(body:has([data-mobile-app]) .finance-budget-dialog input) { min-height:44px; font-size:16px; }
+:global(body:has([data-mobile-app]) .finance-budget-dialog .finance-icon) { min-width:44px; }
 </style>

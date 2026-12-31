@@ -172,8 +172,8 @@ const entryName=(row:FinanceTransaction)=>['income','expense'].includes(row.titl
 
 <style scoped>
 @media(max-width:639px){
- :global([data-mobile-app]) .finance-transaction-row { flex-wrap:wrap; }
- :global([data-mobile-app]) .finance-mobile-row-actions { width:100%; justify-content:flex-end; flex-wrap:wrap; }
- :global([data-mobile-app]) .finance-mobile-row-actions > span { margin-right:auto; min-width:0; overflow-wrap:anywhere; }
+ :global([data-mobile-app] .finance-transaction-row) { flex-wrap:wrap; }
+ :global([data-mobile-app] .finance-mobile-row-actions) { width:100%; justify-content:flex-end; flex-wrap:wrap; }
+ :global([data-mobile-app] .finance-mobile-row-actions > span) { margin-right:auto; min-width:0; overflow-wrap:anywhere; }
 }
 </style>

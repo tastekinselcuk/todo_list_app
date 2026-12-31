@@ -15,8 +15,8 @@
       </section>
       <section v-else class="auth-card" :aria-label="t(isLogin?'auth.signIn':'auth.signUp')">
         <div class="auth-tabs" role="group" :aria-label="t('auth.accessMode')">
-          <button type="button" :aria-pressed="isLogin" :class="{active:isLogin}" :disabled="isLoading" @click="isLogin=true">{{ t('auth.signIn') }}</button>
-          <button type="button" :aria-pressed="!isLogin" :class="{active:!isLogin}" :disabled="isLoading||!authStore.nativeEmailFlowsEnabled" @click="isLogin=false">{{ t('auth.signUp') }}</button>
+          <button type="button" :aria-pressed="isLogin" :class="{active:isLogin}" :disabled="isLoading" @click="switchMode(true)">{{ t('auth.signIn') }}</button>
+          <button type="button" :aria-pressed="!isLogin" :class="{active:!isLogin}" :disabled="isLoading" @click="switchMode(false)">{{ t('auth.signUp') }}</button>
         </div>
         <form class="auth-form" @submit.prevent="handleSubmit">
           <label class="auth-field" for="email"><span>{{ t('auth.email') }}</span><input id="email" v-model="formData.email" type="email" autocomplete="username" inputmode="email" :disabled="isLoading" :placeholder="t('auth.emailPlaceholder')" :aria-invalid="Boolean(error)" required /></label>
@@ -26,8 +26,8 @@
           <p v-if="successMessage" class="auth-message" role="status"><CheckCircle2 :size="15" /><span>{{ successMessage }}</span></p>
           <button type="submit" class="auth-submit" :disabled="isLoading"><Loader2 v-if="isLoading&&!authStore.oauthProvider" :size="15" class="animate-spin motion-reduce:animate-none" />{{ t(isLogin?'auth.signIn':'auth.signUp') }}<ArrowRight v-if="!isLoading" :size="15" /></button>
         </form>
-        <button v-if="isLogin" type="button" class="auth-forgot" :disabled="isLoading||!authStore.nativeEmailFlowsEnabled" @click="showForgotPassword=true">{{ t('auth.forgotPassword') }}</button>
-        <p v-if="!authStore.nativeEmailFlowsEnabled" class="auth-reset-hint">{{ t('auth.nativeEmailUnavailable') }}</p>
+        <button v-if="isLogin" type="button" class="auth-forgot" :disabled="isLoading" @click="openForgotPassword">{{ t('auth.forgotPassword') }}</button>
+        <p v-if="!isLogin && authStore.nativeSignupConfirmationInBrowser" class="auth-reset-hint">{{ t('auth.nativeSignupBrowserHint') }}</p>
         <div v-if="providers.length" class="auth-social">
           <span class="auth-divider">{{ t('auth.orContinue') }}</span>
           <div class="auth-providers"><button v-for="provider in providers" :key="provider" type="button" class="auth-provider" :disabled="isLoading" @click="handleOAuth(provider)">
@@ -41,8 +41,12 @@
     </div>
     <dialog v-if="!authStore.nativeRecoveryPending" ref="forgotPasswordDialog" class="auth-reset" :aria-label="t('auth.resetPasswordTitle')" @cancel.prevent="closeForgotPassword" @close="closeForgotPassword">
       <header><h2>{{ t('auth.resetPasswordTitle') }}</h2><button type="button" :disabled="isLoading" :aria-label="t('common.close')" @click="closeForgotPassword"><X :size="17" /></button></header>
-      <p class="auth-reset-hint">{{ t('auth.resetPasswordDesc') }}</p>
-      <form class="auth-form" @submit.prevent="handlePasswordReset">
+      <p class="auth-reset-hint">{{ t(authStore.nativePasswordResetViaWeb?'auth.nativeRecoveryWebHint':'auth.resetPasswordDesc') }}</p>
+      <div v-if="authStore.nativePasswordResetViaWeb" class="auth-form">
+        <p v-if="resetError" class="auth-message is-error" role="alert">{{ resetError }}</p>
+        <button type="button" class="auth-submit" :disabled="isLoading" @click="handleRecoveryWeb">{{ t('auth.nativeRecoveryWebAction') }}</button>
+      </div>
+      <form v-else class="auth-form" @submit.prevent="handlePasswordReset">
         <label class="auth-field" for="reset-email"><span>{{ t('auth.email') }}</span><input id="reset-email" v-model="resetEmail" type="email" autocomplete="email" :disabled="isLoading" :placeholder="t('auth.emailPlaceholder')" required /></label>
         <p v-if="resetError" class="auth-message is-error" role="alert">{{ resetError }}</p><p v-if="resetSuccess" class="auth-message" role="status">{{ resetSuccess }}</p>
         <button type="submit" class="auth-submit" :disabled="isLoading"><Loader2 v-if="isLoading" :size="15" class="animate-spin" />{{ t('auth.sendResetLink') }}</button>
@@ -65,6 +69,18 @@ const formData=ref({email:'',password:'',confirmPassword:''})
 const newRecoveryPassword=ref(''),confirmRecoveryPassword=ref(''),recoveryError=ref('')
 const resetEmail=ref(''),error=ref(''),successMessage=ref(''),resetError=ref(''),resetSuccess=ref('')
 const isLoading=computed(()=>authStore.isLoading),providers=computed(()=>authStore.loginProviders||[])
+function switchMode(login:boolean){
+  if(isLoading.value||login===isLogin.value)return
+  isLogin.value=login;error.value='';successMessage.value=''
+  formData.value.password='';formData.value.confirmPassword='';showPassword.value=false;showConfirmPassword.value=false
+}
+function authFailure(message:string|null|undefined, fallback:string){
+  const codes:Record<string,string>={AUTH_INVALID_CREDENTIALS:'invalidCredentials',AUTH_EMAIL_NOT_CONFIRMED:'emailNotConfirmed',
+    AUTH_EMAIL_EXISTS:'emailExists',AUTH_WEAK_PASSWORD:'weakPassword',AUTH_SIGNUP_DISABLED:'signupDisabled',
+    AUTH_RATE_LIMIT:'rateLimit',AUTH_EMAIL_INVALID:'invalidEmail',AUTH_NETWORK:'network',
+    AUTH_STORAGE_UNAVAILABLE:'storageUnavailable',AUTH_BUSY:'busy',SESSION_CHANGED:'busy'}
+  return t('auth.errors.'+(codes[message||'']||fallback))
+}
 async function handleSubmit(){
   if(isLoading.value)return
   error.value='';successMessage.value=''
@@ -73,9 +89,9 @@ async function handleSubmit(){
   if(!isLogin.value&&formData.value.password!==formData.value.confirmPassword){error.value=t('auth.errors.passwordsNotMatch');return}
   if(!isLogin.value&&formData.value.password.length<8){error.value=t('auth.errors.passwordLength');return}
   const result=await (isLogin.value?authStore.login(email,formData.value.password):authStore.signup(email,formData.value.password))
-  if(!result.success){error.value=result.message||t(isLogin.value?'auth.errors.loginFailed':'auth.errors.signupFailed');return}
+  if(!result.success){error.value=authFailure(result.message,isLogin.value?'loginFailed':'signupFailed');return}
   if(result.persistent===false)uiStore.addToast(t('auth.sessionTemporary'),'warning')
-  if(!isLogin.value){successMessage.value=t('auth.success.signup');formData.value={email,password:'',confirmPassword:''};isLogin.value=true}
+  if(!isLogin.value){successMessage.value=t(authStore.nativeSignupConfirmationInBrowser?'auth.nativeSignupBrowserSuccess':'auth.success.signup');formData.value={email,password:'',confirmPassword:''};isLogin.value=true}
 }
 async function handleOAuth(provider:LoginProvider){
   if(isLoading.value)return
@@ -100,13 +116,25 @@ async function cancelRecovery(){
   newRecoveryPassword.value='';confirmRecoveryPassword.value=''
   if(!result.success)recoveryError.value=t('auth.nativeRecoveryFailed')
 }
+function openForgotPassword(){
+  resetError.value='';resetSuccess.value='';showForgotPassword.value=true
+}
+async function handleRecoveryWeb(){
+  if(isLoading.value)return
+  resetError.value=''
+  const result=await authStore.openWebPasswordRecovery()
+  if(result.success){
+    closeForgotPassword()
+    successMessage.value=t('auth.nativeRecoveryWebOpened')
+  }else resetError.value=t('auth.nativeRecoveryWebFailed')
+}
 async function handlePasswordReset(){
   if(isLoading.value)return
   resetError.value='';resetSuccess.value=''
   if(!resetEmail.value.trim()){resetError.value=t('auth.errors.emailRequired');return}
   const result=await authStore.sendPasswordReset(resetEmail.value.trim())
   if(result.success){resetSuccess.value=t('auth.success.resetLinkSent');resetEmail.value=''}
-  else resetError.value=result.message||t('auth.errors.resetFailed')
+  else resetError.value=authFailure(result.message,'resetFailed')
 }
 function closeForgotPassword(){
   if(isLoading.value)return
@@ -136,4 +164,15 @@ onBeforeUnmount(()=>{window.removeEventListener('pageshow',resetOAuth);formData.
 .auth-divider{display:flex;align-items:center;gap:12px;margin:23px 0 16px;font-size:10px;color:hsl(var(--muted-foreground))}.auth-divider::before,.auth-divider::after{content:'';flex:1;height:1px;background:hsl(var(--border)/.6)}.auth-providers{display:flex;gap:8px}.auth-provider{display:flex;flex:1;align-items:center;justify-content:center;gap:9px;min-height:41px;border:1px solid hsl(var(--border)/.75);border-radius:10px;font-size:12px;background:hsl(var(--background)/.4);transition:background .16s}.auth-provider:hover{background:hsl(var(--muted)/.4)}.auth-caption{margin-top:20px;text-align:center;font-size:10px;color:hsl(var(--muted-foreground)/.75)}
 .auth-reset{width:min(380px,calc(100vw - 32px));margin:auto;padding:24px;border:1px solid hsl(var(--border)/.7);border-radius:20px;background:hsl(var(--card));color:hsl(var(--foreground));box-shadow:0 20px 70px hsl(var(--foreground)/.12)}.auth-reset::backdrop{background:hsl(var(--background)/.75);backdrop-filter:blur(6px)}.auth-reset header{display:flex;align-items:center;justify-content:space-between;gap:12px}.auth-reset h2{font-size:15px;font-weight:550}.auth-reset header button{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;color:hsl(var(--muted-foreground))}.auth-reset-hint{margin:12px 0 22px;font-size:12px;line-height:1.7;color:hsl(var(--muted-foreground))}
 .auth-shell button:focus-visible{outline:2px solid hsl(var(--primary)/.5);outline-offset:3px}.auth-shell button:disabled{opacity:.45;cursor:default}@media(max-width:420px){.auth-shell{padding:24px 16px}.auth-card{padding:20px}}@media(prefers-reduced-motion:reduce){.auth-shell *{transition:none!important}}
+/* 44px minimum hit areas, readable text fields and keyboard-resized scroll
+   container apply only to the native mobile bundle, not desktop web. */
+:global(html[data-mobile-build="true"] .auth-shell) { align-items:flex-start; min-height:100dvh; padding: max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom)); overflow-y:auto; }
+:global(html[data-mobile-build="true"] .auth-tabs button),
+:global(html[data-mobile-build="true"] .auth-submit),
+:global(html[data-mobile-build="true"] .auth-forgot),
+:global(html[data-mobile-build="true"] .auth-provider) { min-height:44px; }
+:global(html[data-mobile-build="true"] .auth-field input) { min-height:48px; font-size:16px; }
+:global(html[data-mobile-build="true"] .auth-password button) { min-width:44px; }
+:global(html[data-mobile-build="true"] .auth-reset) { max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - max(16px,env(safe-area-inset-bottom))); overflow-y:auto; }
+:global(html[data-mobile-build="true"] .auth-reset header button) { min-width:44px; min-height:44px; }
 </style>

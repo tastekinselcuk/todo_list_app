@@ -214,7 +214,7 @@
             </div>
             <div class="flex items-center gap-2.5">
               <span class="inline-flex items-center gap-1 text-[11px] text-muted-foreground"><BadgeCheck v-if="auth.user?.emailVerified" class="h-3.5 w-3.5 text-emerald-500" />{{ t(auth.user?.emailVerified ? 'account.verified' : 'account.unverified') }}</span>
-              <button type="button" class="account-link" :disabled="auth.accountBusy||!auth.nativeEmailFlowsEnabled" :aria-expanded="editor === 'email'" aria-controls="account-email-form" @click="toggleEditor('email')">{{ t(editor === 'email' ? 'common.cancel' : 'account.change') }}</button>
+              <button type="button" class="account-link" :disabled="auth.accountBusy" :aria-expanded="auth.nativeEmailFlowsEnabled ? editor === 'email' : undefined" :aria-controls="auth.nativeEmailFlowsEnabled ? 'account-email-form' : undefined" @click="openEmailEditor">{{ t(!auth.nativeEmailFlowsEnabled ? 'auth.nativeEmailWebAction' : editor === 'email' ? 'common.cancel' : 'account.change') }}</button>
             </div>
           </div>
           <p v-if="!auth.nativeEmailFlowsEnabled" class="mt-2 text-xs text-muted-foreground">{{ t('auth.nativeEmailUnavailable') }}</p>
@@ -327,6 +327,15 @@ const idCopied = ref(false)
 let copyTimer: ReturnType<typeof setTimeout> | undefined
 let focusFrame = 0, disposed = false
 function clearPasswords() { emailPassword.value = ''; password.current = ''; password.next = ''; password.confirm = ''; needsCode.value = false; nonce.value = '' }
+async function openEmailEditor(){
+  if(auth.accountBusy)return
+  if(auth.nativeEmailFlowsEnabled){toggleEditor('email');return}
+  editor.value=null;clearPasswords();feedback.email=undefined
+  const owner=auth.user?.id
+  const result=await auth.openWebEmailSettings()
+  if(auth.user?.id!==owner)return
+  feedback.email={error:!result.success,text:t(result.success?'auth.nativeEmailWebOpened':'auth.nativeRecoveryWebFailed')}
+}
 function toggleEditor(value: 'email' | 'password') {
   if (auth.accountBusy) return
   editor.value = editor.value === value ? null : value

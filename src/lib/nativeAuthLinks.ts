@@ -2,6 +2,10 @@ import { parseAppPath, type AppRoute } from './appRouter'
 
 const FLOW = /^[a-zA-Z0-9_-]{8,64}$/
 const CALLBACK = '/auth/mobile-callback'
+// Existing first-party web account page: fixed at build time, never taken
+// from a link, redirect parameter or account input. It is distinct from
+// the optional native callback origin, which remains explicitly gated.
+export const WEB_ACCOUNT_URL = 'https://pomodolist.netlify.app/'
 type Storage = { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void>; removeItem(key: string): Promise<void> }
 export type NativePending = { flowId: string; expires: number; intent: 'oauth' | 'signup' | 'recovery' | 'email-change'; accountId?: string; email?: string }
 export type NativeRestricted = { flowId: string; email?: string; accountId?: string; verifiedUserId?: string; expires: number; intent: 'recovery' | 'email-change' }
@@ -140,5 +144,6 @@ export function createNativeAuthLinks(config: {
     } catch { return { kind: 'auth-failed' } }
     finally { activeCallback = false; if (matched) { try { await config.close() } catch {} } }
   }
-  return { enabled, callback, invalidate, startProvider, startSignup, startRecovery, startEmailChange, readRecovery, confirmRecovery, clearRecovery, handle }
+  async function openWebAccount() { await config.open(WEB_ACCOUNT_URL) }
+  return { enabled, callback, signupConfirmationUrl:WEB_ACCOUNT_URL, openWebAccount, invalidate, startProvider, startSignup, startRecovery, startEmailChange, readRecovery, confirmRecovery, clearRecovery, handle }
 }

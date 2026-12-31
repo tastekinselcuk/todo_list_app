@@ -259,6 +259,12 @@ onBeforeUnmount(() => { if (copyTimer) clearTimeout(copyTimer) })
 .sharing-primary,.sharing-secondary { display: inline-flex; min-height: 2.25rem; align-items: center; justify-content: center; gap: .4rem; padding: .4rem .75rem; border-radius: .7rem; font-size: .75rem; font-weight: 500; transition: opacity 150ms; }
 .sharing-primary { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
 .sharing-secondary { background: hsl(var(--muted)); color: hsl(var(--foreground)); }
+/* A native keyboard can leave a very short viewport; keep the dialog
+   scrollable and every sharing choice/confirmation large enough to tap. */
+:global(body:has([data-mobile-app]) .sharing-dialog) {width:calc(100% - 16px);max-height:calc(100dvh - 16px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overscroll-behavior:contain}
+:global(body:has([data-mobile-app]) .sharing-dialog :is(button,input:not([type=checkbox]),select)){min-height:44px}
+:global(body:has([data-mobile-app]) .sharing-dialog :is(input:not([type=checkbox]),select)){font-size:16px}
+:global(body:has([data-mobile-app]) .sharing-dialog .sharing-icon){min-width:44px}
 .sharing-dialog button:disabled { opacity: .4; cursor: default; }
 .sharing-dialog button:focus-visible { outline: 2px solid hsl(var(--primary) / .5); outline-offset: 2px; }
 @keyframes sharing-open { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }

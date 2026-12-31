@@ -156,18 +156,18 @@ pre::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius:
 pre::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
 
 .snippet-mobile-date { display:none; }
-:global([data-mobile-app]) .snippet-mobile-date { display:block;grid-column:2;color:hsl(var(--muted-foreground));font-size:11px; }
+:global([data-mobile-app] .snippet-mobile-date) { display:block;grid-column:2;color:hsl(var(--muted-foreground));font-size:11px; }
 </style>
 
 <style scoped>
-:global([data-mobile-app]) .snippet-mobile-row { padding:8px 10px;gap:4px; }
-:global([data-mobile-app]) .snippet-mobile-open { display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 8px;min-height:50px; }
-:global([data-mobile-app]) .snippet-mobile-open>svg { grid-row:1/3; }
-:global([data-mobile-app]) .snippet-mobile-open>span:nth-child(2) { white-space:normal;overflow-wrap:anywhere;font-size:14px; }
-:global([data-mobile-app]) .snippet-mobile-language { display:inline-flex;grid-column:2;justify-self:start; }
-:global([data-mobile-app]) .snippet-mobile-actions { opacity:1; }
-:global([data-mobile-app]) .snippet-mobile-actions button { display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;margin:0; }
+:global([data-mobile-app] .snippet-mobile-row) { padding:8px 10px;gap:4px; }
+:global([data-mobile-app] .snippet-mobile-open) { display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 8px;min-height:50px; }
+:global([data-mobile-app] .snippet-mobile-open>svg) { grid-row:1/3; }
+:global([data-mobile-app] .snippet-mobile-open>span:nth-child(2)) { white-space:normal;overflow-wrap:anywhere;font-size:14px; }
+:global([data-mobile-app] .snippet-mobile-language) { display:inline-flex;grid-column:2;justify-self:start; }
+:global([data-mobile-app] .snippet-mobile-actions) { opacity:1; }
+:global([data-mobile-app] .snippet-mobile-actions button) { display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;margin:0; }
 
 .snippet-mobile-date { display:none; }
-:global([data-mobile-app]) .snippet-mobile-date { display:block;grid-column:2;color:hsl(var(--muted-foreground));font-size:11px; }
+:global([data-mobile-app] .snippet-mobile-date) { display:block;grid-column:2;color:hsl(var(--muted-foreground));font-size:11px; }
 </style>

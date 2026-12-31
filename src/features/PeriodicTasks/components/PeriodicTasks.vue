@@ -92,5 +92,5 @@ useSearchReveal('periodic',async(hit,isCurrent)=>{await taskStore.loadTasks(hit.
 </script>
 
 <style scoped>
-:global([data-mobile-app]) .routine-mobile-view .workspace-toolbar button { min-height:44px; }
+:global([data-mobile-app] .routine-mobile-view .workspace-toolbar button) { min-height:44px; }
 </style>

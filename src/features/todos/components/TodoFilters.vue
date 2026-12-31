@@ -4,7 +4,8 @@
       <button
         ref="categoryTrigger"
         type="button"
-        :popovertarget="categoryMenuId"
+        :popovertarget="supportsPopover ? categoryMenuId : undefined"
+        @click="toggleCategoryFallback"
         :aria-label="`${t('todo.category')}: ${categoryLabel}`"
         :aria-expanded="categoryOpen"
         :aria-controls="categoryMenuId"
@@ -19,10 +20,13 @@
         <span v-if="selectedCategories.length > 1" class="rounded-md bg-muted/70 px-1.5 py-0.5 text-[10px] tabular-nums text-muted-foreground">{{ selectedCategories.length }}</span>
         <ChevronDown class="h-3 w-3 shrink-0 text-muted-foreground transition-transform duration-150" :class="{ 'rotate-180': categoryOpen }" />
       </button>
+      <Teleport to="body" :disabled="supportsPopover || !categoryOpen">
       <div
         :id="categoryMenuId"
         ref="categoryMenu"
-        popover="auto"
+        :popover="supportsPopover ? 'auto' : undefined"
+        :data-mobile-popover-open="!supportsPopover && categoryOpen ? 'true' : undefined"
+        :class="{ 'is-fallback': !supportsPopover, 'is-open': categoryOpen }"
         role="menu"
         :aria-label="t('todo.category')"
         :style="categoryMenuStyle"
@@ -50,6 +54,7 @@
           </div>
         </div>
       </div>
+      </Teleport>
     </div>
     <button type="button" @click="$emit('update:showCompleted', !showCompleted)" :aria-pressed="showCompleted" :aria-label="t('todo.showCompleted')" :title="t('todo.showCompleted')" class="filter-button compact-action" :class="showCompleted ? 'filter-active' : 'filter-idle'"><Check class="h-3.5 w-3.5 shrink-0" /><span>{{ t('todo.showCompleted') }}</span></button>
     <button type="button" @click="$emit('update:isGrouped', !isGrouped)" :aria-pressed="isGrouped" :aria-label="t('todo.groupNotes')" :title="t('todo.groupNotes')" class="filter-button compact-action" :class="isGrouped ? 'filter-active' : 'filter-idle'"><FolderTree class="h-3.5 w-3.5 shrink-0" /><span>{{ t('todo.groupNotes') }}</span></button>
@@ -63,7 +68,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick, getCurrentInstance, onBeforeUnmount, onDeactivated } from 'vue'
+import { ref, computed, nextTick, getCurrentInstance, onMounted, onBeforeUnmount, onDeactivated } from 'vue'
 import { ArrowRightLeft, Trash2, Check, FolderTree, ChevronDown, X } from 'lucide-vue-next'
 import { useModuleAccess } from '@/lib/workspaceScope'
 import { useTodoStore } from '@/features/todos/stores/todo'
@@ -88,6 +93,7 @@ const deleting = ref(false)
 const categoryTrigger = ref<HTMLButtonElement | null>(null)
 const categoryMenu = ref<HTMLElement | null>(null)
 const categoryOpen = ref(false)
+const supportsPopover=ref(true)
 const categoryMenuId = `todo-category-filter-${getCurrentInstance()?.uid ?? 0}`
 const categoryMenuStyle = ref<Record<string, string>>({})
 const filterCategories = computed(() => [{ id: 'uncategorized', name: t('todo.uncategorized'), color: '#94A3B8' }, ...todoStore.categories])
@@ -99,49 +105,66 @@ const categoryLabel = computed(() => props.archived ? t('notesPlus.archived') : 
 function updateCategoryMenuPosition() {
   if (!categoryTrigger.value || typeof window === 'undefined') return
   const rect = categoryTrigger.value.getBoundingClientRect()
-  const gap = 6, edge = 8
-  const width = Math.min(Math.max(rect.width, 240), window.innerWidth - edge * 2)
-  const below = window.innerHeight - rect.bottom - gap - edge
-  const above = rect.top - gap - edge
-  const desiredHeight = Math.min(280, 46 + 9 + (filterCategories.value.length + 1) * 32)
-  const openAbove = below < desiredHeight && above > below
-  const height = Math.min(desiredHeight, Math.max(64, openAbove ? above : below))
-  categoryMenuStyle.value = {
-    left: `${Math.max(edge, Math.min(rect.left, window.innerWidth - width - edge))}px`,
-    top: `${openAbove ? Math.max(edge, rect.top - gap - height) : rect.bottom + gap}px`,
-    width: `${width}px`,
-    maxHeight: `${height}px`,
+  const gap=6,edge=8,viewport=window.visualViewport
+  const x=viewport?.offsetLeft||0,y=viewport?.offsetTop||0,w=viewport?.width||window.innerWidth,h=viewport?.height||window.innerHeight
+  const width=Math.max(1,Math.min(Math.max(rect.width,240),w-edge*2))
+  const below=Math.max(0,y+h-rect.bottom-gap-edge),above=Math.max(0,rect.top-y-gap-edge)
+  const desiredHeight=Math.min(310,46+9+(filterCategories.value.length+1)*44)
+  const openAbove=below<desiredHeight&&above>below
+  const available=openAbove?above:below,enough=available>=96
+  const height=Math.min(desiredHeight,enough?available:Math.max(1,h-edge*2))
+  categoryMenuStyle.value={
+    left:`${Math.max(x+edge,Math.min(rect.left,x+w-width-edge))}px`,
+    top:`${enough?(openAbove?rect.top-gap-height:rect.bottom+gap):y+edge}px`,
+    width:`${width}px`,maxHeight:`${height}px`,
   }
 }
-function removeCategoryMenuListeners() {
-  if (typeof window === 'undefined') return
-  window.removeEventListener('resize', updateCategoryMenuPosition)
-  window.removeEventListener('scroll', updateCategoryMenuPosition, true)
-  document.removeEventListener('focusin', handleCategoryFocus)
+function removeCategoryMenuListeners(){
+  if(typeof window==='undefined')return
+  window.removeEventListener('resize',updateCategoryMenuPosition)
+  window.removeEventListener('scroll',updateCategoryMenuPosition,true)
+  window.visualViewport?.removeEventListener('resize',updateCategoryMenuPosition)
+  window.visualViewport?.removeEventListener('scroll',updateCategoryMenuPosition)
+  window.removeEventListener('pomodolist:mobile-back',handleMobileBack)
+  document.removeEventListener('focusin',handleCategoryFocus)
+  document.removeEventListener('pointerdown',handleCategoryOutside,true)
 }
-function handleCategoryMenuToggle(event: Event) {
-  categoryOpen.value = (event as Event & { newState: string }).newState === 'open'
+function setCategoryMenuOpen(open:boolean){
+  categoryOpen.value=open
   removeCategoryMenuListeners()
-  if (!categoryOpen.value) return
+  if(!open||typeof window==='undefined')return
   updateCategoryMenuPosition()
-  if (typeof window === 'undefined') return
-  window.addEventListener('resize', updateCategoryMenuPosition)
-  window.addEventListener('scroll', updateCategoryMenuPosition, true)
-  document.addEventListener('focusin', handleCategoryFocus)
+  window.addEventListener('resize',updateCategoryMenuPosition)
+  window.addEventListener('scroll',updateCategoryMenuPosition,true)
+  window.visualViewport?.addEventListener('resize',updateCategoryMenuPosition)
+  window.visualViewport?.addEventListener('scroll',updateCategoryMenuPosition)
+  window.addEventListener('pomodolist:mobile-back',handleMobileBack)
+  document.addEventListener('focusin',handleCategoryFocus)
+  document.addEventListener('pointerdown',handleCategoryOutside,true)
 }
-function closeCategoryMenu(restoreFocus = false) {
-  categoryMenu.value?.hidePopover()
-  categoryOpen.value = false
-  removeCategoryMenuListeners()
-  if (restoreFocus) categoryTrigger.value?.focus()
+function handleCategoryMenuToggle(event:Event){setCategoryMenuOpen((event as Event&{newState:string}).newState==='open')}
+function closeCategoryMenu(restoreFocus=false){
+  if(supportsPopover.value&&typeof categoryMenu.value?.hidePopover==='function'){
+    try{categoryMenu.value.hidePopover()}catch{/* Detached or already closed. */}
+  }
+  setCategoryMenuOpen(false)
+  if(restoreFocus)categoryTrigger.value?.focus()
 }
-function handleCategoryFocus(event: FocusEvent) {
-  if (!categoryMenu.value?.contains(event.target as Node) && !categoryTrigger.value?.contains(event.target as Node)) closeCategoryMenu()
+function handleCategoryOutside(event:Event){
+  if(!categoryMenu.value?.contains(event.target as Node)&&!categoryTrigger.value?.contains(event.target as Node))closeCategoryMenu()
 }
-function openCategoryMenu() {
-  if (!categoryOpen.value) categoryMenu.value?.showPopover()
-  nextTick(() => categoryMenu.value?.querySelector<HTMLElement>('[data-category-option]')?.focus())
+function handleCategoryFocus(event:FocusEvent){handleCategoryOutside(event)}
+function handleMobileBack(event:Event){if(categoryOpen.value&&!event.defaultPrevented){event.preventDefault();closeCategoryMenu(true)}}
+function openCategoryMenu(){
+  if(!categoryOpen.value){
+    if(supportsPopover.value&&typeof categoryMenu.value?.showPopover==='function'){
+      try{categoryMenu.value.showPopover()}catch{supportsPopover.value=false;setCategoryMenuOpen(true)}
+    }else setCategoryMenuOpen(true)
+  }
+  void nextTick(()=>categoryMenu.value?.querySelector<HTMLElement>('[data-category-option]')?.focus())
 }
+function toggleCategoryFallback(){if(supportsPopover.value)return;if(categoryOpen.value)closeCategoryMenu(true);else openCategoryMenu()}
+
 function handleCategoryMenuKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeCategoryMenu(true); return }
   if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
@@ -155,6 +178,7 @@ function handleCategoryMenuKeydown(event: KeyboardEvent) {
 function closeMenus() {
   closeCategoryMenu()
 }
+onMounted(()=>{supportsPopover.value=typeof categoryMenu.value?.showPopover==='function'})
 onDeactivated(closeMenus)
 onBeforeUnmount(closeMenus)
 const hasActiveFilters = computed(() => !allSelected.value || !props.showCompleted || props.isGrouped)
@@ -209,6 +233,8 @@ async function handleDeleteCategory(id: string) {
   transform: translateY(4px);
   transition: opacity 150ms ease, transform 150ms ease, display 150ms allow-discrete, overlay 150ms allow-discrete;
 }
+.category-menu.is-fallback {display:none;z-index:9999}
+.category-menu.is-fallback.is-open {display:flex;flex-direction:column;opacity:1;transform:translateY(0)}
 .category-menu:popover-open { display: flex; flex-direction: column; opacity: 1; transform: translateY(0); }
 @starting-style { .category-menu:popover-open { opacity: 0; transform: translateY(4px); } }
 .category-options { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }

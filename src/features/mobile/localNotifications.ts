@@ -78,7 +78,13 @@ export function reconcileLocalNotices(kind: LocalKind, notices: LocalNotice[]) {
     if (diff.cancel.length) await LocalNotifications.cancel({ notifications: diff.cancel })
     if (revision !== revisions[kind]) return
     const fresh = diff.schedule.filter(n => n.schedule?.at && n.schedule.at.getTime() > Date.now())
-    if (fresh.length) await LocalNotifications.schedule({ notifications: fresh })
+    // This plugin version may itself request permission on schedule() if
+    // permission has changed. Recheck immediately before invoking it, after
+    // any asynchronous pending/cancel work, and never request in this path.
+    if (fresh.length && await localNotificationPermission()==='granted' && revision===revisions[kind]) {
+      const stillFuture=fresh.filter(n=>n.schedule?.at&&n.schedule.at.getTime()>Date.now())
+      if(stillFuture.length)await LocalNotifications.schedule({ notifications: stillFuture })
+    }
     // An account/scope change while a plugin call is in flight queues a new
     // reconciliation and cancels only this adapter's tagged pending records.
   }).catch(() => { /* No delivery acknowledgement or server write on scheduling failure. */ })

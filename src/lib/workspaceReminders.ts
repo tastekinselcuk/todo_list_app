@@ -5,6 +5,26 @@ import { checkAndFireReminders } from '@/features/PeriodicTasks/lib/reminders'
 import { isCompletedForPeriod, isTaskDueOn, type PeriodicTask } from '@/features/PeriodicTasks/stores/periodicTasks'
 import { nativeNotificationsAvailable, reconcileLocalNotices, LOCAL_PERMISSION_EVENT, type LocalNotice } from '@/features/mobile/localNotifications'
 
+/** One next, server-confirmed occurrence within 24 hours. This handles a
+ * routine tomorrow morning while the app is closed overnight, without keeping
+ * an indefinite OS repeating schedule for a remotely editable record. */
+export function nextRoutineNoticeAt(task: PeriodicTask, now: Date):number|null {
+  if(!task.notify_browser||!task.reminder_time||
+     !/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(task.reminder_time))return null
+  const [hour,minute]=task.reminder_time.split(':').map(Number)
+  for(let offset=0;offset<2;offset++){
+    const date=new Date(now)
+    date.setDate(date.getDate()+offset);date.setHours(hour,minute,0,0)
+    const time=date.getTime()
+    if(!Number.isFinite(time)||time<=now.getTime()||time>now.getTime()+86400000||
+       date.getHours()!==hour||date.getMinutes()!==minute||
+       !isTaskDueOn(task,date)||isCompletedForPeriod(task,date)||
+       (task.last_notified_at&&new Date(task.last_notified_at).toDateString()===date.toDateString()))continue
+    return time
+  }
+  return null
+}
+
 // Browser/email reminders run across active workspaces while the app is open.
 export function startWorkspaceReminders(t: (key: string, params?: Record<string, string>) => string) {
   const workspaces = useWorkspacesStore()
@@ -24,22 +44,25 @@ export function startWorkspaceReminders(t: (key: string, params?: Record<string,
       const shared = workspaces.sharingAvailable && Boolean(workspaces.binding('periodic'))
       const result = shared ? await supabase.rpc('personal_workspace_reminders') : await supabase.from('periodic_tasks').select('*')
         .eq('user_id', owner).in('workspace_id', candidates.map(item => item.id))
-      if (result.error || stopped || auth.user?.id !== owner) { if (native && !stopped && auth.user?.id === owner) await reconcileLocalNotices('routine', []); return }
+      if (result.error || stopped || auth.user?.id !== owner) {
+        // An existing generic schedule is limited to the next 24 hours. Keep
+        // it through a transient network failure, but clear on actual server
+        // access/setup errors. Logout always clears via the stop hook.
+        const failure=result.error
+        const temporary=!failure?.code&&/network|fetch|offline|connection/i.test(failure?.message||'')
+        if (native && !stopped && auth.user?.id === owner && !temporary) await reconcileLocalNotices('routine', [])
+        return
+      }
       if (native) {
-        // Only today's confirmed, opted-in future routine times. Avoid a
-        // long-lived repeating OS notification for remotely editable records.
         const now = new Date(), notices: LocalNotice[] = []
         for (const task of (result.data || []) as PeriodicTask[]) {
-          if (!candidates.some(workspace => workspace.id === task.workspace_id) || !task.notify_browser ||
-              !task.reminder_time || !isTaskDueOn(task, now) || isCompletedForPeriod(task, now) ||
-              (task.last_notified_at && new Date(task.last_notified_at).toDateString() === now.toDateString())) continue
-          if (!/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(task.reminder_time)) continue
-          const [hour, minute] = task.reminder_time.split(':').map(Number)
-          const at = new Date(now); at.setHours(hour, minute, 0, 0)
-          if (at.getTime() <= now.getTime()) continue
+          // Re-read current membership at the end of a suspended/slow request.
+          if (!workspaces.available.some(workspace => workspace.id === task.workspace_id && workspace.active_modules.includes('periodic'))) continue
+          const at=nextRoutineNoticeAt(task,now)
+          if(at===null)continue
           // Generic lock-screen content; don't disclose private names or notes.
-          notices.push({ key: owner + ':' + task.workspace_id + ':' + task.id + ':' + at.getTime(),
-            at: at.getTime(), title: 'Pomodolist', body: t('periodicTasks.reminderBody', { title: 'Pomodolist' }) })
+          notices.push({ key: owner + ':' + task.workspace_id + ':' + task.id + ':' + at,
+            at, title: 'Pomodolist', body: t('periodicTasks.reminderBody', { title: 'Pomodolist' }) })
         }
         if (!stopped && auth.user?.id === owner) await reconcileLocalNotices('routine', notices)
       }

@@ -12,9 +12,12 @@ const config: CapacitorConfig = {
   loggingBehavior: 'none',
   android: { allowMixedContent: false },
   plugins: {
+    // Capacitor 9 owns Android SystemBars insets. Its native implementation
+    // warns against the legacy Keyboard.resizeOnFullScreen workaround.
+    // The mobile Vite entry already emits viewport-fit=cover.
+    SystemBars: { initialViewportFitValueHint: 'cover' },
     Keyboard: {
       resize: KeyboardResize.Native,
-      resizeOnFullScreen: true,
       autoBackdropColor: 'dom',
     },
   },

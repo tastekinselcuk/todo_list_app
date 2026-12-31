@@ -105,12 +105,16 @@ export const usePomodoroStore = defineStore('pomodoro',()=>{
   function updateLocalTimerNotice() {
     if(!nativeNotificationsAvailable())return
     const currentOwner=auth.user?.id
-    const locale=typeof navigator!=='undefined'&&navigator.language.toLowerCase().startsWith('tr')
+    const locale=typeof navigator!=='undefined'&&(navigator.language||'').toLowerCase().startsWith('tr')
     const at=deadline
     const currentWorkspace=workspaces.activeId
     const sessionWorkspace=journal?.session?.workspace_id
-    const valid=initialized&&currentOwner&&currentOwner===owner&&currentWorkspace&&isRunning.value&&!remote.value&&!pendingStop.value&&at&&(!sessionWorkspace||modeKey.value!=='focus'||sessionWorkspace===currentWorkspace)
-    void reconcileLocalNotices('timer',valid?[{key:currentOwner+':'+currentWorkspace+':'+modeKey.value+':'+at,at:at!,title:'Pomodolist',body:locale?'Odak zamanlayıcısının süresini kontrol edin.':'Check your focus timer.'}]:[])
+    const targetWorkspace=modeKey.value==='focus'?(sessionWorkspace||currentWorkspace):currentWorkspace
+    // A global timer keeps ticking across authorized workspaces. Never move a
+    // focus session to the newly selected workspace or reschedule its deadline.
+    const authorized=targetWorkspace&&(targetWorkspace===currentWorkspace||workspaces.available?.some(workspace=>workspace.id===targetWorkspace))
+    const valid=initialized&&currentOwner&&currentOwner===owner&&authorized&&isRunning.value&&!remote.value&&!pendingStop.value&&at
+    void reconcileLocalNotices('timer',valid?[{key:currentOwner+':'+modeKey.value+':'+at,at:at!,title:'Pomodolist',body:locale?'Odak zamanlayıcısının süresini kontrol edin.':'Check your focus timer.'}]:[])
   }
   watch(()=>[auth.user?.id,workspaces.activeId,isRunning.value,remote.value],updateLocalTimerNotice,{flush:'sync'})
   function publish(released=false) {
@@ -196,24 +200,27 @@ export const usePomodoroStore = defineStore('pomodoro',()=>{
     remote.value=false;isRunning.value=false;deadline=null;stopClock();journal?.abandon();modeKey.value='shortBreak'
     sessionSeconds.value=planned();timeLeft.value=sessionSeconds.value;syncSequence.value++;publish();title()
   }
+  function advanceClock() {
+    if(!deadline)return
+    timeLeft.value=Math.max(0,Math.ceil((deadline-Date.now())/1000));title()
+    if(timeLeft.value>0)return
+    stopClock();isRunning.value=false;deadline=null
+    if(!remote.value) {
+      if(modeKey.value==='focus'){journal?.checkpoint();void flushJournal();syncSequence.value++}
+      lastCompletedMode.value=modeKey.value;completionSequence.value++
+      modeKey.value=modeKey.value==='focus'?'shortBreak':'focus'
+      if(modeKey.value==='focus'&&queuedTarget.value){currentTarget.value=queuedTarget.value;queuedTarget.value=null}
+      else if(modeKey.value==='focus'&&currentTarget.value?.completed)currentTarget.value=null
+      sessionSeconds.value=planned();timeLeft.value=sessionSeconds.value;publish()
+    } else startClock()
+    title()
+  }
   function startClock() {
     if(interval!==null)return
     interval=setInterval(()=>{
-      if(Date.now()-lastSync>=15_000)void sync()
-      if(!deadline)return
-      timeLeft.value=Math.max(0,Math.ceil((deadline-Date.now())/1000));title()
-      if(timeLeft.value<=0) {
-        stopClock();isRunning.value=false;deadline=null
-        if(!remote.value) {
-          if(modeKey.value==='focus'){journal?.checkpoint();void flushJournal();syncSequence.value++}
-          lastCompletedMode.value=modeKey.value;completionSequence.value++
-          modeKey.value=modeKey.value==='focus'?'shortBreak':'focus'
-          if(modeKey.value==='focus'&&queuedTarget.value){currentTarget.value=queuedTarget.value;queuedTarget.value=null}
-          else if(modeKey.value==='focus'&&currentTarget.value?.completed)currentTarget.value=null
-          sessionSeconds.value=planned();timeLeft.value=sessionSeconds.value;publish()
-        } else startClock()
-        title()
-      }
+      // Process a real deadline before kicking off an asynchronous remote sync.
+      if(nativeNotificationsAvailable()){advanceClock();if(Date.now()-lastSync>=15_000)void sync()}
+      else{if(Date.now()-lastSync>=15_000)void sync();advanceClock()}
     },500)
   }
   async function reserve(proposal:FocusSession,takeover=false,operation=ownershipRevision) {
@@ -384,7 +391,21 @@ export const usePomodoroStore = defineStore('pomodoro',()=>{
     finally{if(capturedEpoch===epoch)clearing.value=false}
   }
   const clearFocus=()=>finishFocus(true)
-  const visibility=()=>{updateLocalTimerNotice();if(isRunning.value&&deadline){timeLeft.value=Math.max(0,Math.ceil((deadline-Date.now())/1000));title()}void sync()}
+  const visibility=()=>{
+    // Native WebViews suspend interval callbacks in the background. Reconcile the
+    // authoritative deadline immediately on resume, before remote sync can reset it.
+    if(nativeNotificationsAvailable())advanceClock()
+    else if(isRunning.value&&deadline){timeLeft.value=Math.max(0,Math.ceil((deadline-Date.now())/1000));title()}
+    updateLocalTimerNotice();void sync()
+  }
+  const nativeBackground=()=>{
+    if(!initialized||remote.value)return
+    advanceClock()
+    if(modeKey.value==='focus'&&isRunning.value)journal?.checkpoint()
+    publish();void flushJournal()
+    // Do not pause a live timer just because the app is minimized or locked.
+    // Existing actual pagehide/unload handling remains conservative.
+  }
   const pagehide=()=>{
     if(remote.value)return
     if(deadline)timeLeft.value=Math.max(0,Math.ceil((deadline-Date.now())/1000))
@@ -429,7 +450,7 @@ export const usePomodoroStore = defineStore('pomodoro',()=>{
     if(typeof BroadcastChannel!=='undefined'){
       try{channel=new BroadcastChannel(`focus:${owner}`);channel.onmessage=event=>mirror(event.data)}catch{channel=undefined}
     }
-    if(typeof window!=='undefined'){if(nativeNotificationsAvailable()){window.addEventListener(LOCAL_PERMISSION_EVENT,updateLocalTimerNotice);window.addEventListener('pomodolist:mobile-resume',visibility)};window.addEventListener('storage',storageChanged);window.addEventListener('online',visibility);window.addEventListener('pagehide',pagehide);window.addEventListener('workspace-pomodoro-command',handleAiPomodoroCommand as EventListener)}
+    if(typeof window!=='undefined'){if(nativeNotificationsAvailable()){window.addEventListener(LOCAL_PERMISSION_EVENT,updateLocalTimerNotice);window.addEventListener('pomodolist:mobile-resume',visibility);window.addEventListener('pomodolist:mobile-background',nativeBackground)};window.addEventListener('storage',storageChanged);window.addEventListener('online',visibility);window.addEventListener('pagehide',pagehide);window.addEventListener('workspace-pomodoro-command',handleAiPomodoroCommand as EventListener)}
     if(typeof document!=='undefined')document.addEventListener('visibilitychange',visibility)
     updateLocalTimerNotice();void sync()
   }
@@ -438,7 +459,7 @@ export const usePomodoroStore = defineStore('pomodoro',()=>{
     if(nativeNotificationsAvailable())void reconcileLocalNotices('timer',[])
     if(!remote.value&&modeKey.value==='focus')journal?.checkpoint()
     void flushJournal();publish();stopClock();channel?.close();channel=undefined;initialized=false;epoch++;syncing=false;isRunning.value=false;deadline=null;remote.value=false
-    if(typeof window!=='undefined'){if(nativeNotificationsAvailable()){window.removeEventListener(LOCAL_PERMISSION_EVENT,updateLocalTimerNotice);window.removeEventListener('pomodolist:mobile-resume',visibility)};window.removeEventListener('storage',storageChanged);window.removeEventListener('online',visibility);window.removeEventListener('pagehide',pagehide);window.removeEventListener('workspace-pomodoro-command',handleAiPomodoroCommand as EventListener)}
+    if(typeof window!=='undefined'){if(nativeNotificationsAvailable()){window.removeEventListener(LOCAL_PERMISSION_EVENT,updateLocalTimerNotice);window.removeEventListener('pomodolist:mobile-resume',visibility);window.removeEventListener('pomodolist:mobile-background',nativeBackground)};window.removeEventListener('storage',storageChanged);window.removeEventListener('online',visibility);window.removeEventListener('pagehide',pagehide);window.removeEventListener('workspace-pomodoro-command',handleAiPomodoroCommand as EventListener)}
     if(typeof document!=='undefined')document.removeEventListener('visibilitychange',visibility)
     if(typeof document!=='undefined')document.title=originalTitle
   }

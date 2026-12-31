@@ -173,7 +173,7 @@ test('login stays mounted during submission and displays errors instead of reset
   let release
   const gate=new Promise(resolve=>release=resolve)
   const auth=vue.reactive({isLoading:false,isAuthenticated:false,user:null,async initializeAuth(){},setupAuthListener(){},
-    async login(){this.isLoading=true;await gate;this.isLoading=false;return {success:false,message:'Session could not be saved'}}})
+    async login(){this.isLoading=true;await gate;this.isLoading=false;return {success:false,message:'AUTH_STORAGE_UNAVAILABLE'}}})
   const h=harness(auth)
   h.dependencies['@/views/LoginSignup.vue']={default:h.component('src/views/LoginSignup.vue')}
   const app=h.renderer.createApp(h.component('src/App.vue'));app.config.globalProperties.$t=key=>key;app.mount(h.root)
@@ -186,7 +186,7 @@ test('login stays mounted during submission and displays errors instead of reset
     assert.ok(h.find(node=>node.props.id==='email')===email,'the pending form must keep its component and feedback')
     assert.equal(h.find(node=>node.props.type==='submit').props.disabled,true)
     release();await settle()
-    assert.ok(h.text(h.root).includes('Session could not be saved'))
+    assert.ok(h.text(h.root).includes('auth.errors.storageUnavailable'))
     assert.equal(h.find(node=>node.props.id==='email').value,'user@example.test')
   }finally{release();await settle();app.unmount();global.Document=previousDocument;global.ShadowRoot=previousShadowRoot}
 })

@@ -589,13 +589,13 @@ async function save() {
 
 /* Native forms use readable labels, numeric/date input and touch-sized
    controls, while the web composer keeps its compact design. */
-:global(body:has([data-mobile-app])) .finance-entry-form :deep(input),
-:global(body:has([data-mobile-app])) .finance-entry-form :deep(.select-trigger) { min-height:44px; font-size:16px !important; }
-:global(body:has([data-mobile-app])) .finance-entry-form :deep(button) { min-height:44px; }
-:global(body:has([data-mobile-app])) .finance-entry-form .finance-icon { min-width:44px; }
-:global(body:has([data-mobile-app])) .finance-entry-form .entry-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; align-items:end; }
-:global(body:has([data-mobile-app])) .finance-entry-form .entry-fields > label { width:100%; min-width:0; grid-column:auto; }
-:global(body:has([data-mobile-app])) .finance-entry-form .cash-description { grid-column:1 / -1 !important; }
-:global(body:has([data-mobile-app])) .finance-entry-form .entry-fields > div { grid-row:auto; grid-column:1 / -1; padding:0; border:0; }
-:global(body:has([data-mobile-app])) .finance-entry-form .entry-fields > .workspace-add-button { grid-column:auto; }
+:global(body:has([data-mobile-app]) .finance-entry-form input),
+:global(body:has([data-mobile-app]) .finance-entry-form .select-trigger) { min-height:44px; font-size:16px !important; }
+:global(body:has([data-mobile-app]) .finance-entry-form button) { min-height:44px; }
+:global(body:has([data-mobile-app]) .finance-entry-form .finance-icon) { min-width:44px; }
+:global(body:has([data-mobile-app]) .finance-entry-form .entry-fields) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; align-items:end; }
+:global(body:has([data-mobile-app]) .finance-entry-form .entry-fields > label) { width:100%; min-width:0; grid-column:auto; }
+:global(body:has([data-mobile-app]) .finance-entry-form .cash-description) { grid-column:1 / -1 !important; }
+:global(body:has([data-mobile-app]) .finance-entry-form .entry-fields > div) { grid-row:auto; grid-column:1 / -1; padding:0; border:0; }
+:global(body:has([data-mobile-app]) .finance-entry-form .entry-fields > .workspace-add-button) { grid-column:auto; }
 </style>

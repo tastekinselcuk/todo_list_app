@@ -2116,6 +2116,7 @@
 </template>
 
 <script setup lang="ts">
+import { compactChatFilterLayout } from '@/features/mobile/chatFilterLayout'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Archive,
@@ -2218,6 +2219,7 @@ const defaultPrimaryFilters: ChatBuiltInFilter[] = ['all', 'unread', 'favorites'
 const defaultOverflowFilters: ChatBuiltInFilter[] = ['dm', 'archived']
 
 const filterOverflowOpen = ref(false)
+const compactMobileFilters = ref(false)
 const listSubmenuForConvId = ref<string | null>(null)
 const newCustomListModalOpen = ref(false)
 const newCustomListName = ref('')
@@ -2229,11 +2231,18 @@ const isDropdownConversationFilter = computed(() =>
 )
 
 const visiblePrimaryFilters = computed<ChatConversationFilter[]>(() => {
+  // Very narrow devices keep three readable chips rather than squeezing four.
+  // The currently selected filter always stays in view; overflow retains every
+  // omitted built-in filter and custom list.
+  if (compactMobileFilters.value) {
+    return compactChatFilterLayout(defaultPrimaryFilters,defaultOverflowFilters,chatStore.filter).visible as ChatConversationFilter[]
+  }
   if (!isDropdownConversationFilter.value) return defaultPrimaryFilters
   return [...defaultPrimaryFilters.slice(0, -1), chatStore.filter]
 })
 
 const overflowBuiltInFilters = computed<ChatBuiltInFilter[]>(() => {
+  if (compactMobileFilters.value) return compactChatFilterLayout(defaultPrimaryFilters,defaultOverflowFilters,chatStore.filter).overflow
   if (!isDropdownConversationFilter.value) return defaultOverflowFilters
   return [
     defaultPrimaryFilters[defaultPrimaryFilters.length - 1]!,
@@ -2255,6 +2264,7 @@ function conversationFilterLabel(flt: ChatConversationFilter): string {
 
 const chatRoot = ref<HTMLElement>()
 const mobileChat = ref(false)
+function updateMobileFilterDensity(){compactMobileFilters.value=mobileChat.value && typeof window!=='undefined' && window.innerWidth<360}
 const groupCloseEl = ref<HTMLButtonElement>()
 let groupTrigger: HTMLElement|null = null
 function trapModalTab(event: KeyboardEvent){
@@ -3799,6 +3809,7 @@ watch(() => chatStore.conversations.map(c => c.peer_user_id).filter((id): id is 
 
 onMounted(async () => {
   mobileChat.value=!!chatRoot.value?.closest('[data-mobile-app]')
+  updateMobileFilterDensity()
   chatStore.setViewActive?.(true)
   loadStarredMessages()
   if (typeof document !== 'undefined') {
@@ -3807,7 +3818,7 @@ onMounted(async () => {
   }
   if (typeof window !== 'undefined') {
     window.addEventListener('chat-realtime-message', onRealtimeMessage)
-    if(mobileChat.value)window.addEventListener('pomodolist:mobile-back', onMobileBack)
+    if(mobileChat.value){window.addEventListener('pomodolist:mobile-back', onMobileBack);window.addEventListener('resize',updateMobileFilterDensity)}
   }
   await Promise.all([
     chatStore.loadConversations(),
@@ -3830,6 +3841,7 @@ onBeforeUnmount(() => {
   if (typeof window !== 'undefined') {
     window.removeEventListener('chat-realtime-message', onRealtimeMessage)
     window.removeEventListener('pomodolist:mobile-back', onMobileBack)
+    window.removeEventListener('resize', updateMobileFilterDensity)
   }
   if (convSearchTimer) clearTimeout(convSearchTimer)
   if (highlightTimer) clearTimeout(highlightTimer)
@@ -3850,10 +3862,11 @@ onBeforeUnmount(() => {
 [data-mobile-app] [data-chat-list-toolbar] button { min-height:44px; min-width:44px; }
 [data-mobile-app] [data-chat-list-toolbar] [data-chat-list-search] { min-height:48px; }
 [data-mobile-app] [data-chat-list-toolbar] [data-chat-list-search] input { font-size:16px; }
-[data-mobile-app] [data-chat-list-filters] { flex-wrap:wrap; min-width:0; gap:4px; }
-[data-mobile-app] [data-chat-list-filters] > [data-chat-popover] { margin-inline-start:auto; }
-[data-mobile-app] [data-chat-list-filters] > button { max-width:100%; padding-inline:6px; }
-[data-mobile-app] [data-chat-filter-overflow-menu] { top:100%; margin-top:4px; max-width:calc(100vw - 32px); }
+[data-mobile-app] [data-chat-list-filters] { flex-wrap:nowrap; min-width:0; gap:4px; }
+[data-mobile-app] [data-chat-list-filters] > [data-chat-popover] { margin-inline-start:auto; flex:0 0 44px; }
+[data-mobile-app] [data-chat-list-filters] > button { flex:1 1 auto; min-width:44px; max-width:100%; padding-inline:4px; justify-content:center; gap:3px; }
+[data-mobile-app] [data-chat-list-filters] > button > span:first-child {min-width:0; overflow:hidden; text-overflow:ellipsis;white-space:nowrap;}
+[data-mobile-app] [data-chat-filter-overflow-menu] { top:100%; margin-top:4px; max-width:calc(100vw - 48px); }
 [data-mobile-app] [data-chat-list-toolbar] [data-new-chat-btn] { min-height:48px; }
 [data-mobile-app] .chat-detail-header button { min-height:44px; }
 [data-mobile-app] .chat-detail-header button:not([data-chat-header-info]) { min-width:44px; }

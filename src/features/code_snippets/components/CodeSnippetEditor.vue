@@ -115,12 +115,12 @@ onBeforeUnmount(() => { disposed = true; closeDialog() })
 .code-mirror :deep(.cm-activeLine), .code-mirror :deep(.cm-activeLineGutter) { background:#ffffff08; }
 .code-mirror :deep(.cm-focused) { outline:none; }
 
-:global(body:has([data-mobile-app])) .snippet-mobile-dialog { inset:0;margin:0;width:100%;height:100dvh;max-height:100dvh;max-width:none;border-radius:0; }
-:global(body:has([data-mobile-app])) .snippet-mobile-dialog .note-edit-form { padding:calc(12px + env(safe-area-inset-top,0px)) 12px calc(10px + env(safe-area-inset-bottom,0px));height:100%;min-height:0; }
-:global(body:has([data-mobile-app])) .snippet-mobile-dialog header button,
-:global(body:has([data-mobile-app])) .snippet-mobile-dialog footer button { min-width:44px;min-height:44px; }
-:global(body:has([data-mobile-app])) .snippet-mobile-dialog input { min-height:44px;font-size:16px;min-width:0; }
-:global(body:has([data-mobile-app])) .code-preview :deep(pre) { white-space:pre-wrap;overflow-wrap:anywhere;width:100%;min-width:0;padding:10px;font-size:14px; }
-:global(body:has([data-mobile-app])) .code-preview :deep(code) { white-space:inherit;overflow-wrap:inherit;user-select:text; }
-:global(body:has([data-mobile-app])) .snippet-mobile-dialog .code-editor { min-height:90px; }
+:global(body:has([data-mobile-app]) .snippet-mobile-dialog) { inset:0;margin:0;width:100%;height:100dvh;max-height:100dvh;max-width:none;border-radius:0; }
+:global(body:has([data-mobile-app]) .snippet-mobile-dialog .note-edit-form) { padding:calc(12px + env(safe-area-inset-top,0px)) 12px calc(10px + env(safe-area-inset-bottom,0px));height:100%;min-height:0; }
+:global(body:has([data-mobile-app]) .snippet-mobile-dialog header button),
+:global(body:has([data-mobile-app]) .snippet-mobile-dialog footer button) { min-width:44px;min-height:44px; }
+:global(body:has([data-mobile-app]) .snippet-mobile-dialog input) { min-height:44px;font-size:16px;min-width:0; }
+:global(body:has([data-mobile-app]) .code-preview pre) { white-space:pre-wrap;overflow-wrap:anywhere;width:100%;min-width:0;padding:10px;font-size:14px; }
+:global(body:has([data-mobile-app]) .code-preview code) { white-space:inherit;overflow-wrap:inherit;user-select:text; }
+:global(body:has([data-mobile-app]) .snippet-mobile-dialog .code-editor) { min-height:90px; }
 </style>

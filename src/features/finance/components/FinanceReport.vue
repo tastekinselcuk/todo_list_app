@@ -105,7 +105,7 @@ function selectMonth(day:string){month.value=day.slice(0,7)}
 </script>
 
 <style scoped>
-:global([data-mobile-app]) .finance-report-mobile :deep(button) { min-height:44px; }
-:global([data-mobile-app]) .finance-report-mobile :deep(input) { min-height:44px; font-size:16px!important; }
-:global([data-mobile-app]) .finance-report-mobile :deep(strong) { text-overflow:clip; white-space:normal; overflow-wrap:anywhere; }
+:global([data-mobile-app] .finance-report-mobile button) { min-height:44px; }
+:global([data-mobile-app] .finance-report-mobile input) { min-height:44px; font-size:16px!important; }
+:global([data-mobile-app] .finance-report-mobile strong) { text-overflow:clip; white-space:normal; overflow-wrap:anywhere; }
 </style>

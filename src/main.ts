@@ -5,6 +5,7 @@ import { i18n } from './i18n'
 import './index.css'
 import { supabase, typedSupabase } from './lib/supabase'
 import { createErrorReporter } from './lib/errorReporting'
+import { installMobileCompatibilityMarkers } from './features/mobile/compatibilityMarkers'
 
 const app = createApp(App)
 app.use(createPinia())
@@ -23,7 +24,10 @@ const reportError=createErrorReporter({
 app.config.errorHandler=(error)=>{if(import.meta.env.DEV)console.error(error);void reportError('UI_RENDER_ERROR')}
 window.addEventListener('error',()=>{void reportError('SCRIPT_ERROR')})
 window.addEventListener('unhandledrejection',()=>{void reportError('UNHANDLED_PROMISE')})
-if (import.meta.env.MODE === 'mobile') document.documentElement.dataset.mobileBuild = 'true'
+if (import.meta.env.MODE === 'mobile') {
+  document.documentElement.dataset.mobileBuild = 'true'
+  if (!globalThis.CSS?.supports?.('selector(:has(*))')) installMobileCompatibilityMarkers(document)
+}
 app.mount('#app')
 
 // Only the explicitly built native app installs device listeners.

@@ -432,10 +432,10 @@ useModuleLoad(async()=>{if(await store.load())void store.refreshPrices()})
 .finance-edit-dialog{width:calc(100vw - 32px);max-width:680px;max-height:calc(100dvh - 32px);margin:auto;padding:0;overflow-y:auto;border:1px solid hsl(var(--border));border-radius:18px;background:hsl(var(--card));color:hsl(var(--foreground));box-shadow:0 24px 80px rgb(0 0 0 / .2)}
 .finance-edit-dialog::backdrop{background:rgb(0 0 0 / .4);backdrop-filter:blur(2px)}
 
-:global([data-mobile-app]) .finance-mobile-root :deep(button:not([role="tab"])) { min-height:44px; }
-:global([data-mobile-app]) .finance-mobile-root :deep(.finance-icon), :global(body:has([data-mobile-app])) .finance-edit-dialog :deep(.finance-icon) { min-width:44px; min-height:44px; }
-:global([data-mobile-app]) .finance-mobile-root :deep(input[type="month"]) { min-height:44px; font-size:16px; }
-:global([data-mobile-app]) .finance-mobile-root :deep(.finance-entry) { flex-basis:100%; }
-:global([data-mobile-app]) .finance-mobile-root :deep(time), :global([data-mobile-app]) .finance-mobile-root :deep(dd) { overflow-wrap:anywhere; }
-:global(body:has([data-mobile-app])) .finance-edit-dialog { max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - max(16px,env(safe-area-inset-bottom))); width:calc(100vw - 16px); overscroll-behavior:contain; }
+:global([data-mobile-app] .finance-mobile-root button:not([role="tab"])) { min-height:44px; }
+:global([data-mobile-app] .finance-mobile-root .finance-icon), :global(body:has([data-mobile-app]) .finance-edit-dialog .finance-icon) { min-width:44px; min-height:44px; }
+:global([data-mobile-app] .finance-mobile-root input[type="month"]) { min-height:44px; font-size:16px; }
+:global([data-mobile-app] .finance-mobile-root .finance-entry) { flex-basis:100%; }
+:global([data-mobile-app] .finance-mobile-root time), :global([data-mobile-app] .finance-mobile-root dd) { overflow-wrap:anywhere; }
+:global(body:has([data-mobile-app]) .finance-edit-dialog) { max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - max(16px,env(safe-area-inset-bottom))); width:calc(100vw - 16px); overscroll-behavior:contain; }
 </style>

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { supabase, createReauthenticationClient, authSessionStorage, getLoginProviders, nativeAuthFlow, type LoginProvider } from '@/lib/supabase'
+import { supabase, createReauthenticationClient, authSessionStorage, getLoginProviders, nativeAuthFlow, createWebPasswordRecoveryClient, type LoginProvider } from '@/lib/supabase'
 import type { User } from '@supabase/supabase-js'
 import { isValidAvatarUrl, validAvatarTone, validAvatarUrl, type AvatarTone } from '@/lib/accountProfile'
 
@@ -16,6 +16,18 @@ export interface AuthUser {
   lastSignInAt: string
 }
 
+function accountInputFailure(error: unknown) {
+  const value=error as { code?:string; message?:string; status?:number }
+  const codes:Record<string,string>={
+    invalid_credentials:'AUTH_INVALID_CREDENTIALS',email_not_confirmed:'AUTH_EMAIL_NOT_CONFIRMED',
+    email_exists:'AUTH_EMAIL_EXISTS',user_already_exists:'AUTH_EMAIL_EXISTS',weak_password:'AUTH_WEAK_PASSWORD',
+    signup_disabled:'AUTH_SIGNUP_DISABLED',over_email_send_rate_limit:'AUTH_RATE_LIMIT',
+    over_request_rate_limit:'AUTH_RATE_LIMIT',email_address_invalid:'AUTH_EMAIL_INVALID',
+  }
+  return codes[value?.code||''] || (value?.status===429?'AUTH_RATE_LIMIT':
+    /AUTH_STORAGE_UNAVAILABLE/.test(value?.message||'')?'AUTH_STORAGE_UNAVAILABLE':
+    /network|fetch|timeout/i.test(value?.message||'')?'AUTH_NETWORK':'AUTH_FAILED')
+}
 function mapUser(value: User): AuthUser {
   return { id: value.id, email: value.email || '', createdAt: value.created_at,
     displayName: String(value.user_metadata?.full_name || value.user_metadata?.name || ''),
@@ -31,8 +43,17 @@ export const useAuthStore = defineStore('auth', () => {
   const loginProviders=ref<LoginProvider[]>([]),oauthProvider=ref<LoginProvider|null>(null)
   let providerRequest:Promise<void>|undefined,providersLoaded=false
   let nativeLinkBusy = false
-  const nativeRecoveryPending = ref(false), nativeRecoveryReady = ref(false)
+  const isWebRecoveryRoute=()=>!nativeAuthFlow&&typeof window!=='undefined'&&window.location?.pathname==='/reset-password'
+  const nativeRecoveryPending = ref(isWebRecoveryRoute()), nativeRecoveryReady = ref(false)
+  let webRecoveryClient:Awaited<ReturnType<typeof createWebPasswordRecoveryClient>>|null=null
+  let webRecoveryExpires=0
+  function exitWebRecoveryRoute(){
+    if(!isWebRecoveryRoute())return
+    window.history.replaceState(window.history.state,'','/')
+  }
   const nativeEmailFlowsEnabled = !nativeAuthFlow || nativeAuthFlow.enabled
+  const nativeSignupConfirmationInBrowser = Boolean(nativeAuthFlow && !nativeAuthFlow.enabled)
+  const nativePasswordResetViaWeb = nativeSignupConfirmationInBrowser
   let nativeRestoreChecking=Boolean(nativeAuthFlow)
   let recoveryUserId:string|null=null
   let nativeRecoveryEventUser:string|null=null
@@ -73,6 +94,7 @@ export const useAuthStore = defineStore('auth', () => {
   const restoreAuth = async () => {
     const generation = authGeneration
     void loadLoginProviders()
+    if(isWebRecoveryRoute()){await restoreWebRecovery();return}
     try {
       const restricted = nativeAuthFlow ? await nativeAuthFlow.readRecovery() : null
       nativeRecoveryPending.value=Boolean(restricted)
@@ -119,6 +141,37 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  async function restoreWebRecovery(){
+    nativeRecoveryPending.value=true;nativeRecoveryReady.value=false;user.value=null
+    recoveryUserId=null;webRecoveryExpires=0
+    try{
+      const url=new URL(window.location.href),code=url.searchParams.get('code')
+      // Consume the visible URL immediately; a refreshed page restarts safely.
+      window.history.replaceState(window.history.state,'','/reset-password')
+      if(!code||!(/^[A-Za-z0-9_-]{1,1024}$/).test(code)||url.hash||
+         url.searchParams.getAll('code').length!==1||[...url.searchParams.keys()].some(k=>k!=='code'))throw Error('RECOVERY_UNAVAILABLE')
+      // Never replace a pre-existing main account session. Cancel and retry
+      // with a signed-out browser rather than mixing two account identities.
+      const cached=await supabase.auth.getSession()
+      if(cached.error||cached.data.session)throw Error('RECOVERY_UNAVAILABLE')
+      const client=await createWebPasswordRecoveryClient()
+      webRecoveryClient=client
+      let eventUser:string|null=null
+      const listener=client.auth.onAuthStateChange((event,session)=>{
+        if(event==='PASSWORD_RECOVERY')eventUser=session?.user.id||null
+      })
+      try{
+        const {data,error:failure}=await client.auth.exchangeCodeForSession(code)
+        if(failure||!data.session||!data.user||eventUser!==data.user.id||data.session.user.id!==data.user.id)throw Error('RECOVERY_UNAVAILABLE')
+        recoveryUserId=data.user.id;webRecoveryExpires=Date.now()+10*60*1000;nativeRecoveryReady.value=true
+      }finally{listener.data.subscription.unsubscribe()}
+    }catch{
+      nativeRecoveryReady.value=false;recoveryUserId=null;webRecoveryExpires=0
+      try{await webRecoveryClient?.auth.signOut({scope:'local'})}catch{/* In-memory session never leaves this recovery client. */}
+      webRecoveryClient=null
+    }
+  }
+
   // Subscribe to auth state changes
   const setupAuthListener = () => {
     authSubscription?.unsubscribe()
@@ -128,6 +181,7 @@ export const useAuthStore = defineStore('auth', () => {
       // Shared storage is already committed by the SDK. Rewriting a received
       // broadcast here could resurrect a signed-out session or stale token.
       updatePersistence()
+      if(!nativeAuthFlow && nativeRecoveryPending.value)return
       if(nativeAuthFlow && (nativeRestoreChecking || nativeRecoveryPending.value)){if(event==='PASSWORD_RECOVERY'&&nativeRecoveryPending.value)nativeRecoveryEventUser=session?.user.id||null;return}
       const supabaseUser = session?.user
       if(event==='SIGNED_IN'||event==='SIGNED_OUT')resetOAuth()
@@ -144,7 +198,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   // Sign up
   const signup = async (email: string, password: string) => {
-    if(nativeAuthFlow && (!nativeAuthFlow.enabled || nativeLinkBusy || nativeRecoveryPending.value))return {success:false,message:'OAUTH_UNAVAILABLE'}
+    if(isLoading.value || nativeLinkBusy || nativeRecoveryPending.value || user.value)return {success:false,message:'AUTH_BUSY'}
     isLoading.value = true
     error.value = null
     try {
@@ -152,12 +206,18 @@ export const useAuthStore = defineStore('auth', () => {
         const {error:supabaseError} = await supabase.auth.signUp({email,password,options:{emailRedirectTo:redirectTo}})
         if (supabaseError) throw supabaseError
       }
-      if(nativeAuthFlow)await nativeAuthFlow.startSignup(submit)
-      else await submit(new URL('/', window.location.origin).href)
+      if(nativeAuthFlow?.enabled)await nativeAuthFlow.startSignup(submit)
+      else if(nativeAuthFlow){
+        // The project verifies the email on its own server before redirecting.
+        // No unverified native callback is accepted; the user returns to the
+        // app and signs in explicitly after confirming their email.
+        await nativeAuthFlow.invalidate()
+        await submit(nativeAuthFlow.signupConfirmationUrl)
+      }else await submit(new URL('/', window.location.origin).href)
       
       return { success: true, persistent: authSessionStorage?.persistent ?? true, message: 'Signup successful! Check your email for confirmation.' }
     } catch (err) {
-      error.value = (err as Error).message
+      error.value = accountInputFailure(err)
       return { success: false, message: error.value }
     } finally {
       isLoading.value = false
@@ -179,7 +239,7 @@ export const useAuthStore = defineStore('auth', () => {
       user.value = data.user ? mapUser(data.user) : null
       return { success: true, persistent: authSessionStorage?.persistent ?? true }
     } catch (err) {
-      error.value = (err as Error).message
+      error.value = accountInputFailure(err)
       return { success: false, message: error.value }
     } finally {
       isLoading.value = false
@@ -255,6 +315,18 @@ export const useAuthStore = defineStore('auth', () => {
     }finally{nativeLinkBusy=false}
   }
   async function cancelNativeRecovery(){
+    if(!nativeAuthFlow){
+      if(!nativeRecoveryPending.value||isLoading.value)return {success:false,message:'RECOVERY_UNAVAILABLE'}
+      isLoading.value=true
+      try{
+        try{await webRecoveryClient?.auth.signOut({scope:'local'})}catch{/* Isolated memory only, no main session. */}
+        webRecoveryClient=null;recoveryUserId=null;webRecoveryExpires=0;nativeRecoveryReady.value=false
+        exitWebRecoveryRoute();nativeRecoveryPending.value=false
+        await restoreAuth()
+        return {success:true}
+      }catch{return {success:false,message:'RECOVERY_UNAVAILABLE'}}
+      finally{isLoading.value=false}
+    }
     if(!nativeAuthFlow||!nativeRecoveryPending.value||isLoading.value||nativeLinkBusy)return {success:false,message:'RECOVERY_UNAVAILABLE'}
     isLoading.value=true
     try{
@@ -268,6 +340,23 @@ export const useAuthStore = defineStore('auth', () => {
     finally{isLoading.value=false}
   }
   async function completeNativeRecovery(password:string){
+    if(!nativeAuthFlow){
+      const client=webRecoveryClient,owner=recoveryUserId
+      if(!nativeRecoveryPending.value||!nativeRecoveryReady.value||!client||!owner||webRecoveryExpires<=Date.now()||isLoading.value||password.length<8)return {success:false,message:'RECOVERY_UNAVAILABLE'}
+      isLoading.value=true
+      try{
+        const session=await client.auth.getSession()
+        if(session.error||session.data.session?.user.id!==owner||webRecoveryExpires<=Date.now())throw Error('RECOVERY_UNAVAILABLE')
+        const {data,error:failure}=await client.auth.updateUser({password})
+        if(failure||data.user?.id!==owner)throw Error('RECOVERY_UNAVAILABLE')
+        const signedOut=await client.auth.signOut({scope:'local'})
+        if(signedOut.error)throw signedOut.error
+        webRecoveryClient=null;recoveryUserId=null;webRecoveryExpires=0;nativeRecoveryReady.value=false
+        exitWebRecoveryRoute();nativeRecoveryPending.value=false;user.value=null
+        return {success:true}
+      }catch{return {success:false,message:'RECOVERY_UNAVAILABLE'}}
+      finally{isLoading.value=false}
+    }
     if(!nativeAuthFlow||!nativeRecoveryPending.value||!nativeRecoveryReady.value||!recoveryUserId||isLoading.value||nativeLinkBusy)return {success:false,message:'RECOVERY_UNAVAILABLE'}
     if(password.length<8)return {success:false,message:'PASSWORD_TOO_SHORT'}
     isLoading.value=true
@@ -321,6 +410,25 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  // If native callbacks are not configured, start password recovery wholly
+  // in the external first-party web flow, so its PKCE verifier remains there.
+  async function openWebPasswordRecovery(){
+    if(!nativeAuthFlow || nativeAuthFlow.enabled || isLoading.value || user.value || nativeLinkBusy || nativeRecoveryPending.value)return {success:false,message:'PASSWORD_RECOVERY_UNAVAILABLE_ON_MOBILE'}
+    isLoading.value=true
+    try { await nativeAuthFlow.openWebAccount();return {success:true} }
+    catch { return {success:false,message:'PASSWORD_RECOVERY_UNAVAILABLE_ON_MOBILE'} }
+    finally {isLoading.value=false}
+  }
+
+  async function openWebEmailSettings(){
+    if(!nativeAuthFlow || nativeAuthFlow.enabled || accountBusy.value || nativeLinkBusy || nativeRecoveryPending.value || !user.value)return {success:false}
+    const owner=user.value.id
+    accountBusy.value=true
+    try { await nativeAuthFlow.openWebAccount();return {success:user.value?.id===owner} }
+    catch { return {success:false} }
+    finally {accountBusy.value=false}
+  }
+
   // Reset password
   const sendPasswordReset = async (email: string) => {
     if(nativeAuthFlow&&(!nativeAuthFlow.enabled||nativeRecoveryPending.value||nativeLinkBusy||user.value))return {success:false,message:'PASSWORD_RECOVERY_UNAVAILABLE_ON_MOBILE'}
@@ -335,7 +443,7 @@ export const useAuthStore = defineStore('auth', () => {
       else await send(`${window.location.origin}/reset-password`)
       return { success: true, message: 'Password reset email sent. Check your email.' }
     } catch (err) {
-      error.value = (err as Error).message
+      error.value = accountInputFailure(err)
       return { success: false, message: error.value }
     } finally {
       isLoading.value = false
@@ -422,6 +530,6 @@ export const useAuthStore = defineStore('auth', () => {
   return {
     user, isLoading, accountBusy, error, isAuthenticated, sessionPersistent,
     initializeAuth, setupAuthListener, signup, login, logout, sendPasswordReset, changePassword, updateProfile, updateEmail,
-    loginProviders,oauthProvider,loadLoginProviders,loginWithProvider,resetOAuth,consumeOAuthError,handleNativeUrl,handleNativeBrowserFinished,nativeRecoveryPending,nativeRecoveryReady,nativeEmailFlowsEnabled,completeNativeRecovery,cancelNativeRecovery
+    loginProviders,oauthProvider,loadLoginProviders,loginWithProvider,resetOAuth,consumeOAuthError,handleNativeUrl,handleNativeBrowserFinished,nativeRecoveryPending,nativeRecoveryReady,nativeEmailFlowsEnabled,nativeSignupConfirmationInBrowser,nativePasswordResetViaWeb,openWebPasswordRecovery,openWebEmailSettings,completeNativeRecovery,cancelNativeRecovery
   }
 })

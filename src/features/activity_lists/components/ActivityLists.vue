@@ -448,23 +448,23 @@ useSearchReveal('activities',async(hit,isCurrent)=>{await store.loadItems(hit.re
 .activity-items-grid[data-card-layout="list"] { grid-template-columns:minmax(0,1fr); gap:8px }
 
 /* The app shell remains independent from responsive desktop web. */
-:global([data-mobile-app]) .activity-add { grid-template-columns:minmax(0,1fr) auto auto;gap:8px }
-:global([data-mobile-app]) .activity-add.is-custom { grid-template-columns:minmax(0,1fr) auto; }
-:global([data-mobile-app]) .activity-add-type { grid-column:1/-1; }
-:global([data-mobile-app]) .activity-input { min-height:44px;font-size:16px;min-width:0; }
-:global([data-mobile-app]) .activity-button, :global([data-mobile-app]) .activity-icon, :global([data-mobile-app]) .activity-back { min-height:44px!important;min-width:44px; }
-:global([data-mobile-app]) .activity-subtle, :global([data-mobile-app]) .activity-cat-add { min-height:44px; }
-:global([data-mobile-app]) .activity-cat-chip { min-height:44px;height:auto;max-width:100%;padding-block:4px; }
-:global([data-mobile-app]) .activity-cat-chip:not(.is-fixed)>button:first-child { min-height:44px; }
-:global([data-mobile-app]) .activity-cat-remove { width:44px;height:44px;flex-shrink:0; }
-:global([data-mobile-app]) .activity-custom-composer { grid-template-columns:minmax(0,1fr);padding:8px; }
-:global([data-mobile-app]) .activity-custom-composer .activity-cover-remove { opacity:1; }
-:global([data-mobile-app]) .activity-custom-composer :has(>.activity-cover-remove) { min-width:44px;min-height:44px; }
-:global([data-mobile-app]) .activity-collection-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:18px;padding:6px 4px; }
-:global([data-mobile-app]) .activity-collection-meta { padding-inline:6px 54px; }
-:global([data-mobile-app]) .activity-collection-menu { bottom:0;right:0; }
-:global([data-mobile-app]) .activity-items-grid { --workspace-card-min:20rem;gap:10px; }
-:global([data-mobile-app]) .activity-items-grid[data-card-layout="grid"] { grid-template-columns:repeat(auto-fill,minmax(min(100%,9.5rem),1fr)); }
-:global([data-mobile-app]) .activity-list-filters .card-layout-selector button { min-width:44px;min-height:44px; }
-:global([data-mobile-app]) .activity-result { min-height:54px; }
+:global([data-mobile-app] .activity-add) { grid-template-columns:minmax(0,1fr) auto auto;gap:8px }
+:global([data-mobile-app] .activity-add.is-custom) { grid-template-columns:minmax(0,1fr) auto; }
+:global([data-mobile-app] .activity-add-type) { grid-column:1/-1; }
+:global([data-mobile-app] .activity-input) { min-height:44px;font-size:16px;min-width:0; }
+:global([data-mobile-app] .activity-button), :global([data-mobile-app] .activity-icon), :global([data-mobile-app] .activity-back) { min-height:44px!important;min-width:44px; }
+:global([data-mobile-app] .activity-subtle), :global([data-mobile-app] .activity-cat-add) { min-height:44px; }
+:global([data-mobile-app] .activity-cat-chip) { min-height:44px;height:auto;max-width:100%;padding-block:4px; }
+:global([data-mobile-app] .activity-cat-chip:not(.is-fixed)>button:first-child) { min-height:44px; }
+:global([data-mobile-app] .activity-cat-remove) { width:44px;height:44px;flex-shrink:0; }
+:global([data-mobile-app] .activity-custom-composer) { grid-template-columns:minmax(0,1fr);padding:8px; }
+:global([data-mobile-app] .activity-custom-composer .activity-cover-remove) { opacity:1; }
+:global([data-mobile-app] .activity-custom-composer :has(>.activity-cover-remove)) { min-width:44px;min-height:44px; }
+:global([data-mobile-app] .activity-collection-grid) { grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:18px;padding:6px 4px; }
+:global([data-mobile-app] .activity-collection-meta) { padding-inline:6px 54px; }
+:global([data-mobile-app] .activity-collection-menu) { bottom:0;right:0; }
+:global([data-mobile-app] .activity-items-grid) { --workspace-card-min:20rem;gap:10px; }
+:global([data-mobile-app] .activity-items-grid[data-card-layout="grid"]) { grid-template-columns:repeat(auto-fill,minmax(min(100%,9.5rem),1fr)); }
+:global([data-mobile-app] .activity-list-filters .card-layout-selector button) { min-width:44px;min-height:44px; }
+:global([data-mobile-app] .activity-result) { min-height:54px; }
 </style>

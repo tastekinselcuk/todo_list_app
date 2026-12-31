@@ -5,9 +5,22 @@ import { Network } from '@capacitor/network'
 
 export const MOBILE_BACK_EVENT = 'pomodolist:mobile-back'
 export const MOBILE_RESUME_EVENT = 'pomodolist:mobile-resume'
+export const MOBILE_BACKGROUND_EVENT = 'pomodolist:mobile-background'
+export const MOBILE_EXTERNAL_LINK_FAILED = 'pomodolist:mobile-external-link-failed'
 export const MOBILE_NETWORK_EVENT = 'pomodolist:mobile-network'
 
 let installation: Promise<() => void> | undefined
+
+/** Explicit non-credential HTTPS links only; never load these in the privileged WebView. */
+export function externalBrowserUrl(raw:string, localOrigin:string):string|null {
+  try {
+    const url = new URL(raw)
+    if(url.protocol!=='https:'||url.username||url.password||url.origin===localOrigin||
+       url.hostname==='localhost'||url.hostname.endsWith('.localhost'))return null
+    return url.href
+  }catch{return null}
+}
+
 
 /**
  * The browser build does not register native listeners. A native build always
@@ -31,9 +44,11 @@ async function install(): Promise<() => void> {
   let disposed = false
   let keyboardOpen = false
   let interactiveBack = false
-  const safeRegister = async (registration: Promise<PluginListenerHandle>) => {
+  let active: boolean | undefined
+  let activityRevision=0,networkRevision=0
+  const safeRegister = async (registration: () => Promise<PluginListenerHandle>) => {
     try {
-      const handle = await registration
+      const handle = await registration()
       if (disposed) await handle.remove()
       else handles.push(handle)
     } catch {
@@ -42,6 +57,7 @@ async function install(): Promise<() => void> {
   }
   const keyboardState = (height: number) => {
     if (disposed) return
+    height=Number.isFinite(height)?Math.max(0,height):0
     keyboardOpen = height > 0
     if (keyboardOpen) root.dataset.mobileKeyboard = 'open'
     else delete root.dataset.mobileKeyboard
@@ -52,31 +68,63 @@ async function install(): Promise<() => void> {
     root.dataset.mobileNetwork = connected ? 'online' : 'offline'
     window.dispatchEvent(new CustomEvent(MOBILE_NETWORK_EVENT, { detail: { connected } }))
   }
+  const updateActive=(isActive:boolean,notify:boolean)=>{
+    if(disposed)return
+    const previous=active
+    active=isActive;root.dataset.mobileActive=isActive?'true':'false'
+    if(!notify||previous===isActive)return
+    if(isActive){
+      // Backgrounding may close the IME without a matching native callback.
+      const focused=document.activeElement
+      if(keyboardOpen&&!focused?.matches?.('input, textarea, [contenteditable="true"]'))keyboardState(0)
+      clearExpiredTransfers();window.dispatchEvent(new Event(MOBILE_RESUME_EVENT))
+    }else window.dispatchEvent(new Event(MOBILE_BACKGROUND_EVENT))
+  }
+  const onLinkClick = (event: MouseEvent) => {
+    if(disposed||!event.isTrusted||event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return
+    const target=event.target as Element|null
+    const anchor=target?.closest?.<HTMLAnchorElement>('a[href][target="_blank"]')
+    if(!anchor||anchor.hasAttribute('download')||!anchor.relList.contains('noopener'))return
+    const href=anchor.getAttribute('href')||''
+    // Internal routes and explicit export/share adapters retain their behavior.
+    if(!/^(?:https?:|javascript:|data:|file:|intent:)/i.test(href))return
+    const destination=externalBrowserUrl(href,window.location.origin)
+    if(!destination&&href.startsWith(window.location.origin+'/'))return
+    event.preventDefault()
+    if(!destination){window.dispatchEvent(new Event(MOBILE_EXTERNAL_LINK_FAILED));return}
+    void import('@capacitor/browser').then(({Browser})=>Browser.open({url:destination})).catch(()=>window.dispatchEvent(new Event(MOBILE_EXTERNAL_LINK_FAILED)))
+  }
   const clearExpiredTransfers=()=>{void import('@/lib/mobileTransfer').then(module=>module.cleanupNativeTransfers()).catch(()=>{/* Expired cache cleanup never blocks app startup. */})}
   root.dataset.mobileNative = 'true'
   clearExpiredTransfers()
+  document.addEventListener?.('click',onLinkClick)
   const registrations = [
-    safeRegister(Keyboard.addListener('keyboardWillShow', state => keyboardState(state.keyboardHeight))),
-    safeRegister(Keyboard.addListener('keyboardDidShow', state => keyboardState(state.keyboardHeight))),
-    safeRegister(Keyboard.addListener('keyboardWillHide', () => keyboardState(0))),
-    safeRegister(Keyboard.addListener('keyboardDidHide', () => keyboardState(0))),
-    safeRegister(App.addListener('appStateChange', state => {
-      root.dataset.mobileActive = state.isActive ? 'true' : 'false'
-      if (state.isActive) { clearExpiredTransfers(); window.dispatchEvent(new Event(MOBILE_RESUME_EVENT)) }
+    safeRegister(()=>Keyboard.addListener('keyboardWillShow', state => keyboardState(state.keyboardHeight))),
+    safeRegister(()=>Keyboard.addListener('keyboardDidShow', state => keyboardState(state.keyboardHeight))),
+    safeRegister(()=>Keyboard.addListener('keyboardWillHide', () => {/* Keep back intercepted until the actual IME dismissal. */})),
+    safeRegister(()=>Keyboard.addListener('keyboardDidHide', () => keyboardState(0))),
+    safeRegister(()=>App.addListener('appStateChange', state => {
+      activityRevision++;updateActive(state.isActive,true)
     })),
-    safeRegister(Network.addListener('networkStatusChange', state => networkState(state.connected))),
+    safeRegister(()=>Network.addListener('networkStatusChange', state => {networkRevision++;networkState(state.connected)})),
   ]
   if (Capacitor.getPlatform() === 'android') {
-    registrations.push(safeRegister(App.addListener('backButton', state => {
+    registrations.push(safeRegister(()=>App.addListener('backButton', state => {
       if (interactiveBack || disposed) return
       interactiveBack = true
       void (async () => {
         try {
           if (keyboardOpen) {
-            await Keyboard.hide()
-            keyboardState(0)
+            try { await Keyboard.hide() } finally { keyboardState(0) }
             return
           }
+          // Selector popovers live above their editing dialog. Close the
+          // selector first so Back does not cancel a form with unsaved values.
+          try {
+            const popovers=Array.from(document.querySelectorAll<HTMLElement>(':popover-open'))
+            const popover=popovers[popovers.length-1]
+            if(popover&&typeof popover.hidePopover==='function'){popover.hidePopover();return}
+          }catch{/* Older WebViews may lack the popover selector. */}
           const dialogs = Array.from(document.querySelectorAll<HTMLDialogElement>('dialog[open]'))
           const top = dialogs[dialogs.length - 1]
           if (top) {
@@ -100,15 +148,16 @@ async function install(): Promise<() => void> {
     })))
   }
   await Promise.allSettled(registrations)
-  try {
-    networkState((await Network.getStatus()).connected)
-    root.dataset.mobileActive = (await App.getState()).isActive ? 'true' : 'false'
-  } catch {
-    root.dataset.mobileNativeIncomplete = 'true'
-  }
+  // A delayed initial plugin read must not overwrite a newer event.
+  const initialNetwork=networkRevision,initialActivity=activityRevision
+  await Promise.allSettled([
+    Promise.resolve().then(()=>Network.getStatus()).then(value=>{if(initialNetwork===0&&initialNetwork===networkRevision)networkState(value.connected)}).catch(()=>{root.dataset.mobileNativeIncomplete='true'}),
+    Promise.resolve().then(()=>App.getState()).then(value=>{if(initialActivity===0&&initialActivity===activityRevision)updateActive(value.isActive,false)}).catch(()=>{root.dataset.mobileNativeIncomplete='true'}),
+  ])
   return () => {
     if (disposed) return
     disposed = true
+    document.removeEventListener?.('click',onLinkClick)
     handles.forEach(handle => { void handle.remove().catch(() => {}) })
     delete root.dataset.mobileNative
     delete root.dataset.mobileKeyboard
