@@ -11,6 +11,19 @@ export const MOBILE_NETWORK_EVENT = 'pomodolist:mobile-network'
 
 let installation: Promise<() => void> | undefined
 
+/** A real text-editing focus may own the IME even when a legacy native
+ * WebView misses the WindowInsetsAnimation keyboard callbacks. */
+export function isSoftKeyboardEditable(element:Element|null|undefined):element is HTMLElement {
+  if(!element)return false
+  const field=element as HTMLInputElement|HTMLTextAreaElement
+  if(field.disabled||field.readOnly||field.inputMode==='none')return false
+  const tag=field.tagName?.toUpperCase()
+  if(tag==='TEXTAREA')return true
+  if(tag==='INPUT')return ['text','search','email','password','tel','url','number'].includes((field as HTMLInputElement).type||'text')
+  return Boolean(field.isContentEditable)
+}
+
+
 /** Explicit non-credential HTTPS links only; never load these in the privileged WebView. */
 export function externalBrowserUrl(raw:string, localOrigin:string):string|null {
   try {
@@ -43,6 +56,7 @@ async function install(): Promise<() => void> {
   const handles: PluginListenerHandle[] = []
   let disposed = false
   let keyboardOpen = false
+  let keyboardDismissedByBack=false
   let interactiveBack = false
   let active: boolean | undefined
   let activityRevision=0,networkRevision=0
@@ -58,6 +72,12 @@ async function install(): Promise<() => void> {
   const keyboardState = (height: number) => {
     if (disposed) return
     height=Number.isFinite(height)?Math.max(0,height):0
+    // Some older WebViews deliver a delayed show event after a Back blur.
+    // A newly focused editor can always reopen the keyboard normally.
+    if(height>0&&keyboardDismissedByBack){
+      if(!isSoftKeyboardEditable(document.activeElement))return
+      keyboardDismissedByBack=false
+    }
     keyboardOpen = height > 0
     if (keyboardOpen) root.dataset.mobileKeyboard = 'open'
     else delete root.dataset.mobileKeyboard
@@ -76,7 +96,7 @@ async function install(): Promise<() => void> {
     if(isActive){
       // Backgrounding may close the IME without a matching native callback.
       const focused=document.activeElement
-      if(keyboardOpen&&!focused?.matches?.('input, textarea, [contenteditable="true"]'))keyboardState(0)
+      if(keyboardOpen&&!isSoftKeyboardEditable(focused))keyboardState(0)
       clearExpiredTransfers();window.dispatchEvent(new Event(MOBILE_RESUME_EVENT))
     }else window.dispatchEvent(new Event(MOBILE_BACKGROUND_EVENT))
   }
@@ -114,8 +134,23 @@ async function install(): Promise<() => void> {
       interactiveBack = true
       void (async () => {
         try {
-          if (keyboardOpen) {
-            try { await Keyboard.hide() } finally { keyboardState(0) }
+          const focused=document.activeElement
+          const editor=isSoftKeyboardEditable(focused)?focused:null
+          if (keyboardOpen || editor) {
+            // WindowInsetsAnimation events are not guaranteed on every older
+            // Android/WebView combination. Hide the OS IME and release only
+            // this actual editing focus, then return before dialog/navigation
+            // handlers. Blurring does not clear the form's draft.
+            keyboardDismissedByBack=true
+            try {
+              const hiding=Keyboard.hide()
+              editor?.blur()
+              keyboardState(0)
+              await hiding
+            } finally {
+              if(editor&&document.activeElement===editor)editor.blur()
+              keyboardState(0)
+            }
             return
           }
           // Selector popovers live above their editing dialog. Close the

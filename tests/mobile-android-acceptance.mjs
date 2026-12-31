@@ -39,7 +39,7 @@ const planEntries=[{id:'60000000-0000-4000-8000-000000000006',title:'Synthetic p
 const workPage={items:[],cursor:null,has_more:false,total:0,counts:{todo:0,doing:0,done:0}}
 const rooms={rooms:[{title:'Synthetic Study Room',category:'study',description:'Synthetic listener-first room for native interface QA',mode:'listen',code:'QATEST',hostName:'Synthetic Peer',hostOnline:true,participantCount:3,speakerCount:1,speakerNames:['Synthetic Peer'],previewParticipants:[{name:'Synthetic Peer',role:'host'}]}]}
 const rpcMap={plan_entries_load:planEntries,work_load:{projects:[],collaborators:[],teams:[],tasks:workPage},work_calendar:{blocks:[],deadlines:[]},focus_context:{version:1,active:null,closed:[]},save_user_preferences:{},ensure_default_workspace:workspaceId,sharing_context:[],get_my_profile:profile,list_chat_conversations:[conv],list_chat_history_page:[],list_my_invitations:{incoming:[],outgoing:[]},list_my_connections:[],list_notifications:[],list_my_focus_rooms:[],get_public_profile:peer,get_public_profile_by_username:peer,list_chat_custom_lists:[],vault_acknowledged:false}
-const calls=[], unexpected=[], assertions=[], exceptionMessages=[]
+const calls=[], unexpected=[], assertions=[], failedChecks=[], exceptionMessages=[]
 let signupRequest=null
 function fixture(req){
   const url=new URL(req.url), path=url.pathname, method=req.method
@@ -153,12 +153,22 @@ const viewport=()=>evaluate('window.visualViewport?.height||window.innerHeight')
 async function keyboardSnapshot(){
   const state=await evaluate('({viewport:window.visualViewport?.height||innerHeight,inner:innerHeight,nativeKeyboard:document.documentElement.dataset.mobileKeyboard||null})')
   const dump=adb('shell','dumpsys','input_method')
-  // Only the first current input-method flag, never a match anywhere in IME
-  // history/event logs. Current flag can be on a combined state line.
+  // IMMS mInputShown is a requested/served state and can lag real window
+  // visibility. Use current WindowManager IME InsetsSource and window state
+  // when present, and record both instead of assuming either proves dismissal.
   const current=dump.split('\n').find(line=>/^\s*mInputShown\s*=\s*(?:true|false)\b/i.test(line))
     ||dump.split('\n').find(line=>/^\s*mIsInputViewShown\s*=\s*(?:true|false)\b/i.test(line))
   const match=current?.match(/=\s*(true|false)/i)
-  return {...state,osIme:match?match[1].toLowerCase()==='true':null}
+  const displays=adb('shell','dumpsys','window','displays')
+  const insetLines=displays.split('\n').filter(line=>/InsetsSource/i.test(line)&&/\b(?:type|mType)\s*=\s*(?:ITYPE_)?ime\b/i.test(line)&&/\b(?:visible|mVisible)\s*=\s*(true|false)/i.test(line))
+  const visibility=insetLines.map(line=>line.match(/\b(?:visible|mVisible)\s*=\s*(true|false)/i)[1].toLowerCase()==='true')
+  const insetsIme=visibility.length?visibility.some(Boolean):null
+  const windows=adb('shell','dumpsys','window','windows')
+  const imeWindow=windows.split(/(?=^\s*Window #\d+ Window\{)/m).find(block=>/^\s*Window #\d+ Window\{[^\n]*\bInputMethod(?:\}|[: ])[^\n]*$/im.test(block.trimStart().split('\n')[0]||''))
+  const windowLines=imeWindow?.split('\n').filter(line=>/mHasSurface\s*=|\bisVisible\s*=|\bisOnScreen\s*=|mViewVisibility\s*=|mPolicyVisibility\s*=/.test(line)).slice(0,8)||[]
+  const windowVisibility=windowLines.join(' ').match(/\bisVisible\s*=\s*(true|false)/i)||windowLines.join(' ').match(/\bisOnScreen\s*=\s*(true|false)/i)
+  const windowIme=windowVisibility?windowVisibility[1].toLowerCase()==='true':null
+  return {...state,osIme:match?match[1].toLowerCase()==='true':null,insetsIme,windowIme,insetLines:insetLines.slice(0,3).map(line=>line.trim().slice(0,200)),windowLines:windowLines.map(line=>line.trim().slice(0,180))}
 }
 async function captureDiagnostic(name,states){
   console.log('Native diagnostic',name,JSON.stringify(states))
@@ -180,11 +190,17 @@ async function field(selector,value,checkKeyboard=false){
   await tap(selector)
   let opened=null
   if(checkKeyboard){
-    opened=await wait('system keyboard',async()=>{
-      const state=await keyboardSnapshot()
-      return state.osIme===true||state.nativeKeyboard==='open'&&state.viewport<initial.viewport-40?state:null
-    },10000)
-    check('real Android keyboard opens',opened)
+    try{
+      opened=await wait('system keyboard',async()=>{
+        const state=await keyboardSnapshot()
+        return state.insetsIme===true||state.windowIme===true||state.osIme===true||state.nativeKeyboard==='open'&&state.viewport<initial.viewport-40?state:null
+      },10000)
+      check('real Android keyboard opens',opened)
+    }catch(error){
+      failedChecks.push('system keyboard did not demonstrably open')
+      opened=await keyboardSnapshot()
+      await captureDiagnostic('keyboard-opening',{initial,opened})
+    }
   }
   // ADB text is synthetic only; no production password or token ever enters the harness.
   adb('shell','input','text',value)
@@ -200,15 +216,21 @@ async function field(selector,value,checkKeyboard=false){
         // When the keyboard actually resized the viewport, require restoration.
         // If the OS flag is unavailable, both native flag and viewport are required.
         const recovered=!observedShrink||latest.viewport>=initial.viewport-60
-        const currentImeGone=latest.osIme===false||(latest.osIme===null&&latest.nativeKeyboard!=='open'&&recovered)
+        const visualIme=latest.insetsIme===true||latest.windowIme===true?true:latest.insetsIme===false||latest.windowIme===false?false:null
+        const currentImeGone=visualIme===false||(visualIme===null&&(latest.osIme===false||latest.osIme===null&&latest.nativeKeyboard!=='open'&&recovered))
         return currentImeGone&&recovered&&latest.nativeKeyboard!=='open'?latest:null
       },18000)
       console.log('Native keyboard states',JSON.stringify({initial,opened,closed}))
       check('Android Back closes keyboard and restores form viewport',closed)
       check('hardware Back preserves entered signup email',await retained())
     }catch(error){
+      failedChecks.push('hardware Back did not demonstrably dismiss keyboard and restore viewport')
       await captureDiagnostic('keyboard-dismissal',{initial,opened,latest})
-      throw error
+      // Preserve independent signup/profile/navigation evidence. If Android's
+      // actual current IME window is still visibly open, make one more real
+      // hardware Back attempt; never manufacture a passing keyboard assertion.
+      if(latest?.insetsIme===true||latest?.windowIme===true){await back()}
+      check('signup form and entered email survive keyboard diagnostic',await retained())
     }
   }
 }
@@ -301,11 +323,14 @@ try{
   check('synthetic voice lobby room visible (no live join)',await wait('voice room fixture',()=>evaluate('document.body.innerText.includes("Synthetic Study Room")')))
   assert.deepEqual(unexpected,[],'No non-fixture external requests permitted')
   assert.deepEqual(exceptionMessages,[],'No uncaught WebView exceptions')
+  console.log('NATIVE ACCEPTANCE CHECKS',JSON.stringify({passed:assertions.length,failed:failedChecks,syntheticRoutes:[...new Set(calls)].sort()}))
+  assert.deepEqual(failedChecks,[],'Independent native acceptance failure(s)')
   console.log('NATIVE ACCEPTANCE PASSED',JSON.stringify({assertions:assertions.length,syntheticRoutes:[...new Set(calls)].sort()}))
 }catch(error){
   console.error('NATIVE ACCEPTANCE FAILED',String(error?.message||error).slice(0,300))
   // Output only synthetic UI and route names; never include tokens/request bodies.
   console.log('completed checks',JSON.stringify(assertions))
+  console.log('independent failed checks',JSON.stringify(failedChecks))
   console.log('fixture paths',JSON.stringify([...new Set(calls)].sort()))
   if(ws?.readyState===WebSocket.OPEN)try{console.log('fixture UI',String(await evaluate('document.body.innerText')).slice(0,1800))}catch{}
   process.exitCode=1

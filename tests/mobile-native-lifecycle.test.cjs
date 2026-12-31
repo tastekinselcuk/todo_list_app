@@ -10,7 +10,7 @@ const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.Modu
 function makeHarness({ native = true, platform = 'android', failRegistration = '', delayedState, delayedNetwork } = {}) {
   const handlers = new Map()
   const calls = []
-  let dialogs = [], popovers=[],fallbackPopovers=[]
+  let dialogs = [], popovers=[],fallbackPopovers=[],focused=null
   class FakeCustomEvent extends Event {
     constructor(type, options) { super(type, options); this.detail = options?.detail }
   }
@@ -29,8 +29,8 @@ function makeHarness({ native = true, platform = 'android', failRegistration = '
     '@capacitor/network': { Network: { addListener, getStatus: async () => delayedNetwork?await delayedNetwork:({ connected: true }) } },
   }
   const exports = {}
-  vm.runInNewContext(compiled, { exports, require: path => dependencies[path], window, document: { documentElement: root, querySelectorAll: selector => selector===':popover-open'?popovers:selector.includes('data-mobile-popover-open')?fallbackPopovers:dialogs }, URL, Event, CustomEvent: FakeCustomEvent })
-  return { lib: exports, handlers, calls, root, window, setDialogs: entries => { dialogs = entries }, setPopovers: entries => { popovers=entries }, setFallbackPopovers: entries => { fallbackPopovers=entries }, tick: () => new Promise(resolve => setImmediate(resolve)) }
+  vm.runInNewContext(compiled, { exports, require: path => dependencies[path], window, document: { documentElement: root, get activeElement(){return focused}, querySelectorAll: selector => selector===':popover-open'?popovers:selector.includes('data-mobile-popover-open')?fallbackPopovers:dialogs }, URL, Event, CustomEvent: FakeCustomEvent })
+  return { lib: exports, handlers, calls, root, window, setDialogs: entries => { dialogs = entries }, setFocused: value=>{focused=value}, setPopovers: entries => { popovers=entries }, setFallbackPopovers: entries => { fallbackPopovers=entries }, tick: () => new Promise(resolve => setImmediate(resolve)) }
 }
 
 test('mobile lifecycle skips web and registers only once on native', async () => {
@@ -146,4 +146,39 @@ test('legacy marked popover consumes Back only via its dedicated cancel handler 
  marker.removeEventListener('pomodolist:mobile-popover-back',handler);h.setFallbackPopovers([marker])
  h.handlers.get('backButton')({canGoBack:true});await h.tick()
  assert.equal(dialog.open,false);assert.equal(ordinary,0)
+})
+
+test('Android legacy IME Back hides and blurs focused text even without plugin marker, keeps draft and allows second Back',async()=>{
+ const h=makeHarness();await h.lib.installNativeLifecycle()
+ const dialog=Object.assign(new EventTarget(),{open:true,close(){this.open=false}})
+ h.setDialogs([dialog])
+ const field={tagName:'INPUT',type:'email',value:'synthetic@example.invalid',blur(){h.setFocused(null)}}
+ h.setFocused(field)
+ assert.equal(h.root.dataset.mobileKeyboard,undefined)
+ h.handlers.get('backButton')({canGoBack:true});await h.tick()
+ assert.equal(h.calls.filter(x=>x==='hide-keyboard').length,1)
+ assert.equal(field.value,'synthetic@example.invalid');assert.equal(dialog.open,true)
+ h.handlers.get('keyboardDidShow')({keyboardHeight:220}) // stale animation after blur
+ assert.equal(h.root.dataset.mobileKeyboard,undefined)
+ h.handlers.get('backButton')({canGoBack:true});await h.tick()
+ assert.equal(dialog.open,false);assert.equal(h.calls.filter(x=>x==='hide-keyboard').length,1)
+ // A later genuine focused editable is not blocked.
+ h.setFocused({tagName:'TEXTAREA',blur(){h.setFocused(null)}})
+ h.handlers.get('keyboardDidShow')({keyboardHeight:220})
+ assert.equal(h.root.dataset.mobileKeyboard,'open')
+})
+test('non-text inputs and read-only/disabled controls do not intercept Back as an IME editor',async()=>{
+ const h=makeHarness();await h.lib.installNativeLifecycle()
+ for(const field of [{tagName:'INPUT',type:'checkbox'},{tagName:'INPUT',type:'date'},{tagName:'INPUT',type:'text',readOnly:true},{tagName:'TEXTAREA',disabled:true},{tagName:'INPUT',type:'text',inputMode:'none'},{tagName:'BUTTON'}]){
+   assert.equal(h.lib.isSoftKeyboardEditable(field),false,field.tagName)
+ }
+ assert.equal(h.lib.isSoftKeyboardEditable({tagName:'DIV',isContentEditable:true}),true)
+ assert.equal(h.lib.isSoftKeyboardEditable({tagName:'INPUT',type:'number'}),true)
+ h.setFocused({tagName:'INPUT',type:'text',readOnly:true})
+ h.handlers.get('backButton')({canGoBack:true});await h.tick()
+ assert.ok(h.calls.includes('history-back'));assert.ok(!h.calls.includes('hide-keyboard'))
+})
+test('Android activity requests adjustResize for edge-to-edge IME inset handling',()=>{
+ const manifest=fs.readFileSync('android/app/src/main/AndroidManifest.xml','utf8')
+ assert.match(manifest,/<activity[\s\S]*?android:name="\.MainActivity"[\s\S]*?android:windowSoftInputMode="adjustResize"/)
 })
