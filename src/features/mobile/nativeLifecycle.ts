@@ -125,6 +125,14 @@ async function install(): Promise<() => void> {
             const popover=popovers[popovers.length-1]
             if(popover&&typeof popover.hidePopover==='function'){popover.hidePopover();return}
           }catch{/* Older WebViews may lack the popover selector. */}
+          // Older WebViews have no top-layer Popover API. A component
+          // explicitly marks its open replacement and handles this dedicated
+          // cancelable event. Never consume Back just for a stale marker, and
+          // never send an early ordinary mobile-back to other screen handlers.
+          const fallbackPopovers=Array.from(document.querySelectorAll<HTMLElement>('[data-mobile-popover-open="true"]'))
+          for(const popup of fallbackPopovers.reverse()){
+            if(!popup.dispatchEvent(new Event('pomodolist:mobile-popover-back',{cancelable:true})))return
+          }
           const dialogs = Array.from(document.querySelectorAll<HTMLDialogElement>('dialog[open]'))
           const top = dialogs[dialogs.length - 1]
           if (top) {

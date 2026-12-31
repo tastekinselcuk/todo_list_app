@@ -200,6 +200,16 @@ with sync_playwright() as p:
    click_visible('.work-calendar button[aria-label="Connected calendars"]')
    check('native connected calendars uses explicit web handoff',page.get_by_text('Open web app',exact=True).is_visible())
    click_visible('dialog.connected-dialog[open] header button')
+   click_visible('.work-calendar button[aria-label="Display options"]')
+   options=page.locator('.calendar-options:visible')
+   check('calendar display options open',options.is_visible())
+   if args.legacy_popover:
+    check('calendar display legacy fallback active',options.get_attribute('data-mobile-popover-open')=='true')
+   checkbox=options.locator('input').first
+   before=checkbox.is_checked();checkbox.click();check('calendar display option toggles',checkbox.is_checked()!=before)
+   if args.legacy_popover:options.evaluate("e=>e.dispatchEvent(new Event('pomodolist:mobile-popover-back',{cancelable:true}))")
+   else: page.evaluate("window.dispatchEvent(new Event('pomodolist:mobile-back',{cancelable:true}))")
+   check('calendar display option Back closes',not options.is_visible())
    widthcheck('calendar module overflow')
   attempt('calendar',calendar)
   def notes():
@@ -259,6 +269,10 @@ with sync_playwright() as p:
    page.locator('.learning-workspace form button[type=submit]').first.click()
    page.get_by_text('Synthetic learning subject',exact=True).first.wait_for(timeout=5000)
    check('learning subject creation reached backend',any('learning_mutate' in x for x in calls))
+   study_dialog=page.locator('dialog.study-dialog[open]')
+   check('learning opens subject editor',study_dialog.is_visible())
+   study_dialog.get_by_role('button',name='Close',exact=True).first.click()
+   study_dialog.wait_for(state='hidden',timeout=4000)
    widthcheck('learning module overflow')
   attempt('learning',learning)
   def lists():
@@ -282,6 +296,16 @@ with sync_playwright() as p:
    check('routine all filter active',view.nth(1).get_attribute('aria-pressed')=='true')
    widthcheck('routines module overflow')
   attempt('routines',routines)
+  def mount_only(name,key):
+   module(name)
+   pane=page.locator(f'.workspace-shell[data-module={key}] .workspace-module-content')
+   pane.wait_for(state='visible',timeout=8000)
+   check(name+' module viewport present',pane.bounding_box()['height']>80)
+   root=page.locator('[data-mobile-app]').bounding_box()
+   check(name+' app root keeps full viewport',root['height']>=page.viewport_size['height']*.9)
+   widthcheck(name+' module overflow')
+  for label,key in [('Secure Vault','secure'),('Code Library','code'),('Flashcards','flashcards'),('Workout Tracker','workout')]:
+   attempt('mount-'+key,lambda label=label,key=key:mount_only(label,key))
   def settings():
    page.locator('.mobile-account-trigger').click()
    page.locator('#mobile-account-sheet .mobile-module').nth(1).click()
@@ -300,6 +324,7 @@ with sync_playwright() as p:
    menu=page.locator('#pomodoro-options')
    check('timer desktop dock unavailable on native',menu.get_by_text('Expand to navbar',exact=False).count()==0)
    page.locator('#pomodoro-panel .timer-close').click()
+   page.locator('#pomodoro-panel').wait_for(state='hidden',timeout=5000)
    check('timer closes',page.locator('#pomodoro-panel:visible').count()==0)
   attempt('timer',timer)
  except Exception as exc:

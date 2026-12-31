@@ -25,7 +25,7 @@
         :id="categoryMenuId"
         ref="categoryMenu"
         :popover="supportsPopover ? 'auto' : undefined"
-        :data-mobile-popover-open="!supportsPopover && categoryOpen ? 'true' : undefined"
+        :data-mobile-popover-open="!supportsPopover && categoryOpen ? 'true' : undefined" @pomodolist:mobile-popover-back="handleMobileBack"
         :class="{ 'is-fallback': !supportsPopover, 'is-open': categoryOpen }"
         role="menu"
         :aria-label="t('todo.category')"

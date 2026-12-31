@@ -10,7 +10,7 @@ const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.Modu
 function makeHarness({ native = true, platform = 'android', failRegistration = '', delayedState, delayedNetwork } = {}) {
   const handlers = new Map()
   const calls = []
-  let dialogs = [], popovers=[]
+  let dialogs = [], popovers=[],fallbackPopovers=[]
   class FakeCustomEvent extends Event {
     constructor(type, options) { super(type, options); this.detail = options?.detail }
   }
@@ -29,8 +29,8 @@ function makeHarness({ native = true, platform = 'android', failRegistration = '
     '@capacitor/network': { Network: { addListener, getStatus: async () => delayedNetwork?await delayedNetwork:({ connected: true }) } },
   }
   const exports = {}
-  vm.runInNewContext(compiled, { exports, require: path => dependencies[path], window, document: { documentElement: root, querySelectorAll: selector => selector===':popover-open'?popovers:dialogs }, URL, Event, CustomEvent: FakeCustomEvent })
-  return { lib: exports, handlers, calls, root, window, setDialogs: entries => { dialogs = entries }, setPopovers: entries => { popovers=entries }, tick: () => new Promise(resolve => setImmediate(resolve)) }
+  vm.runInNewContext(compiled, { exports, require: path => dependencies[path], window, document: { documentElement: root, querySelectorAll: selector => selector===':popover-open'?popovers:selector.includes('data-mobile-popover-open')?fallbackPopovers:dialogs }, URL, Event, CustomEvent: FakeCustomEvent })
+  return { lib: exports, handlers, calls, root, window, setDialogs: entries => { dialogs = entries }, setPopovers: entries => { popovers=entries }, setFallbackPopovers: entries => { fallbackPopovers=entries }, tick: () => new Promise(resolve => setImmediate(resolve)) }
 }
 
 test('mobile lifecycle skips web and registers only once on native', async () => {
@@ -131,4 +131,19 @@ test('external links admit only explicit non-credential HTTPS URLs, not local or
  const {lib}=makeHarness()
  assert.equal(lib.externalBrowserUrl('https://example.com/path','https://localhost'),'https://example.com/path')
  for(const link of ['http://example.com','javascript:alert(1)','file:///etc/passwd','intent://host','https://user:password@example.com','https://localhost/','https://test.localhost/','https://local-app.example/'])assert.equal(lib.externalBrowserUrl(link,'https://local-app.example'),null,link)
+})
+
+test('legacy marked popover consumes Back only via its dedicated cancel handler before modal dismissal',async()=>{
+ const h=makeHarness();await h.lib.installNativeLifecycle()
+ const dialog=Object.assign(new EventTarget(),{open:true,close(){this.open=false}})
+ const marker=new EventTarget();h.setDialogs([dialog]);h.setFallbackPopovers([marker])
+ let ordinary=0;h.window.addEventListener(h.lib.MOBILE_BACK_EVENT,()=>ordinary++)
+ const handler=e=>{e.preventDefault();h.setFallbackPopovers([])}
+ marker.addEventListener('pomodolist:mobile-popover-back',handler)
+ h.handlers.get('backButton')({canGoBack:true});await h.tick()
+ assert.equal(dialog.open,true);assert.equal(ordinary,0)
+ // A stale marker without a registered cancellation handler cannot consume Back.
+ marker.removeEventListener('pomodolist:mobile-popover-back',handler);h.setFallbackPopovers([marker])
+ h.handlers.get('backButton')({canGoBack:true});await h.tick()
+ assert.equal(dialog.open,false);assert.equal(ordinary,0)
 })

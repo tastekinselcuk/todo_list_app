@@ -2,7 +2,7 @@
   <div ref="container" class="relative min-w-0">
     <button ref="trigger" type="button" class="project-trigger" :disabled="disabled" :aria-label="t('tasks.project') + ' · ' + label" :aria-expanded="open" aria-haspopup="menu" @click="toggle"><Users v-if="activeProject?.team_id" :size="13" class="shrink-0 text-primary" /><FolderTree v-else :size="13" class="shrink-0 opacity-60" /><span class="min-w-0 flex-1 truncate text-left">{{ label }}</span><ChevronDown :size="12" :class="open&&'rotate-180'" class="shrink-0 transition-transform" /></button>
     <Teleport :to="fallbackTarget || 'body'" :disabled="supportsPopover || !open">
-    <div v-show="open" ref="menu" :popover="supportsPopover ? 'manual' : undefined" :data-mobile-popover-open="!supportsPopover && open ? 'true' : undefined" @toggle="syncPopover" role="menu" class="project-menu" :style="position" @keydown.esc.stop.prevent="close">
+    <div v-show="open" ref="menu" :popover="supportsPopover ? 'manual' : undefined" :data-mobile-popover-open="!supportsPopover && open ? 'true' : undefined" @pomodolist:mobile-popover-back="mobileBack" @toggle="syncPopover" role="menu" class="project-menu" :style="position" @keydown.esc.stop.prevent="close">
       <button v-if="filter" type="button" role="menuitemradio" :aria-checked="!modelValue" class="project-option" :class="!modelValue&&'is-selected'" @click="select('')">{{ t('tasks.allProjects') }}</button>
       <button type="button" role="menuitemradio" :aria-checked="modelValue===(filter?unassignedProject:'')" class="project-option" :class="modelValue===(filter?unassignedProject:'')&&'is-selected'" @click="select(filter?unassignedProject:'')">{{ t('tasks.noProject') }}</button>
       <div class="my-1 h-px bg-border/50" />

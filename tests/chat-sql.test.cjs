@@ -697,6 +697,7 @@ test('ChatView renders without i18n syntax errors in Turkish and English and loc
             '@/stores/teams': { useTeamsStore: () => teamsStoreStub },
             '@/stores/ui': { useUIStore: () => ({ addToast() {}, async showConfirm() { return true } }) },
             '@/lib/accountProfile': accountProfile,
+            '@/features/mobile/chatFilterLayout': loadTs('src/features/mobile/chatFilterLayout.ts'),
             '@/lib/publicProfile': { openPublicProfile(id) { profileNavigation.push(id) } },
             '@/stores/focusRooms': { useFocusRoomsStore: () => ({ dialogOpen: false, async openRoom() {} }) },
             '@/components/ui/CustomSelect.vue': { default: placeholder },

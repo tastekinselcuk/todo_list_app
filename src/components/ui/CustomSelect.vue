@@ -36,7 +36,7 @@
         v-if="isOpen"
         ref="dropdownRef"
         :popover="floating && supportsPopover ? 'manual' : undefined"
-        :data-mobile-popover-open="floating && !supportsPopover && isOpen ? 'true' : undefined"
+        :data-mobile-popover-open="floating && !supportsPopover && isOpen ? 'true' : undefined" @pomodolist:mobile-popover-back="mobileBack"
         @toggle="syncPopover"
         class="select-menu absolute left-0 z-[9999] border border-border/60 bg-card overflow-hidden"
         :class="floating ? '' : openAbove ? 'bottom-full mb-1' : 'top-full mt-1'"
