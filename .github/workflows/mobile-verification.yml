@@ -78,7 +78,11 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
-          printf '%s\n' "JAVA_HOME=$JAVA_HOME" "ANDROID_HOME=$ANDROID_HOME" "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          # The Java AVD manager and native emulator must use the same persisted home.
+          export ANDROID_USER_HOME="$RUNNER_TEMP/pomodolist-android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf '%s\n' "JAVA_HOME=$JAVA_HOME" "ANDROID_HOME=$ANDROID_HOME" "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" "ANDROID_USER_HOME=$ANDROID_USER_HOME" "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           test -c /dev/kvm
           sudo chmod 666 /dev/kvm
           # GitHub's Android tools may be installed but absent from PATH.
@@ -103,7 +107,10 @@ jobs:
           test -x "$ANDROID_HOME/build-tools/36.0.0/aapt2"
           test -x "$ANDROID_HOME/platform-tools/adb"
           "$ANDROID_HOME/emulator/emulator" -accel-check
-          printf 'no\n' | "$tools/avdmanager" create avd --name pomodolist-ci --device pixel_6 --package 'system-images;android-33;default;x86_64' --force
+          printf 'no\n' | "$tools/avdmanager" create avd --name pomodolist-ci --device pixel_6 --package 'system-images;android-33;default;x86_64' --path "$ANDROID_AVD_HOME/pomodolist-ci.avd" --force
+          test -s "$ANDROID_AVD_HOME/pomodolist-ci.ini"
+          test -s "$ANDROID_AVD_HOME/pomodolist-ci.avd/config.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx pomodolist-ci
       - name: Assemble debug APK
         working-directory: android
         run: ./gradlew --no-daemon --console=plain assembleDebug
@@ -111,6 +118,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          test -s "$ANDROID_AVD_HOME/pomodolist-ci.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx pomodolist-ci
           adb start-server
           serial=emulator-5554
           emulator_pid=
